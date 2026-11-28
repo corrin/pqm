@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "actualBudget": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "actual-mcp"],
+      "env": {
+        "ACTUAL_SERVER_URL": "https://actual.corrin.cmeconnect.com",
+        "ACTUAL_PASSWORD": "${ACTUAL_PASSWORD}",
+        "ACTUAL_BUDGET_ENCRYPTION_PASSWORD": "${ACTUAL_BUDGET_ENCRYPTION_PASSWORD}",
+        "ACTUAL_BUDGET_SYNC_ID": "bc1af171-9876-4bd5-8003-8fccf2f7c04b"
+      }
+    }
+  }
+}
