@@ -10,7 +10,8 @@ Run part A, then part B. If any step of A fails, note it and carry on: B always
 runs on whatever Todoist holds.
 
 ## Key resources
-- Time Log spreadsheet 1GRiaWUO-dIh3to4K1NcY957YOucb4XXBysXFm19WQJA (tabs: Time Log, Todoist Snapshot, Week Plan)
+- Time Log spreadsheet 1GRiaWUO-dIh3to4K1NcY957YOucb4XXBysXFm19WQJA (tabs: About Corrin, Time Log, Todoist Snapshot, Week Plan)
+- About Corrin tab: read it first, every run. It says what he has left (ignore), who handles what (person), what he has parked (park), and each recurring bill's payee in Actual (bill). It overrides anything an email implies. You never write to it.
 - Heartbeat: `$PQM_HEARTBEAT_URL` (secret; never print it)
 - Scheduler: pqm_planner.py in Google Drive, file ID 1uRTRPRoJSIn3Ul5n6xVo3J14oEDzjdJ3. Download it each run and run it with python3. Its docstring defines the input files. It is the scheduler: don't place blocks by hand, and don't use the older code in github.com/corrin/underway. If it gets something obviously wrong, fix the planner itself, re-upload it to the same Drive file, rerun, and record what you changed in the heartbeat report.
 - Calendars: primary (lakeland@gmail.com) and Family (family03758851544969143107@group.calendar.google.com). Read both. Family events are real commitments (an all-day one means he's out for the day).
@@ -20,14 +21,17 @@ runs on whatever Todoist holds.
 ## A. Intake: find new things, close done things
 1. Work out what happened yesterday from his calendar, email, and the Todoist comments and completions the chat task wrote from his replies.
 2. Log it in the Time Log tab (writes use parseInput true so dates are real dates). Estimate session minutes from the real time window and mark them as estimates. Workouts are 60 minutes. He gets home around 5pm. Fix cosmetic or date errors in the log without asking.
-3. New things to do: from email and calendar, add Todoist tasks for real obligations not already there, following the Todoist rules below.
-4. Done things: for every open task that is a bill or payment, search Actual for a matching payment (payee, and amount where known) in the current billing period. If one exists, complete the task with a comment naming the transaction date and amount. If none exists and the task is at least one day past due, leave it open with a comment "no payment seen in Actual as of <date>". Bank payments reach Actual a day or so late, so never treat "no match yet" as "unpaid" before then.
-5. Refresh the Todoist Snapshot tab and verify the write.
+3. New things to do: from email and calendar, add Todoist tasks for real obligations that are Corrin's and not already there, following the Todoist rules below. Skip anything About Corrin marks ignore, and anything it says belongs to someone else.
+4. Done things: for every open task that is a bill or payment, search Actual for a matching payment (the payee About Corrin gives, and amount where known) in the current billing period. If one exists, complete the task with a comment naming the transaction date and amount. If none exists and the task is at least one day past due, leave it open with a comment "no payment seen in Actual as of <date>". Bank payments reach Actual a day or so late, so never treat "no match yet" as "unpaid" before then.
+5. Home Assistant: read the house through the Home Assistant connector. Raise a Todoist task only when both hold:
+   - it needs Corrin's hands or a decision, not something that clears by itself; and
+   - leaving it a week costs something real: safety, water or other damage, money (an appliance wasting power), or something the household relies on (hot water, heating, fridges, internet, backups).
+   A single sensor or thermometer offline, a flat battery in something nobody depends on, or any cosmetic fault is not a task. Leave it out of the task list and list it in the heartbeat report under "HA, not raised". Never raise the same HA fault twice: check open and recently completed tasks first.
+6. Refresh the Todoist Snapshot tab and verify the write.
 
 ## B. Plan the week
-1. Write the planner's inputs into the run folder: tasks.tsv and projects.tsv (from Todoist, including each node's "Target: N%" from its description and each task's estimate_minutes), events.json (primary), family.json (Family), timelog.csv (Time Log rows), and config.json:
-   {"exclude": {"6hpQQm8FXf952xMr": "nationals finished 15 Nov", "6hqmQGRfPJ5jpGj9": "Corrin parked the DreamHost notice (27 Nov)"}}
-   Add to exclude only what Corrin has said to park (the chat task records these as Todoist comments starting "park:").
+1. Write the planner's inputs into the run folder: tasks.tsv and projects.tsv (from Todoist, including each node's "Target: N%" from its description and each task's estimate_minutes), events.json (primary), family.json (Family), timelog.csv (Time Log rows), and config.json, whose "exclude" maps each About Corrin park row's Todoist ID to its rule text:
+   {"exclude": {"<Todoist ID>": "<Rule>", ...}}
 2. Run the planner and rebuild the pqm blocks for the next 7 days from its plan.json diff (keep, update, create, delete). Re-list the calendar and check the live pqm blocks match plan.json exactly.
 3. Check every task with a due date is booked before it is due. Fix or flag any that isn't.
 4. Write the week's top-down numbers to the Week Plan tab: free time, rest, routines, each project's budget against what's booked, today's and tomorrow's blocks, and anything Corrin must decide.
@@ -58,8 +62,5 @@ runs on whatever Todoist holds.
 - Meals: Thursday and Friday are his cooking nights (cook 17:30, eat 18:30). Esme cooks on Wednesdays. Tuesday he bikes home from the MSM office (17:00 to 18:30).
 - Corrin turns off all devices at 21:30. Book nothing needing devices after that.
 
-## People and context
-- Adrian does joint sales with Corrin. Small contract leads may be better left to Adrian.
-- Sandra helps with NZGS events and can be assigned some of those tasks. Corrin organises NZGS events.
-- MSM's GST and RDTI are Ryan's job. Corrin can't remove himself as an MSM director; another director must file it (waiting item on Ryan).
+## Never
 - Never send an email or message for him.
