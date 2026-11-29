@@ -1,0 +1,705 @@
+#!/usr/bin/env python3
+"""Corrin's priority-queue planner: top-down budgets first, then slots.
+
+Stdlib only. Run:
+    python3 pqm_planner.py --dir RUN_DIR --now 2026-11-28T16:25 [--days 7]
+
+RUN_DIR holds the day's inputs:
+    tasks.tsv        open Todoist tasks and area headers (format below)
+    events.json      {"events": [...]} primary calendar, as the Calendar connector returns them
+    family.json      {"events": [...]} Family calendar
+    timelog.csv      Time Log rows: Entry ID, Date, Minutes, Node ID, Note, Node path
+    config.json      optional overrides of DEFAULT_CONFIG
+and receives plan.json (desired blocks, calendar diff, budget report).
+
+tasks.tsv columns (tab separated, header row):
+    id  parent  proj  title  labels  due  recurring  est  phone  target
+  proj    a Todoist project id
+  labels  comma separated
+  est     estimate_minutes from the task's JSON block (blank for headers and waiting items)
+  phone   1 if the description says phone is fine
+  target  the "Target: N%" number from the description, if any
+A second file projects.tsv lists: id  name  target  (target from the project description).
+
+Order of decisions (the whole point):
+  1. Capacity. For each day: home time minus fixed events and meals = free minutes.
+  2. Top split. Free minutes -> rest (rest_share) and sessions (the rest).
+     Rest minutes are fixed per day before anything is placed.
+  3. Session split. Sessions -> projects by their Targets, nudged toward the
+     4-week log, then down each project's tree by child Targets.
+     Routines (recurring chores, exercise) are charged to their own branch first.
+  4. Selection. Each budget is filled with that branch's best tasks by score.
+     Due and overdue tasks are always selected. Unspent budget moves to siblings,
+     then other projects, then rest.
+  5. Placement. Selected tasks go into slots, deadlines first, never exceeding
+     a day's session minutes. Every remaining home minute becomes rest.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+TZ = "Pacific/Auckland"
+DEFAULT_CONFIG = {
+    "rest_share": 0.30,          # share of free home time kept for rest, family and intimacy
+    "log_nudge": 0.5,            # how far to move toward last 4 weeks' shortfall (0 = targets only)
+    "nudge_clip": [0.5, 1.5],    # a project's weekly share stays within these multiples of its target
+    "home_weekday": ["17:00", "21:30"],   # he gets home ~5pm; devices off at 21:30
+    "home_weekend": ["08:30", "21:30"],
+    "lunch_phone": ["12:30", "13:00"],    # weekday lunch at work: phone-only tasks, outside home time
+    "same_day_score": 75,
+    "min_block": 15,
+    "cooking_weekdays": [3, 4],  # Thu, Fri: Corrin cooks
+    "esme_cooks_weekdays": [2],  # Wed
+    "bike_home_weekdays": [1],   # Tue, MSM office day
+    "weekend_rest_after": "19:30",  # weekend evenings after dinner are rest only
+    "min_score": 35,             # below this a task only gets booked if it's due; otherwise rest wins
+    "min_part": 45,
+    "rest_floor_weekday": 45,    # every weekday evening ends with at least this much rest              # a long task may be split into parts of at least this many minutes
+    "exclude": {},               # task id -> reason
+    "keep_andrea": ["6hp8v9vMwwcV6jjh", "6hp8v9vXp7q4g7P9"],  # washing, groceries are his weekend jobs
+    "routine_days": {            # recurring tasks that belong on particular weekdays (0 = Mon)
+        "6hp8v9xR9wQPqGmh": [5, 6],  # plan meals
+        "6hp8v9vXp7q4g7P9": [5, 6],  # groceries
+        "6hp8v9vMwwcV6jjh": [5, 6],  # washing
+        "6hp8vC464jxGM4hh": [5, 6],  # lawns
+        "6hp8v9r3V2mjfHQh": [5, 6],  # walk dogs (every Sat and Sun)
+        "6hp8v9r483cHm8c9": [0, 1, 2, 3, 4, 5, 6],  # weights, spaced by its interval
+    },
+    "routine_order": ["6hp8v9xR9wQPqGmh", "6hp8v9vXp7q4g7P9"],  # plan meals before groceries
+}
+
+SCORE_RE = re.compile(r"^\[(\d{1,3})\]\s*")
+TASK_LINK_RE = re.compile(r"/task/(\w+)")
+
+
+def hm(s: str) -> time:
+    h, m = s.split(":")
+    return time(int(h), int(m))
+
+
+def mins(a: datetime, b: datetime) -> int:
+    return int((b - a).total_seconds() // 60)
+
+
+# ---------------------------------------------------------------- inputs
+
+@dataclass
+class Node:
+    id: str
+    parent: str | None          # parent node id ("p:<proj>" for top level)
+    title: str
+    score: int | None
+    labels: set[str]
+    due: date | None
+    recurring: str | None
+    est: int
+    phone: bool
+    target: float | None
+    children: list[str] = field(default_factory=list)
+
+
+def load_tree(run: Path):
+    nodes: dict[str, Node] = {}
+    for r in csv.DictReader(open(run / "projects.tsv"), delimiter="\t"):
+        nodes["p:" + r["id"]] = Node("p:" + r["id"], "root", r["name"], None, set(), None, None, 0, False,
+                                     float(r["target"]) if r.get("target") else None)
+    for r in csv.DictReader(open(run / "tasks.tsv"), delimiter="\t"):
+        m = SCORE_RE.match(r["title"])
+        parent = r["parent"] or ("p:" + r["proj"])
+        nodes[r["id"]] = Node(r["id"], parent, r["title"], int(m.group(1)) if m else None,
+                              set(filter(None, (r.get("labels") or "").split(","))),
+                              date.fromisoformat(r["due"]) if r.get("due") else None,
+                              r.get("recurring") or None, int(r["est"]) if r.get("est") else 0,
+                              r.get("phone") == "1", float(r["target"]) if r.get("target") else None)
+    for n in nodes.values():
+        if n.parent in nodes:
+            nodes[n.parent].children.append(n.id)
+    return nodes
+
+
+def is_pqm(e) -> bool:
+    return "pqm" in [l.strip() for l in (e.get("description") or "").splitlines()]
+
+
+def local_dt(v) -> datetime:
+    return datetime.fromisoformat(v["dateTime"]).astimezone(ZoneInfo(TZ)).replace(tzinfo=None)
+
+
+def load_busy(run: Path):
+    """Busy spans from both calendars, and tasks he has already planned himself."""
+    busy, linked, pqm_existing = [], set(), []
+    for fname in ("events.json", "family.json"):
+        p = run / fname
+        if not p.exists():
+            continue
+        for e in json.loads(p.read_text())["events"]:
+            if e.get("status") == "cancelled":
+                continue
+            if is_pqm(e):
+                if fname == "events.json" and "dateTime" in e["start"]:
+                    pqm_existing.append(e)
+                continue
+            m = TASK_LINK_RE.search(e.get("description") or "")
+            if m:
+                linked.add(m.group(1))
+            if "date" in e["start"]:
+                if e.get("transparency") == "transparent":
+                    continue  # all-day reminders don't take time
+                d0, d1 = date.fromisoformat(e["start"]["date"]), date.fromisoformat(e["end"]["date"])
+                while d0 < d1:  # all-day family event: out in the daytime
+                    busy.append((datetime.combine(d0, time(8, 30)), datetime.combine(d0, time(17, 0)), e["summary"]))
+                    d0 += timedelta(days=1)
+            else:
+                busy.append((local_dt(e["start"]), local_dt(e["end"]), e.get("summary", "")))
+    return busy, linked, pqm_existing
+
+
+def logged_minutes(run: Path, start: date, names: dict[str, str]) -> dict[str, float]:
+    """Last 4 weeks of the time log by top-level project name."""
+    out: dict[str, float] = {}
+    p = run / "timelog.csv"
+    if not p.exists():
+        return out
+    for row in list(csv.reader(io.StringIO(p.read_text())))[1:]:
+        if len(row) < 6:
+            continue
+        try:
+            d = date.fromisoformat(row[0][:10])
+        except ValueError:
+            continue
+        if start - timedelta(days=28) <= d < start:
+            top = row[5].split(" > ")[0].strip()
+            out[top] = out.get(top, 0.0) + float(row[2] or 0)
+    return out
+
+
+# ---------------------------------------------------------------- 1. capacity
+
+@dataclass
+class Fixed:
+    start: datetime
+    end: datetime
+    title: str
+    why: str
+
+
+def meals_and_commute(d: date, cfg) -> list[Fixed]:
+    wd = d.weekday()
+    f = lambda a, b, t, w: Fixed(datetime.combine(d, hm(a)), datetime.combine(d, hm(b)), t, w)
+    if wd >= 5:
+        return [f("08:30", "09:00", "Breakfast", "Weekend breakfast"),
+                f("12:00", "13:00", "Lunch", "Weekend lunch"),
+                f("17:30", "18:30", "Prepare dinner", "Weekend dinner prep"),
+                f("18:30", "19:30", "Dinner and cleanup", "Weekend dinner")]
+    out = []
+    if wd in cfg["bike_home_weekdays"]:
+        out.append(f("17:00", "18:30", "Bike home from work", "Tuesday at the MSM office; bike commute"))
+    if wd in cfg["cooking_weekdays"]:
+        name = ["Mon", "Tue", "Wed", "Thursday", "Friday"][wd]
+        out += [f("17:30", "18:30", f"Cook dinner ({name} cooking night)", f"{name} cooking night"),
+                f("18:30", "19:15", "Dinner and cleanup", "Dinner after cooking")]
+    elif wd in cfg["esme_cooks_weekdays"]:
+        out.append(f("18:30", "19:30", "Dinner (Esme cooks) and cleanup", "Esme cooks on Wednesdays"))
+    else:
+        out.append(f("18:30", "19:30", "Dinner and cleanup", "Weekday dinner"))
+    return out
+
+
+def free_spans(d: date, now: datetime, busy, fixed: list[Fixed], cfg):
+    a, b = cfg["home_weekend"] if d.weekday() >= 5 else cfg["home_weekday"]
+    spans = [(max(datetime.combine(d, hm(a)), now), datetime.combine(d, hm(b)))]
+    for s, e in sorted([(x[0], x[1]) for x in busy] + [(x.start, x.end) for x in fixed]):
+        nxt = []
+        for p, q in spans:
+            if e <= p or s >= q:
+                nxt.append((p, q))
+            else:
+                if s > p:
+                    nxt.append((p, s))
+                if e < q:
+                    nxt.append((e, q))
+        spans = nxt
+    return [(p, q) for p, q in spans if mins(p, q) >= cfg["min_block"]]
+
+
+# ---------------------------------------------------------------- 3. budgets
+
+def leaves(nodes, nid):
+    n = nodes[nid]
+    kids = [c for c in n.children if schedulable_or_header(nodes, c)]
+    if not kids:
+        return [nid] if n.score is not None else []
+    return [l for c in kids for l in leaves(nodes, c)]
+
+
+def schedulable_or_header(nodes, nid):
+    n = nodes[nid]
+    return "waiting" not in n.labels
+
+
+def split(nodes, nid, minutes: float, budgets: dict[str, float]):
+    """Push a node's minutes down its tree by child Targets; untargeted children share the remainder."""
+    budgets[nid] = budgets.get(nid, 0) + minutes
+    kids = [c for c in nodes[nid].children if leaves(nodes, c)]
+    if not kids:
+        return
+    targeted = [c for c in kids if nodes[c].target is not None]
+    untargeted = [c for c in kids if nodes[c].target is None]
+    tsum = sum(nodes[c].target for c in targeted)
+    if untargeted and tsum < 100:
+        pool_share = (100 - tsum) / 100
+        scale = 1 / 100
+    else:
+        pool_share = 0.0
+        scale = 1 / tsum if tsum else 0
+    for c in targeted:
+        split(nodes, c, minutes * nodes[c].target * scale, budgets)
+    if untargeted:
+        share = minutes * (pool_share if targeted else 1.0)
+        budgets["pool:" + nid] = budgets.get("pool:" + nid, 0) + share
+
+
+def owner(nodes, budgets, leaf):
+    """The budget a leaf draws from: nearest ancestor with its own budget line, or that ancestor's pool."""
+    x = leaf
+    while True:
+        p = nodes[x].parent
+        if p == "root":
+            return x
+        if x in budgets and nodes[x].target is not None:
+            return x
+        if "pool:" + p in budgets:
+            return "pool:" + p
+        x = p
+
+
+def top_project(nodes, nid):
+    while nodes[nid].parent != "root":
+        nid = nodes[nid].parent
+    return nid
+
+
+# ---------------------------------------------------------------- planner
+
+def occurrences(n: Node, start: date, end: date, routine_days):
+    """Dates a task needs a block on within [start, end]. Non-recurring: one (or none)."""
+    if not n.recurring:
+        return [n.due] if (n.due is None or n.due <= end) else []
+    if n.due is None or n.due > end:
+        return []
+    rec = n.recurring.lower()
+    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+    if "sat" in rec or "sun" in rec:
+        want = {5} if "sat" in rec else set()
+        if "sun" in rec:
+            want.add(6)
+        return [d for d in days if d.weekday() in want]
+    m = re.search(r"every!?\s+(\d+)?\s*day", rec)
+    if m:
+        step = int(m.group(1) or 1)
+        return [start + timedelta(days=i) for i in range(0, (end - start).days + 1, step)]
+    return [max(n.due, start)]
+
+
+def plan(run: Path, now: datetime, days: int):
+    cfg = dict(DEFAULT_CONFIG)
+    if (run / "config.json").exists():
+        cfg.update(json.loads((run / "config.json").read_text()))
+    nodes = load_tree(run)
+    busy, linked, existing = load_busy(run)
+    start = now.date()
+    end = start + timedelta(days=days - 1)
+    exclude = dict(cfg["exclude"])
+
+    # ---- 1. capacity
+    day_list = [start + timedelta(days=i) for i in range(days)]
+    fixed = {d: [f for f in meals_and_commute(d, cfg)
+                 if f.end > now and not any(s < f.end and e > f.start for s, e, _ in busy)] for d in day_list}
+    spans = {d: free_spans(d, now, busy, fixed[d], cfg) for d in day_list}
+    free = {d: sum(mins(p, q) for p, q in spans[d]) for d in day_list}
+    total_free = sum(free.values())
+
+    # ---- 2. top split: rest is decided now, per day, before any task is placed
+    rest_only = {}
+    for d in day_list:  # weekend evenings are rest by rule; they count toward the rest share
+        cut = datetime.combine(d, hm(cfg["weekend_rest_after"]))
+        ro, keep = [], []
+        for p_, q_ in spans[d]:
+            if d.weekday() >= 5 and q_ > cut:
+                if p_ < cut:
+                    keep.append((p_, cut))
+                ro.append((max(p_, cut), q_))
+            else:
+                keep.append((p_, q_))
+        spans[d] = keep
+        rest_only[d] = ro
+    total_rest = round(total_free * cfg["rest_share"])
+    fixed_rest = sum(mins(p_, q_) for d in day_list for p_, q_ in rest_only[d])
+    flex = {d: sum(mins(p_, q_) for p_, q_ in spans[d]) for d in day_list}
+    flex_total = sum(flex.values()) or 1
+    extra = max(0, total_rest - fixed_rest)  # rest still owed after the fixed evenings, spread by free time
+    rest_q = {}
+    for d in day_list:
+        owed = round(extra * flex[d] / flex_total / 5) * 5
+        if d.weekday() < 5:
+            owed = max(owed, min(cfg["rest_floor_weekday"], flex[d]))
+        rest_q[d] = sum(mins(p_, q_) for p_, q_ in rest_only[d]) + min(owed, flex[d])
+    # Reserve each day's rest now, as one block at the end of the day's working time,
+    # so the number and length of rest blocks are set before any task is placed.
+    reserved = {}
+    for d in day_list:
+        need = rest_q[d] - sum(mins(p_, q_) for p_, q_ in rest_only[d])
+        new, res = [], []
+        for p_, q_ in reversed(spans[d]):
+            if need > 0:
+                take = min(need, mins(p_, q_))
+                cut = q_ - timedelta(minutes=take)
+                res.insert(0, (cut, q_))
+                need -= take
+                if mins(p_, cut) >= cfg["min_block"]:
+                    new.insert(0, (p_, cut))
+                elif cut > p_:
+                    res.insert(0, (p_, cut))  # sliver too short to use: rest too
+            else:
+                new.insert(0, (p_, q_))
+        spans[d] = new
+        reserved[d] = res
+    session_cap = {d: sum(mins(p_, q_) for p_, q_ in spans[d]) for d in day_list}
+    session_total = sum(session_cap.values())
+
+    # ---- which tasks are candidates
+    def usable(nid):
+        n = nodes[nid]
+        if n.score is None or "waiting" in n.labels or nid in exclude or nid in linked:
+            return False
+        if "mostly-andrea" in n.labels and nid not in cfg["keep_andrea"]:
+            return False
+        if "someone-else" in n.labels:
+            return False
+        return not [c for c in n.children if nodes[c].score is not None and "waiting" not in nodes[c].labels]
+
+    cands = [nid for nid in nodes if not nid.startswith("p:") and usable(nid)]
+    routines = [nid for nid in cands if nodes[nid].recurring and nid in cfg["routine_days"]]
+
+    # ---- placement machinery (used by every stage below)
+    cursor = {d: [list(s) for s in spans[d]] for d in day_list}
+    used = {d: 0 for d in day_list}
+    lunch_used = {d: 0 for d in day_list}
+    blocks, unplaced = [], []
+    last_done: dict[str, date] = {}
+    booked_by: dict[str, float] = {}  # budget line -> minutes placed
+
+    def period(nid):
+        m = re.search(r"every!?\s+(\d+)?\s*day", (nodes[nid].recurring or "").lower())
+        return int(m.group(1) or 1) if m else 7
+
+    def try_place(nid, d, allow_lunch, length):
+        n = nodes[nid]
+        if allow_lunch and n.phone and d.weekday() < 5 and n.score < cfg["same_day_score"]:
+            a, b = (datetime.combine(d, hm(x)) for x in cfg["lunch_phone"])
+            s = max(a + timedelta(minutes=lunch_used[d]), now)
+            if s + timedelta(minutes=length) <= b and not any(x < s + timedelta(minutes=length) and y > s for x, y, _ in busy):
+                lunch_used[d] = mins(a, s) + length
+                return (s, s + timedelta(minutes=length), "phone is fine")
+        if used[d] + length > session_cap[d]:
+            return None
+        for sp in cursor[d]:
+            if mins(sp[0], sp[1]) >= length:
+                s = sp[0]
+                sp[0] = s + timedelta(minutes=length)
+                used[d] += length
+                return (s, s + timedelta(minutes=length), "")
+        return None
+
+    def unplace(spots):
+        for s_, e_, note in spots:
+            if note:
+                continue
+            d = s_.date()
+            used[d] -= mins(s_, e_)
+            for c in cursor[d]:
+                if c[0] == e_:
+                    c[0] = s_
+                    break
+            else:
+                cursor[d].append([s_, e_])
+                cursor[d].sort()
+
+    def room(d):
+        return min(max([mins(a_, b_) for a_, b_ in cursor[d]] + [0]), session_cap[d] - used[d])
+
+    def place(nid, occ, cand_days, why_extra=""):
+        """Put a task in the first day that fits; split long tasks into parts if no single gap is long enough."""
+        n = nodes[nid]
+        spots = []
+        for d in cand_days:
+            sp_ = try_place(nid, d, nid not in routines, n.est)
+            if sp_:
+                spots = [sp_]
+                break
+        if not spots and nid not in routines and n.est >= 2 * cfg["min_part"]:
+            left = n.est
+            for d in cand_days:
+                while left > 0:
+                    take = min(left, room(d))
+                    if left - take and left - take < cfg["min_part"]:
+                        take = left - cfg["min_part"]
+                    if take < cfg["min_part"]:
+                        break
+                    sp_ = try_place(nid, d, False, take)
+                    if not sp_:
+                        break
+                    spots.append(sp_)
+                    left -= take
+                if left <= 0:
+                    break
+            if left > 0:
+                unplace(spots)
+                spots = []
+        if not spots:
+            return False
+        last_done[nid] = spots[-1][0].date()
+        line = owner(nodes, budgets, nid)
+        booked_by[line] = booked_by.get(line, 0) + n.est
+        top = top_project(nodes, nid)
+        booked_by[top] = booked_by.get(top, 0) + n.est
+        for i, (s, e, note) in enumerate(spots):
+            why = f"score {n.score}; {nodes[top].title} budget{why_extra}"
+            if occ is not None and not n.recurring:
+                why += f"; due {occ.isoformat()}"
+            if note:
+                why += f"; {note}"
+            title = n.title if len(spots) == 1 else f"{n.title} (part {i + 1} of {len(spots)})"
+            blocks.append({"task_id": nid, "summary": title, "start": s, "end": e, "why": why,
+                           "est": mins(s, e) if len(spots) > 1 else n.est})
+        return True
+
+    # ---- 3a. routines: required chores and exercise come off the session time first
+    budgets: dict[str, float] = {}
+    order = cfg["routine_order"]
+    routine_jobs = sorted([(nid, occ) for nid in routines for occ in occurrences(nodes[nid], start, end, {})],
+                          key=lambda x: (x[1], order.index(x[0]) if x[0] in order else 99, -nodes[x[0]].score))
+    for nid, occ in routine_jobs:
+        n = nodes[nid]
+        allowed = [d for d in day_list if d.weekday() in cfg["routine_days"][nid]]
+        if "sat" in (n.recurring or "") or "sun" in (n.recurring or ""):
+            window = [d for d in allowed if d == occ]
+        else:
+            window = [d for d in allowed if occ <= d < occ + timedelta(days=period(nid))]
+            if nid in last_done:  # keep interval routines (weights) properly spaced
+                window = [d for d in window if (d - last_done[nid]).days >= period(nid)]
+        if not place(nid, occ, window):
+            unplaced.append(nid)
+    routine_minutes = sum(b["est"] for b in blocks)
+
+    # ---- 3b. project split: what's left goes to projects by Target, nudged toward the 4-week log,
+    #          then down each project's tree by child Targets
+    project_total = sum(session_cap.values()) - routine_minutes
+    projects = [p for p in nodes if p.startswith("p:") and nodes[p].target]
+    names = {p: nodes[p].title for p in projects}
+    log = logged_minutes(run, start, names)
+    log_total = sum(log.get(names[p], 0) for p in projects) or 1
+    share = {}
+    for p in projects:
+        t = nodes[p].target / 100
+        actual = log.get(names[p], 0) / log_total
+        s_ = t + cfg["log_nudge"] * (t - actual)
+        lo, hi = cfg["nudge_clip"]
+        share[p] = min(max(s_, lo * t), hi * t)
+    ssum = sum(share.values())
+    for p in projects:
+        split(nodes, p, project_total * share[p] / ssum, budgets)
+
+    # ---- 4. due and overdue tasks are compulsory; they draw on their own project's budget
+    others = [nid for nid in cands if nid not in routines]
+    forced = sorted([nid for nid in others if not nodes[nid].recurring and nodes[nid].due and nodes[nid].due <= end],
+                    # tasks that can still be on time go first (earliest deadline); overdue ones follow, by score
+                    key=lambda x: (0, nodes[x].due, 0) if nodes[x].due >= start else (1, start, -nodes[x].score))
+    for nid in forced:
+        occ = nodes[nid].due
+        days_ = [d for d in day_list if d <= max(occ, start)] + [d for d in day_list if d > max(occ, start)]
+        if not place(nid, occ, days_):
+            unplaced.append(nid)
+
+    # ---- 5. fill budgets: always serve the project furthest below its budget, with its best task
+    pool = {p: sorted([nid for nid in others if nid not in forced and top_project(nodes, nid) == p
+                       and nodes[nid].score >= cfg["min_score"]
+                       and occurrences(nodes[nid], start, end, {})], key=lambda x: -nodes[x].score) for p in projects}
+    project_budget = {p: project_total * share[p] / ssum for p in projects}
+
+    def line_left(nid):
+        line = owner(nodes, budgets, nid)
+        return budgets.get(line, 0) - booked_by.get(line, 0)
+
+    while True:
+        open_p = [p for p in projects if pool[p] and project_budget[p] - booked_by.get(p, 0) > cfg["min_block"]]
+        if not open_p:
+            break
+        p = max(open_p, key=lambda x: (project_budget[x] - booked_by.get(x, 0)) / project_budget[x])
+        # within the project: best task whose branch still has budget, else simply the best task
+        nid = next((x for x in pool[p] if line_left(x) >= nodes[x].est / 2), pool[p][0])
+        pool[p].remove(nid)
+        occ = occurrences(nodes[nid], start, end, {})[0]
+        if not place(nid, occ, day_list):
+            unplaced.append(nid)
+
+    # ---- 6. any session time still free goes to the best remaining tasks by score
+    for nid in sorted([x for p in projects for x in pool[p]], key=lambda x: -nodes[x].score):
+        if sum(session_cap.values()) - sum(used.values()) < cfg["min_block"]:
+            break
+        occ = occurrences(nodes[nid], start, end, {})[0]
+        place(nid, occ, day_list, "; spare time")
+    session_total = sum(session_cap.values())
+
+    # rest: every remaining home minute (at least the day's quota by construction)
+    rest_blocks = []
+    for d in day_list:
+        pieces = sorted([tuple(c) for c in cursor[d] if mins(c[0], c[1]) > 0] + reserved[d] + rest_only[d])
+        merged = []
+        for p, q in pieces:  # adjoining rest pieces become one block
+            if merged and merged[-1][1] >= p:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], q))
+            else:
+                merged.append((p, q))
+        for p, q in merged:
+            if mins(p, q) >= cfg["min_block"]:
+                rest_blocks.append({"task_id": "rest", "summary": "Rest and family time", "start": p, "end": q,
+                                    "why": "Rest, family or intimacy (planned share of free time)"})
+    fixed_blocks = [{"task_id": "routine", "summary": f.title, "start": f.start, "end": f.end, "why": f.why}
+                    for d in day_list for f in fixed[d]]
+    desired = sorted(blocks + rest_blocks + fixed_blocks, key=lambda b: b["start"])
+    # no slot left empty: a sliver under min_block joins the block before it
+    for a_, b_ in zip(desired, desired[1:]):
+        gap = mins(a_["end"], b_["start"])
+        if 0 < gap < cfg["min_block"] and a_["task_id"] != "routine" and a_["end"].date() == b_["start"].date():
+            a_["end"] = b_["start"]
+
+    # ---- checks
+    problems = []
+    for nid in cands:
+        n = nodes[nid]
+        if n.due and not n.recurring and n.due <= end:
+            bk = [b for b in blocks if b["task_id"] == nid]
+            if not bk:
+                problems.append(f"UNBOOKED (due {n.due}): {n.title}")
+            elif bk[0]["start"].date() > n.due >= start:
+                problems.append(f"LATE (due {n.due}, booked {bk[0]['start']:%a %d %b}): {n.title}")
+    info = []
+    for u in unplaced:
+        if u in routines:
+            info.append(f"No room for an occurrence of routine: {nodes[u].title}")
+        elif nodes[u].due and not nodes[u].recurring:
+            problems.append(f"NO SLOT (due {nodes[u].due}): {nodes[u].title}")
+        else:
+            info.append(f"Selected but didn't fit this week: {nodes[u].title}")
+    ids = [b["task_id"] for b in blocks if not nodes[b["task_id"]].recurring and "(part " not in b["summary"]]
+    if len(ids) != len(set(ids)):
+        problems.append("DUPLICATE booking")
+    for a, b in zip(desired, desired[1:]):
+        if b["start"] < a["end"]:
+            problems.append(f"OVERLAP {a['summary']} / {b['summary']}")
+    for b in desired:
+        if b["end"].time() > time(21, 30) or b["end"].date() > b["start"].date():
+            problems.append(f"AFTER 21:30: {b['summary']}")
+
+    # ---- report: the top-down numbers
+    routine_by_project = {}
+    for b in blocks:
+        if b["task_id"] in routines:
+            tp = top_project(nodes, b["task_id"])
+            routine_by_project[tp] = routine_by_project.get(tp, 0) + b["est"]
+    booked = {}
+    for b in blocks:
+        p = nodes[top_project(nodes, b["task_id"])].title
+        booked[p] = booked.get(p, 0) + b["est"]
+    rest_total = sum(mins(b["start"], b["end"]) for b in rest_blocks)
+    report = {
+        "free_minutes": total_free,
+        "rest_quota_minutes": sum(rest_q.values()),
+        "rest_booked_minutes": rest_total,
+        "session_minutes": session_total,
+        "per_day": {d.isoformat(): {"free": free[d], "rest_quota": rest_q[d], "session_cap": session_cap[d],
+                                    "booked": used[d], "lunch_phone": lunch_used[d]} for d in day_list},
+        "routine_minutes": routine_minutes,
+        "project_minutes": project_total,
+        "projects": {nodes[p].title: {"target_pct": nodes[p].target, "week_pct": round(100 * share[p] / ssum, 1),
+                                      "budget_min": round(project_budget[p]),
+                                      "booked_min": booked.get(nodes[p].title, 0) - (routine_by_project.get(p, 0))}
+                     for p in projects},
+    }
+
+    # ---- diff against existing pqm blocks that haven't finished
+    def iso(x):
+        return x.isoformat(timespec="minutes")
+    def desc(b):
+        if b["task_id"] in ("rest", "routine"):
+            return f"Why: {b['why']}.\npqm"
+        return f"https://app.todoist.com/app/task/{b['task_id']}\nWhy: {b['why']}.\nEstimate: {b['est']} min\npqm"
+    want = [{"summary": b["summary"], "start": iso(b["start"]), "end": iso(b["end"]), "description": desc(b),
+             "task_id": b["task_id"]} for b in desired]
+    have = [{"id": e["id"], "summary": e.get("summary", ""), "start": iso(local_dt(e["start"])),
+             "end": iso(local_dt(e["end"])), "transparent": e.get("transparency") == "transparent"}
+            for e in existing if local_dt(e["end"]) > now]
+    k = lambda e: (e["summary"], e["start"], e["end"])
+    have_by = {}
+    for h in have:
+        have_by.setdefault(k(h), []).append(h)
+    keep, create, update = [], [], []
+    leftovers = []
+    for w in want:
+        lst = have_by.get(k(w))
+        if lst and not lst[0]["transparent"]:
+            keep.append({"id": lst.pop(0)["id"], **w})
+        else:
+            create.append(w)
+    used_ids = {x["id"] for x in keep}
+    leftovers = [h for h in have if h["id"] not in used_ids]
+    still = []
+    for c in create:  # reuse an unmatched event with the same title: one update instead of delete + create
+        m = next((h for h in leftovers if h["summary"] == c["summary"] and not h["transparent"]), None)
+        if m:
+            leftovers.remove(m)
+            update.append({"id": m["id"], **c})
+        else:
+            still.append(c)
+    create = still
+    delete = leftovers
+    report["rest_blocks_per_day"] = {d.isoformat(): sum(1 for b in rest_blocks if b["start"].date() == d) for d in day_list}
+    out = {"report": report, "problems": problems, "info": info, "desired": want,
+           "keep": keep, "update": update, "create": create, "delete": delete}
+    (run / "plan.json").write_text(json.dumps(out, indent=1, default=str))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dir", required=True)
+    ap.add_argument("--now", required=True, help="naive NZ wall time, e.g. 2026-11-28T16:25")
+    ap.add_argument("--days", type=int, default=7)
+    a = ap.parse_args()
+    out = plan(Path(a.dir), datetime.fromisoformat(a.now), a.days)
+    r = out["report"]
+    print(f"free {r['free_minutes']} min = rest {r['rest_quota_minutes']} + routines {r['routine_minutes']}"
+          f" + projects {r['project_minutes']}  (rest actually booked {r['rest_booked_minutes']})")
+    for p, v in r["projects"].items():
+        print(f"  {p:20s} target {v['target_pct']:>4}%  week {v['week_pct']:>5}%  budget {v['budget_min']:>4}  booked {v['booked_min']:>4}")
+    for d, v in r["per_day"].items():
+        print(f"  {d} free {v['free']:>3} rest {v['rest_quota']:>3} cap {v['session_cap']:>3} booked {v['booked']:>3} lunch {v['lunch_phone']}")
+    print("rest blocks per day:", r["rest_blocks_per_day"])
+    print("problems:", out["problems"] or "none")
+    print("info:", out["info"])
+    print(f"keep {len(out['keep'])} update {len(out['update'])} create {len(out['create'])} delete {len(out['delete'])}")
+    for w in out["desired"]:
+        print(w["start"][5:16], w["end"][11:16], w["summary"][:78])
+
+
+if __name__ == "__main__":
+    main()
