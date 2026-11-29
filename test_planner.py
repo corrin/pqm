@@ -1,4 +1,5 @@
 """Planner fixture tests. Run: python3 -m unittest test_planner"""
+import json
 import tempfile
 import unittest
 from datetime import date, datetime
@@ -10,8 +11,9 @@ NOW = datetime(2026, 11, 30, 16, 0)  # a Monday; the week runs to Sun 6 Dec
 TASK_COLS = ["id", "parent", "proj", "title", "labels", "due", "recurring", "est", "phone", "target"]
 
 
-def run(tasks, timelog_rows=()):
+def run(tasks, timelog_rows=(), events=()):
     d = Path(tempfile.mkdtemp())
+    (d / "events.json").write_text(json.dumps({"events": list(events)}))
     (d / "projects.tsv").write_text("id\tname\ttarget\nA\tAlpha\t50\nB\tBeta\t50\n")
     lines = ["\t".join(TASK_COLS)]
     for t in tasks:
@@ -53,6 +55,21 @@ class PlannerTest(unittest.TestCase):
         p = out["report"]["projects"]
         # A is over its target in the log and B logged only rest, so B is boosted.
         self.assertGreater(p["Beta"]["week_pct"], p["Alpha"]["week_pct"])
+
+    def linked_event(self, start, end):
+        return {"id": "e1", "status": "confirmed", "summary": "Shop",
+                "description": "https://app.todoist.com/app/task/t1",
+                "start": {"dateTime": start}, "end": {"dateTime": end}}
+
+    def test_past_linked_event_does_not_count_as_booked(self):
+        task = {"id": "t1", "proj": "A", "title": "[90] Shop", "est": 30, "due": "2026-11-30"}
+        out = run([task], events=[self.linked_event("2026-11-28T16:00:00+13:00", "2026-11-28T17:00:00+13:00")])
+        self.assertTrue(days_booked(out, "t1"))
+
+    def test_future_linked_event_counts_as_booked(self):
+        task = {"id": "t1", "proj": "A", "title": "[90] Shop", "est": 30, "due": "2026-11-30"}
+        out = run([task], events=[self.linked_event("2026-12-01T18:00:00+13:00", "2026-12-01T19:00:00+13:00")])
+        self.assertEqual(days_booked(out, "t1"), [])
 
     def test_no_log_keeps_targets(self):
         tasks = [{"id": "a1", "proj": "A", "title": "[50] A work", "est": 30}]
