@@ -48,6 +48,8 @@ Open question for Corrin: rename Todoist project "CME" → "Contract sales"?
 - Supabase: reported claude.ai OAuth reconnect bug.
 - A deny-list of "not mine" rules: misses FBT, the Green Party, everything
   unlisted. Use the mine/formerly_mine allow-list.
+- A Todoist Snapshot tab or table: Todoist is the only store of tasks; both
+  runs read it directly.
 - Long prompts restating planner rules: duplicate truth, caused misreads.
 - Acting on "likely" evidence (the Oza task was closed on a forward).
 - Writing an example Corrin gave as a fact (the bogus "ignore CME").
