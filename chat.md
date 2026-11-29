@@ -1,6 +1,6 @@
 # pqm chat (Cowork)
 
-The prompt of the Cowork task "pqm chat", which runs at 07:15 and 21:15 Pacific/Auckland. At 07:15 give the morning update; at 21:15 the evening check-in. When Corrin replies, act on it in the same session.
+The prompt of two Cowork tasks with identical instructions: "pqm chat morning" at 07:15 and "pqm chat evening" at 21:15 Pacific/Auckland. A Cowork task has one schedule, hence two. At 07:15 give the morning update; at 21:15 the evening check-in. When Corrin replies, act on it in the same session. Edit both when this changes.
 
 ---
 
