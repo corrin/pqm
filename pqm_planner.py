@@ -137,8 +137,11 @@ def local_dt(v) -> datetime:
     return datetime.fromisoformat(v["dateTime"]).astimezone(ZoneInfo(TZ)).replace(tzinfo=None)
 
 
-def load_busy(run: Path):
-    """Busy spans from both calendars, and tasks he has already planned himself."""
+def load_busy(run: Path, now: datetime):
+    """Busy spans from both calendars, and tasks he has already planned himself.
+
+    Only an event that hasn't ended counts as planning its task: a past event linked
+    to a recurring task (last week's groceries) must not suppress this week's block."""
     busy, linked, pqm_existing = [], set(), []
     for fname in ("events.json", "family.json"):
         p = run / fname
@@ -152,7 +155,9 @@ def load_busy(run: Path):
                     pqm_existing.append(e)
                 continue
             m = TASK_LINK_RE.search(e.get("description") or "")
-            if m:
+            ended = (date.fromisoformat(e["end"]["date"]) <= now.date() if "date" in e["end"]
+                     else local_dt(e["end"]) <= now)
+            if m and not ended:
                 linked.add(m.group(1))
             if "date" in e["start"]:
                 if e.get("transparency") == "transparent":
@@ -315,7 +320,7 @@ def plan(run: Path, now: datetime, days: int):
     if (run / "config.json").exists():
         cfg.update(json.loads((run / "config.json").read_text()))
     nodes = load_tree(run)
-    busy, linked, existing = load_busy(run)
+    busy, linked, existing = load_busy(run, now)
     start = now.date()
     end = start + timedelta(days=days - 1)
     climit = cfg["computer_limit"]
