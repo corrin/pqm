@@ -8,7 +8,8 @@ RUN_DIR holds the day's inputs:
     tasks.tsv        open Todoist tasks and area headers (format below)
     events.json      {"events": [...]} primary calendar, as the Calendar connector returns them
     family.json      {"events": [...]} Family calendar
-    timelog.csv      Time Log rows: Entry ID, Date, Minutes, Node ID, Note, Node path
+    timelog.csv      time_log rows from Neon, header day,minutes,project_id,kind
+                     (project_id = top-level Todoist project; kind work|rest)
     config.json      optional overrides of DEFAULT_CONFIG
 and receives plan.json (desired blocks, calendar diff, budget report).
 
@@ -63,7 +64,10 @@ DEFAULT_CONFIG = {
     "min_score": 35,             # below this a task only gets booked if it's due; otherwise rest wins
     "min_part": 45,
     "rest_floor_weekday": 45,    # every weekday evening ends with at least this much rest              # a long task may be split into parts of at least this many minutes
-    "exclude": {},               # task id -> reason
+    # Until `until` (inclusive), a task labelled "computer" gets no block longer than
+    # max_minutes unless its score is at least min_score: no home office, only a
+    # short stretch at the kitchen table.
+    "computer_limit": {"until": "2026-12-05", "max_minutes": 15, "min_score": 80},
     "keep_andrea": ["6hp8v9vMwwcV6jjh", "6hp8v9vXp7q4g7P9"],  # washing, groceries are his weekend jobs
     "routine_days": {            # recurring tasks that belong on particular weekdays (0 = Mon)
         "6hp8v9xR9wQPqGmh": [5, 6],  # plan meals
@@ -162,22 +166,19 @@ def load_busy(run: Path):
     return busy, linked, pqm_existing
 
 
-def logged_minutes(run: Path, start: date, names: dict[str, str]) -> dict[str, float]:
-    """Last 4 weeks of the time log by top-level project name."""
+def logged_minutes(run: Path, start: date) -> dict[str, float]:
+    """Last 4 weeks of logged work by project node ("p:<id>"). Rest rows don't count."""
     out: dict[str, float] = {}
     p = run / "timelog.csv"
     if not p.exists():
         return out
-    for row in list(csv.reader(io.StringIO(p.read_text())))[1:]:
-        if len(row) < 6:
+    for row in csv.DictReader(io.StringIO(p.read_text())):
+        if row.get("kind", "work") != "work":
             continue
-        try:
-            d = date.fromisoformat(row[0][:10])
-        except ValueError:
-            continue
+        d = date.fromisoformat(row["day"][:10])
         if start - timedelta(days=28) <= d < start:
-            top = row[5].split(" > ")[0].strip()
-            out[top] = out.get(top, 0.0) + float(row[2] or 0)
+            key = "p:" + row["project_id"]
+            out[key] = out.get(key, 0.0) + float(row["minutes"])
     return out
 
 
@@ -317,7 +318,12 @@ def plan(run: Path, now: datetime, days: int):
     busy, linked, existing = load_busy(run)
     start = now.date()
     end = start + timedelta(days=days - 1)
-    exclude = dict(cfg["exclude"])
+    climit = cfg["computer_limit"]
+    climit_until = date.fromisoformat(climit["until"])
+
+    def computer_blocked(n: Node, d: date, length: int) -> bool:
+        return ("computer" in n.labels and d <= climit_until and length > climit["max_minutes"]
+                and n.score < climit["min_score"])
 
     # ---- 1. capacity
     day_list = [start + timedelta(days=i) for i in range(days)]
@@ -378,7 +384,7 @@ def plan(run: Path, now: datetime, days: int):
     # ---- which tasks are candidates
     def usable(nid):
         n = nodes[nid]
-        if n.score is None or "waiting" in n.labels or nid in exclude or nid in linked:
+        if n.score is None or "waiting" in n.labels or "parked" in n.labels or nid in linked:
             return False
         if "mostly-andrea" in n.labels and nid not in cfg["keep_andrea"]:
             return False
@@ -403,6 +409,8 @@ def plan(run: Path, now: datetime, days: int):
 
     def try_place(nid, d, allow_lunch, length):
         n = nodes[nid]
+        if computer_blocked(n, d, length):
+            return None
         if allow_lunch and n.phone and d.weekday() < 5 and n.score < cfg["same_day_score"]:
             a, b = (datetime.combine(d, hm(x)) for x in cfg["lunch_phone"])
             s = max(a + timedelta(minutes=lunch_used[d]), now)
@@ -504,13 +512,12 @@ def plan(run: Path, now: datetime, days: int):
     #          then down each project's tree by child Targets
     project_total = sum(session_cap.values()) - routine_minutes
     projects = [p for p in nodes if p.startswith("p:") and nodes[p].target]
-    names = {p: nodes[p].title for p in projects}
-    log = logged_minutes(run, start, names)
-    log_total = sum(log.get(names[p], 0) for p in projects) or 1
+    log = logged_minutes(run, start)
+    log_total = sum(log.get(p, 0) for p in projects) or 1
     share = {}
     for p in projects:
         t = nodes[p].target / 100
-        actual = log.get(names[p], 0) / log_total
+        actual = log.get(p, 0) / log_total
         s_ = t + cfg["log_nudge"] * (t - actual)
         lo, hi = cfg["nudge_clip"]
         share[p] = min(max(s_, lo * t), hi * t)

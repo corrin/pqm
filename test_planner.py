@@ -1,0 +1,64 @@
+"""Planner fixture tests. Run: python3 -m unittest test_planner"""
+import tempfile
+import unittest
+from datetime import date, datetime
+from pathlib import Path
+
+from pqm_planner import plan
+
+NOW = datetime(2026, 11, 30, 16, 0)  # a Monday; the week runs to Sun 6 Dec
+TASK_COLS = ["id", "parent", "proj", "title", "labels", "due", "recurring", "est", "phone", "target"]
+
+
+def run(tasks, timelog_rows=()):
+    d = Path(tempfile.mkdtemp())
+    (d / "projects.tsv").write_text("id\tname\ttarget\nA\tAlpha\t50\nB\tBeta\t50\n")
+    lines = ["\t".join(TASK_COLS)]
+    for t in tasks:
+        row = {"parent": "", "labels": "", "due": "", "recurring": "", "phone": "", "target": "", **t}
+        lines.append("\t".join(str(row[c]) for c in TASK_COLS))
+    (d / "tasks.tsv").write_text("\n".join(lines) + "\n")
+    log = ["day,minutes,project_id,kind"] + [",".join(map(str, r)) for r in timelog_rows]
+    (d / "timelog.csv").write_text("\n".join(log) + "\n")
+    return plan(d, NOW, 7)
+
+
+def days_booked(out, task_id):
+    return [date.fromisoformat(b["start"][:10]) for b in out["desired"] if b["task_id"] == task_id]
+
+
+class PlannerTest(unittest.TestCase):
+    def test_parked_task_is_never_booked(self):
+        out = run([{"id": "t1", "proj": "A", "title": "[90] Parked thing", "labels": "parked", "est": 30}])
+        self.assertEqual(days_booked(out, "t1"), [])
+
+    def test_long_computer_task_waits_until_the_limit_lapses(self):
+        out = run([{"id": "t1", "proj": "A", "title": "[50] Long coding", "labels": "computer", "est": 60}])
+        booked = days_booked(out, "t1")
+        self.assertTrue(booked, "should still be booked after the limit lapses")
+        self.assertTrue(all(d > date(2026, 12, 5) for d in booked), booked)
+
+    def test_high_score_computer_task_is_booked_during_the_limit(self):
+        out = run([{"id": "t1", "proj": "A", "title": "[85] Urgent release", "labels": "computer", "est": 60}])
+        self.assertTrue(any(d <= date(2026, 12, 5) for d in days_booked(out, "t1")))
+
+    def test_short_computer_task_is_booked_during_the_limit(self):
+        out = run([{"id": "t1", "proj": "A", "title": "[50] Quick email", "labels": "computer", "est": 15}])
+        self.assertTrue(any(d <= date(2026, 12, 5) for d in days_booked(out, "t1")))
+
+    def test_log_matches_by_project_id_and_ignores_rest(self):
+        tasks = [{"id": "a1", "proj": "A", "title": "[50] A work", "est": 30},
+                 {"id": "b1", "proj": "B", "title": "[50] B work", "est": 30}]
+        out = run(tasks, [("2026-11-20", 600, "A", "work"), ("2026-11-21", 600, "B", "rest")])
+        p = out["report"]["projects"]
+        # A is over its target in the log and B logged only rest, so B is boosted.
+        self.assertGreater(p["Beta"]["week_pct"], p["Alpha"]["week_pct"])
+
+    def test_no_log_keeps_targets(self):
+        tasks = [{"id": "a1", "proj": "A", "title": "[50] A work", "est": 30}]
+        p = run(tasks)["report"]["projects"]
+        self.assertEqual(p["Alpha"]["week_pct"], p["Beta"]["week_pct"])
+
+
+if __name__ == "__main__":
+    unittest.main()
