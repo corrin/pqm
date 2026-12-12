@@ -76,6 +76,18 @@ class PlannerTest(unittest.TestCase):
         p = run(tasks)["report"]["projects"]
         self.assertEqual(p["Alpha"]["week_pct"], p["Beta"]["week_pct"])
 
+    def test_task_with_a_set_time_is_booked_then_and_replaces_lunch(self):
+        # A Saturday collection slot (Sat 5 Dec, leave 11:00, back 13:00): booked at that time, not
+        # wherever the day has room, and the weekend lunch it overlaps is dropped.
+        task = {"id": "t1", "proj": "A", "title": "[50] Collect order", "est": 120, "due": "2026-12-05T11:00"}
+        out = run([task])
+        mine = [b for b in out["desired"] if b["task_id"] == "t1"]
+        self.assertEqual([(b["start"], b["end"]) for b in mine], [("2026-12-05T11:00", "2026-12-05T13:00")])
+        day = [b for b in out["desired"] if b["start"].startswith("2026-12-05")]
+        self.assertNotIn("Lunch", [b["summary"] for b in day])
+        for a, b in zip(day, day[1:]):
+            self.assertLessEqual(a["end"], b["start"], (a, b))
+
 
 if __name__ == "__main__":
     unittest.main()

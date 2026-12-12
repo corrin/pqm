@@ -17,6 +17,8 @@ tasks.tsv columns (tab separated, header row):
     id  parent  proj  title  labels  due  recurring  est  phone  target
   proj    a Todoist project id
   labels  comma separated
+  due     YYYY-MM-DD, or YYYY-MM-DDTHH:MM for a task fixed to a time (a collection slot,
+          an appointment): it is booked at exactly that time, and meals it overlaps are dropped
   est     estimate_minutes from the task's JSON block (blank for headers and waiting items)
   phone   1 if the description says phone is fine
   target  the "Target: N%" number from the description, if any
@@ -108,6 +110,7 @@ class Node:
     phone: bool
     target: float | None
     children: list[str] = field(default_factory=list)
+    at: datetime | None = None  # set time, when the due has one
 
 
 def load_tree(run: Path):
@@ -120,9 +123,10 @@ def load_tree(run: Path):
         parent = r["parent"] or ("p:" + r["proj"])
         nodes[r["id"]] = Node(r["id"], parent, r["title"], int(m.group(1)) if m else None,
                               set(filter(None, (r.get("labels") or "").split(","))),
-                              date.fromisoformat(r["due"]) if r.get("due") else None,
+                              date.fromisoformat(r["due"][:10]) if r.get("due") else None,
                               r.get("recurring") or None, int(r["est"]) if r.get("est") else 0,
-                              r.get("phone") == "1", float(r["target"]) if r.get("target") else None)
+                              r.get("phone") == "1", float(r["target"]) if r.get("target") else None,
+                              at=datetime.fromisoformat(r["due"]) if len(r.get("due") or "") > 10 else None)
     for n in nodes.values():
         if n.parent in nodes:
             nodes[n.parent].children.append(n.id)
@@ -323,6 +327,13 @@ def plan(run: Path, now: datetime, days: int):
     busy, linked, existing = load_busy(run, now)
     start = now.date()
     end = start + timedelta(days=days - 1)
+    # tasks fixed to a set time: booked exactly then; they take the time like any other event
+    timed = [nid for nid, n in nodes.items() if n.at and not n.recurring and n.score is not None
+             and n.est and "waiting" not in n.labels and "parked" not in n.labels and nid not in linked
+             and n.at >= now and n.at.date() <= start + timedelta(days=days - 1)]
+    for nid in timed:
+        busy.append((nodes[nid].at, nodes[nid].at + timedelta(minutes=nodes[nid].est), nodes[nid].title))
+        linked.add(nid)
     climit = cfg["computer_limit"]
     climit_until = date.fromisoformat(climit["until"])
 
@@ -405,6 +416,10 @@ def plan(run: Path, now: datetime, days: int):
     used = {d: 0 for d in day_list}
     lunch_used = {d: 0 for d in day_list}
     blocks, unplaced = [], []
+    for nid in timed:
+        n = nodes[nid]
+        blocks.append({"task_id": nid, "summary": n.title, "start": n.at, "end": n.at + timedelta(minutes=n.est),
+                       "why": f"score {n.score}; set time {n.at:%H:%M}", "est": n.est})
     last_done: dict[str, date] = {}
     booked_by: dict[str, float] = {}  # budget line -> minutes placed
 
