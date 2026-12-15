@@ -8,6 +8,7 @@ from pathlib import Path
 from pqm_planner import plan
 
 NOW = datetime(2026, 11, 30, 16, 0)  # a Monday; the week runs to Sun 6 Dec
+WEIGHTS = "6hp8v9r483cHm8c9"  # an interval routine in DEFAULT_CONFIG["routine_days"]
 TASK_COLS = ["id", "parent", "proj", "title", "labels", "due", "recurring", "est", "phone", "target"]
 
 
@@ -55,6 +56,19 @@ class PlannerTest(unittest.TestCase):
         p = out["report"]["projects"]
         # A is over its target in the log and B logged only rest, so B is boosted.
         self.assertGreater(p["Beta"]["week_pct"], p["Alpha"]["week_pct"])
+
+    def test_interval_routine_waits_for_its_future_due_date(self):
+        # done yesterday, so next due Thu 3 Dec: nothing before then, then every 3 days
+        out = run([{"id": WEIGHTS, "proj": "A", "title": "[52] Weights", "due": "2026-12-03",
+                    "recurring": "every! 3 days", "est": 60}])
+        booked = days_booked(out, WEIGHTS)
+        self.assertTrue(booked)
+        self.assertTrue(all(d >= date(2026, 12, 3) for d in booked), booked)
+
+    def test_overdue_interval_routine_still_starts_today(self):
+        out = run([{"id": WEIGHTS, "proj": "A", "title": "[52] Weights", "due": "2026-10-29",
+                    "recurring": "every! 3 days", "est": 60}])
+        self.assertIn(date(2026, 11, 30), days_booked(out, WEIGHTS))
 
     def linked_event(self, start, end):
         return {"id": "e1", "status": "confirmed", "summary": "Shop",

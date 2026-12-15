@@ -315,7 +315,8 @@ def occurrences(n: Node, start: date, end: date, routine_days):
     m = re.search(r"every!?\s+(\d+)?\s*day", rec)
     if m:
         step = int(m.group(1) or 1)
-        return [start + timedelta(days=i) for i in range(0, (end - start).days + 1, step)]
+        first = max(n.due, start)  # done recently: the next one is due later, not today
+        return [first + timedelta(days=i) for i in range(0, (end - first).days + 1, step)]
     return [max(n.due, start)]
 
 
