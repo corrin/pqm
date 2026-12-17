@@ -30,6 +30,7 @@ List today's pqm blocks and ask which he did and what else came up. Before askin
 
 ## When he replies
 - Done: complete the task. Not done: leave it; the 6am run rebooks it.
+- Not a priority, or "later": leave it open, lower its score, remove any due date that isn't a real deadline, and comment what he said.
 - Time: for each session he confirms, upsert a `time_log` row: source `checkin`, source_ref `<date>/<task id>`, node_id `task:<id>`, project_id its top-level Todoist project, minutes the block's length unless he says otherwise (note "estimate"), kind `rest` for family, friends and outings. If a row for that day and node already covers the session, update it instead (`on conflict (source, source_ref) do update`).
 - An answered `pqm-question`: act on his answer, remove the label, comment what he said.
 - Something new: a Todoist task "[score] title", description ending {"estimate_minutes": N}, labelled `computer` if it needs a screen.

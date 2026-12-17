@@ -40,7 +40,7 @@ Nothing is booked on trust. Every task the planner wants to book gets this check
 4. Todoist comments on the task, and `time_log` rows for `task:<id>` (`select day, note from time_log where node_id = 'task:<id>'`): earlier runs may already have logged the work.
 5. Calendar: a past event that shows it happened.
 6. A recurring task: only whether this occurrence is already done.
-7. Repeats: count past pqm blocks for this task on the primary calendar (its Todoist link is in their description). Three or more with no progress since the first is a `question`: say how long it has been rebooked.
+7. Repeats: count past pqm blocks for this task on the primary calendar (its Todoist link is in their description). Three or more with no progress since the first is a `question`: say how long it has been rebooked. Skip this if a comment since then records Corrin's own answer about the task's priority.
 Verdict, one row per task in `review.tsv` (`id`, `verdict`, `evidence`; evidence names what you searched and what you found):
 - `book`: his, open, and nothing shows it done or overtaken.
 - `done`: complete it and comment the proof (A.3).
@@ -57,6 +57,7 @@ Verdict, one row per task in `review.tsv` (`id`, `verdict`, `evidence`; evidence
 
 ## Todoist rules
 - The title score "[N]" is the only ranking; every task stays p4. Urgency comes only from due dates.
+- Set a due date only for a real deadline: a date someone stated, an appointment or collection time, a bill's due date. Never invent one from how urgent a message sounds: the planner books every overdue task every day, whatever its score. Urgency without a date goes into the score.
 - Every open task's description ends with a JSON block {"estimate_minutes": N}; a parent's is the sum of its open children. Aim for chunks of 2 to 8 hours.
 - Label `computer` when the work needs a screen.
 
