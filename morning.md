@@ -30,11 +30,26 @@ Search by the specific names, case numbers and people in the item, not one gener
 If the data settles it, act on it (complete, close, remove the label, update), comment on the task what evidence settled it, and list it in the report under "Settled". Don't ask.
 Write "no sign it happened" only after doing all four checks for that item.
 
+### Task check (before any task is booked)
+Nothing is booked on trust. Every task the planner wants to book gets this check every run, and the planner refuses to apply a plan until each one has a row in `review.tsv` (B.2). The check runs over the task's whole life, not yesterday:
+1. Whose is it: compare the task and its project with `facts`. Work of a `formerly_mine` role (MSM's or CME's own running: its website, mail, Xero, sales, staff, compliance) is not his, even when it sits under a project he still has; advising Ryan and Shoni about it is.
+2. Sent mail since the task was created (its added date, or the earliest date in its description): search by the people, companies, case and order numbers in the title and description. A sent email that does the thing, or that hands it to someone else, settles it.
+3. Received mail since then from the same people: someone else did it, it was cancelled, it changed, or the deadline in it has passed (an "ASAP" or a dated request with no reply since).
+4. Todoist comments on the task, and `time_log` rows for `task:<id>` (`select day, note from time_log where node_id = 'task:<id>'`): earlier runs may already have logged the work.
+5. Calendar: a past event that shows it happened.
+6. A recurring task: only whether this occurrence is already done.
+Verdict, one row per task in `review.tsv` (`id`, `verdict`, `evidence`; evidence names what you searched and what you found):
+- `book`: his, open, and nothing shows it done or overtaken.
+- `done`: complete it and comment the proof (A.3).
+- `not-mine`: delete it, title and description in the report (A.5). If it also touches a `mine` role, use `question`.
+- `stale`: the ask has passed or moved on (deadline gone, others acted, superseded). Label `pqm-question`, comment the evidence.
+- `question`: still unclear after every check. Label `pqm-question`, comment the evidence.
+
 ## B. Plan
 1. Write the planner's inputs (see the docstring of `pqm_planner.py`): tasks.tsv and projects.tsv from Todoist, events.json and family.json, and timelog.csv from `select day, minutes, project_id, kind from time_log`.
-2. Run `python3 pqm_planner.py --dir <run dir> --now <NZ now>` and apply plan.json's keep/update/create/delete to the pqm blocks. Re-list the calendar: the live pqm blocks must match plan.json exactly.
+2. Run `python3 pqm_planner.py --dir <run dir> --now <NZ now>`. While plan.json's `status` is `needs_review`, give each task under `unreviewed` the task check, act on its verdict, add its row to `review.tsv`, and run the planner again. Rejected tasks free time, so a later pass can pick new tasks; check those too. Only when `status` is `ok`, apply plan.json's keep/update/create/delete to the pqm blocks. Never apply a plan that isn't `ok`, and never write a `book` row without doing the check. Re-list the calendar: the live pqm blocks must match plan.json exactly.
 3. The planner owns scheduling: never place or move a block by hand. If it is plainly wrong, fix it on branch `claude/planner-<date>` with a test in `test_planner.py`, push that branch, use it today, and say so in the report. Never push to main.
-4. Insert a `runs` row: ok, a short report (from A: "Settled", each item with the evidence that settled it; what it closed, added and deleted; "Asked", new `pqm-question` items; "Still open", earlier questions the checks still couldn't settle; "HA, not raised". Then what B booked and plan.json's problems), and targets = plan.json's report.projects.
+4. Insert a `runs` row: ok, a short report (from A: "Settled", each item with the evidence that settled it; what it closed, added and deleted; "Asked", new `pqm-question` items; "Still open", earlier questions the checks still couldn't settle; "Reviewed", how many tasks got each verdict, and each one not booked with its evidence; "HA, not raised". Then what B booked and plan.json's problems), and targets = plan.json's report.projects.
 5. POST the report to the heartbeat URL. On any failure POST to `$PQM_HEARTBEAT_URL/fail`.
 
 ## Todoist rules

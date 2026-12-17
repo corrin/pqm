@@ -12,8 +12,11 @@ WEIGHTS = "6hp8v9r483cHm8c9"  # an interval routine in DEFAULT_CONFIG["routine_d
 TASK_COLS = ["id", "parent", "proj", "title", "labels", "due", "recurring", "est", "phone", "target"]
 
 
-def run(tasks, timelog_rows=(), events=()):
+def run(tasks, timelog_rows=(), events=(), review=None):
     d = Path(tempfile.mkdtemp())
+    if review is not None:
+        rows = ["id\tverdict\tevidence"] + [f"{i}\t{v}\t{e}" for i, v, e in review]
+        (d / "review.tsv").write_text("\n".join(rows) + "\n")
     (d / "events.json").write_text(json.dumps({"events": list(events)}))
     (d / "projects.tsv").write_text("id\tname\ttarget\nA\tAlpha\t50\nB\tBeta\t50\n")
     lines = ["\t".join(TASK_COLS)]
@@ -101,6 +104,38 @@ class PlannerTest(unittest.TestCase):
         self.assertNotIn("Lunch", [b["summary"] for b in day])
         for a, b in zip(day, day[1:]):
             self.assertLessEqual(a["end"], b["start"], (a, b))
+
+
+class ReviewGateTest(unittest.TestCase):
+    T1 = {"id": "t1", "proj": "A", "title": "[60] Reply to Kiwibank", "est": 30}
+    T2 = {"id": "t2", "proj": "A", "title": "[55] Fix the old company's website", "est": 30}
+
+    def test_unreviewed_tasks_block_the_whole_plan(self):
+        out = run([self.T1, self.T2])
+        self.assertEqual(out["status"], "needs_review")
+        self.assertEqual({u["id"] for u in out["unreviewed"]}, {"t1", "t2"})
+        self.assertEqual(out["create"] + out["update"] + out["delete"] + out["keep"], [])
+
+    def test_rejected_task_is_never_booked(self):
+        out = run([self.T1, self.T2], review=[("t1", "book", "no reply to Kiwibank in sent mail"),
+                                              ("t2", "not-mine", "formerly_mine: MSM")])
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual(days_booked(out, "t2"), [])
+        self.assertTrue(days_booked(out, "t1"))
+        self.assertTrue(out["create"])
+        self.assertEqual([r["id"] for r in out["rejected"]], ["t2"])
+
+    def test_done_timed_task_is_not_booked(self):
+        t = {"id": "t3", "proj": "A", "title": "[50] Collect order", "est": 60, "due": "2026-12-05T11:00:00"}
+        out = run([t], review=[("t3", "done", "collected Thu, IKEA receipt")])
+        self.assertEqual(days_booked(out, "t3"), [])
+        self.assertEqual(out["status"], "ok")
+
+    def test_review_needs_a_known_verdict_and_evidence(self):
+        with self.assertRaises(ValueError):
+            run([self.T1], review=[("t1", "maybe", "unsure")])
+        with self.assertRaises(ValueError):
+            run([self.T1], review=[("t1", "book", "")])
 
 
 if __name__ == "__main__":
