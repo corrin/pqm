@@ -8,11 +8,15 @@ from pathlib import Path
 from pqm_planner import plan
 
 NOW = datetime(2026, 11, 30, 16, 0)  # a Monday; the week runs to Sun 6 Dec
+WEIGHTS = "6hp8v9r483cHm8c9"  # an interval routine in DEFAULT_CONFIG["routine_days"]
 TASK_COLS = ["id", "parent", "proj", "title", "labels", "due", "recurring", "est", "phone", "target"]
 
 
-def run(tasks, timelog_rows=(), events=()):
+def run(tasks, timelog_rows=(), events=(), review=None):
     d = Path(tempfile.mkdtemp())
+    if review is not None:
+        rows = ["id\tverdict\tevidence"] + [f"{i}\t{v}\t{e}" for i, v, e in review]
+        (d / "review.tsv").write_text("\n".join(rows) + "\n")
     (d / "events.json").write_text(json.dumps({"events": list(events)}))
     (d / "projects.tsv").write_text("id\tname\ttarget\nA\tAlpha\t50\nB\tBeta\t50\n")
     lines = ["\t".join(TASK_COLS)]
@@ -56,6 +60,19 @@ class PlannerTest(unittest.TestCase):
         # A is over its target in the log and B logged only rest, so B is boosted.
         self.assertGreater(p["Beta"]["week_pct"], p["Alpha"]["week_pct"])
 
+    def test_interval_routine_waits_for_its_future_due_date(self):
+        # done yesterday, so next due Thu 3 Dec: nothing before then, then every 3 days
+        out = run([{"id": WEIGHTS, "proj": "A", "title": "[52] Weights", "due": "2026-12-03",
+                    "recurring": "every! 3 days", "est": 60}])
+        booked = days_booked(out, WEIGHTS)
+        self.assertTrue(booked)
+        self.assertTrue(all(d >= date(2026, 12, 3) for d in booked), booked)
+
+    def test_overdue_interval_routine_still_starts_today(self):
+        out = run([{"id": WEIGHTS, "proj": "A", "title": "[52] Weights", "due": "2026-10-29",
+                    "recurring": "every! 3 days", "est": 60}])
+        self.assertIn(date(2026, 11, 30), days_booked(out, WEIGHTS))
+
     def linked_event(self, start, end):
         return {"id": "e1", "status": "confirmed", "summary": "Shop",
                 "description": "https://app.todoist.com/app/task/t1",
@@ -75,6 +92,50 @@ class PlannerTest(unittest.TestCase):
         tasks = [{"id": "a1", "proj": "A", "title": "[50] A work", "est": 30}]
         p = run(tasks)["report"]["projects"]
         self.assertEqual(p["Alpha"]["week_pct"], p["Beta"]["week_pct"])
+
+    def test_task_with_a_set_time_is_booked_then_and_replaces_lunch(self):
+        # A Saturday collection slot (Sat 5 Dec, leave 11:00, back 13:00): booked at that time, not
+        # wherever the day has room, and the weekend lunch it overlaps is dropped.
+        task = {"id": "t1", "proj": "A", "title": "[50] Collect order", "est": 120, "due": "2026-12-05T11:00"}
+        out = run([task])
+        mine = [b for b in out["desired"] if b["task_id"] == "t1"]
+        self.assertEqual([(b["start"], b["end"]) for b in mine], [("2026-12-05T11:00", "2026-12-05T13:00")])
+        day = [b for b in out["desired"] if b["start"].startswith("2026-12-05")]
+        self.assertNotIn("Lunch", [b["summary"] for b in day])
+        for a, b in zip(day, day[1:]):
+            self.assertLessEqual(a["end"], b["start"], (a, b))
+
+
+class ReviewGateTest(unittest.TestCase):
+    T1 = {"id": "t1", "proj": "A", "title": "[60] Reply to Kiwibank", "est": 30}
+    T2 = {"id": "t2", "proj": "A", "title": "[55] Fix the old company's website", "est": 30}
+
+    def test_unreviewed_tasks_block_the_whole_plan(self):
+        out = run([self.T1, self.T2])
+        self.assertEqual(out["status"], "needs_review")
+        self.assertEqual({u["id"] for u in out["unreviewed"]}, {"t1", "t2"})
+        self.assertEqual(out["create"] + out["update"] + out["delete"] + out["keep"], [])
+
+    def test_rejected_task_is_never_booked(self):
+        out = run([self.T1, self.T2], review=[("t1", "book", "no reply to Kiwibank in sent mail"),
+                                              ("t2", "not-mine", "formerly_mine: MSM")])
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual(days_booked(out, "t2"), [])
+        self.assertTrue(days_booked(out, "t1"))
+        self.assertTrue(out["create"])
+        self.assertEqual([r["id"] for r in out["rejected"]], ["t2"])
+
+    def test_done_timed_task_is_not_booked(self):
+        t = {"id": "t3", "proj": "A", "title": "[50] Collect order", "est": 60, "due": "2026-12-05T11:00:00"}
+        out = run([t], review=[("t3", "done", "collected Thu, IKEA receipt")])
+        self.assertEqual(days_booked(out, "t3"), [])
+        self.assertEqual(out["status"], "ok")
+
+    def test_review_needs_a_known_verdict_and_evidence(self):
+        with self.assertRaises(ValueError):
+            run([self.T1], review=[("t1", "maybe", "unsure")])
+        with self.assertRaises(ValueError):
+            run([self.T1], review=[("t1", "book", "")])
 
 
 if __name__ == "__main__":

@@ -11,16 +11,26 @@ RUN_DIR holds the day's inputs:
     timelog.csv      time_log rows from Neon, header day,minutes,project_id,kind
                      (project_id = top-level Todoist project; kind work|rest)
     config.json      optional overrides of DEFAULT_CONFIG
+    review.tsv       this morning's check of each task, header id<TAB>verdict<TAB>evidence.
+                     verdict "book" = checked today, still open and his; anything else
+                     (done, not-mine, stale, question) keeps the task off the calendar.
 and receives plan.json (desired blocks, calendar diff, budget report).
 
 tasks.tsv columns (tab separated, header row):
     id  parent  proj  title  labels  due  recurring  est  phone  target
   proj    a Todoist project id
   labels  comma separated
+  due     YYYY-MM-DD, or YYYY-MM-DDTHH:MM for a task fixed to a time (a collection slot,
+          an appointment): it is booked at exactly that time, and meals it overlaps are dropped
   est     estimate_minutes from the task's JSON block (blank for headers and waiting items)
   phone   1 if the description says phone is fine
   target  the "Target: N%" number from the description, if any
 A second file projects.tsv lists: id  name  target  (target from the project description).
+
+Review gate: no task is booked on trust. If a block in the plan is for a task with
+no "book" row in review.tsv, plan.json has status "needs_review", lists those
+tasks under "unreviewed", and has empty keep/update/create/delete so nothing can
+be applied. Check each listed task, add its row, run again, until status is "ok".
 
 Order of decisions (the whole point):
   1. Capacity. For each day: home time minus fixed events and meals = free minutes.
@@ -108,6 +118,7 @@ class Node:
     phone: bool
     target: float | None
     children: list[str] = field(default_factory=list)
+    at: datetime | None = None  # set time, when the due has one
 
 
 def load_tree(run: Path):
@@ -120,13 +131,33 @@ def load_tree(run: Path):
         parent = r["parent"] or ("p:" + r["proj"])
         nodes[r["id"]] = Node(r["id"], parent, r["title"], int(m.group(1)) if m else None,
                               set(filter(None, (r.get("labels") or "").split(","))),
-                              date.fromisoformat(r["due"]) if r.get("due") else None,
+                              date.fromisoformat(r["due"][:10]) if r.get("due") else None,
                               r.get("recurring") or None, int(r["est"]) if r.get("est") else 0,
-                              r.get("phone") == "1", float(r["target"]) if r.get("target") else None)
+                              r.get("phone") == "1", float(r["target"]) if r.get("target") else None,
+                              at=datetime.fromisoformat(r["due"]) if len(r.get("due") or "") > 10 else None)
     for n in nodes.values():
         if n.parent in nodes:
             nodes[n.parent].children.append(n.id)
     return nodes
+
+
+REVIEW_VERDICTS = {"book", "done", "not-mine", "stale", "question"}
+
+
+def load_review(run: Path) -> dict[str, tuple[str, str]]:
+    """review.tsv -> {task id: (verdict, evidence)}. Missing file: nothing reviewed."""
+    p = run / "review.tsv"
+    if not p.exists():
+        return {}
+    out = {}
+    for r in csv.DictReader(open(p), delimiter="\t"):
+        v = (r.get("verdict") or "").strip()
+        if v not in REVIEW_VERDICTS:
+            raise ValueError(f"review.tsv: task {r.get('id')}: verdict {v!r} is not one of {sorted(REVIEW_VERDICTS)}")
+        if not (r.get("evidence") or "").strip():
+            raise ValueError(f"review.tsv: task {r.get('id')}: evidence is empty")
+        out[r["id"].strip()] = (v, r["evidence"].strip())
+    return out
 
 
 def is_pqm(e) -> bool:
@@ -311,7 +342,8 @@ def occurrences(n: Node, start: date, end: date, routine_days):
     m = re.search(r"every!?\s+(\d+)?\s*day", rec)
     if m:
         step = int(m.group(1) or 1)
-        return [start + timedelta(days=i) for i in range(0, (end - start).days + 1, step)]
+        first = max(n.due, start)  # done recently: the next one is due later, not today
+        return [first + timedelta(days=i) for i in range(0, (end - first).days + 1, step)]
     return [max(n.due, start)]
 
 
@@ -321,8 +353,17 @@ def plan(run: Path, now: datetime, days: int):
         cfg.update(json.loads((run / "config.json").read_text()))
     nodes = load_tree(run)
     busy, linked, existing = load_busy(run, now)
+    review = load_review(run)
+    rejected = {nid for nid, (v, _) in review.items() if v != "book"}
     start = now.date()
     end = start + timedelta(days=days - 1)
+    # tasks fixed to a set time: booked exactly then; they take the time like any other event
+    timed = [nid for nid, n in nodes.items() if n.at and not n.recurring and n.score is not None
+             and n.est and "waiting" not in n.labels and "parked" not in n.labels and nid not in linked
+             and nid not in rejected and n.at >= now and n.at.date() <= start + timedelta(days=days - 1)]
+    for nid in timed:
+        busy.append((nodes[nid].at, nodes[nid].at + timedelta(minutes=nodes[nid].est), nodes[nid].title))
+        linked.add(nid)
     climit = cfg["computer_limit"]
     climit_until = date.fromisoformat(climit["until"])
 
@@ -391,6 +432,8 @@ def plan(run: Path, now: datetime, days: int):
         n = nodes[nid]
         if n.score is None or "waiting" in n.labels or "parked" in n.labels or nid in linked:
             return False
+        if nid in rejected:
+            return False
         if "mostly-andrea" in n.labels and nid not in cfg["keep_andrea"]:
             return False
         if "someone-else" in n.labels:
@@ -405,6 +448,10 @@ def plan(run: Path, now: datetime, days: int):
     used = {d: 0 for d in day_list}
     lunch_used = {d: 0 for d in day_list}
     blocks, unplaced = [], []
+    for nid in timed:
+        n = nodes[nid]
+        blocks.append({"task_id": nid, "summary": n.title, "start": n.at, "end": n.at + timedelta(minutes=n.est),
+                       "why": f"score {n.score}; set time {n.at:%H:%M}", "est": n.est})
     last_done: dict[str, date] = {}
     booked_by: dict[str, float] = {}  # budget line -> minutes placed
 
@@ -685,7 +732,15 @@ def plan(run: Path, now: datetime, days: int):
     create = still
     delete = leftovers
     report["rest_blocks_per_day"] = {d.isoformat(): sum(1 for b in rest_blocks if b["start"].date() == d) for d in day_list}
-    out = {"report": report, "problems": problems, "info": info, "desired": want,
+    task_ids = sorted({w["task_id"] for w in want if w["task_id"] in nodes})
+    unreviewed = [{"id": t, "title": nodes[t].title} for t in task_ids if review.get(t, ("",))[0] != "book"]
+    status = "needs_review" if unreviewed else "ok"
+    if unreviewed:  # nothing may be applied until every booked task has been checked today
+        keep, update, create, delete = [], [], [], []
+    out = {"status": status, "unreviewed": unreviewed,
+           "rejected": [{"id": t, "title": nodes[t].title if t in nodes else t, "verdict": review[t][0],
+                         "evidence": review[t][1]} for t in sorted(rejected)],
+           "report": report, "problems": problems, "info": info, "desired": want,
            "keep": keep, "update": update, "create": create, "delete": delete}
     (run / "plan.json").write_text(json.dumps(out, indent=1, default=str))
     return out
@@ -708,6 +763,11 @@ def main():
     print("rest blocks per day:", r["rest_blocks_per_day"])
     print("problems:", out["problems"] or "none")
     print("info:", out["info"])
+    print("status:", out["status"])
+    if out["unreviewed"]:
+        print(f"UNREVIEWED ({len(out['unreviewed'])}): check each, add a row to review.tsv, run again")
+        for u in out["unreviewed"]:
+            print(f"  {u['id']}\t{u['title']}")
     print(f"keep {len(out['keep'])} update {len(out['update'])} create {len(out['create'])} delete {len(out['delete'])}")
     for w in out["desired"]:
         print(w["start"][5:16], w["end"][11:16], w["summary"][:78])
