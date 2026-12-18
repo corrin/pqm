@@ -88,6 +88,10 @@ DEFAULT_CONFIG = {
         "6hp8v9r483cHm8c9": [0, 1, 2, 3, 4, 5, 6],  # weights, spaced by its interval
     },
     "routine_order": ["6hp8v9xR9wQPqGmh", "6hp8v9vXp7q4g7P9"],  # plan meals before groceries
+    # NZ public holidays (observed dates). The whole day at home is rest: no tasks,
+    # no routine meal blocks, no weekday lunch slot.
+    "holidays": ["2026-12-25", "2026-12-28", "2027-01-01", "2027-01-04", "2027-02-08",
+                 "2027-03-26", "2027-03-29", "2027-04-26"],
 }
 
 SCORE_RE = re.compile(r"^\[(\d{1,3})\]\s*")
@@ -228,7 +232,13 @@ class Fixed:
     why: str
 
 
+def is_holiday(d: date, cfg) -> bool:
+    return d.isoformat() in cfg.get("holidays", [])
+
+
 def meals_and_commute(d: date, cfg) -> list[Fixed]:
+    if is_holiday(d, cfg):
+        return []
     wd = d.weekday()
     f = lambda a, b, t, w: Fixed(datetime.combine(d, hm(a)), datetime.combine(d, hm(b)), t, w)
     if wd >= 5:
@@ -251,7 +261,7 @@ def meals_and_commute(d: date, cfg) -> list[Fixed]:
 
 
 def free_spans(d: date, now: datetime, busy, fixed: list[Fixed], cfg):
-    a, b = cfg["home_weekend"] if d.weekday() >= 5 else cfg["home_weekday"]
+    a, b = cfg["home_weekend"] if d.weekday() >= 5 or is_holiday(d, cfg) else cfg["home_weekday"]
     spans = [(max(datetime.combine(d, hm(a)), now), datetime.combine(d, hm(b)))]
     for s, e in sorted([(x[0], x[1]) for x in busy] + [(x.start, x.end) for x in fixed]):
         nxt = []
@@ -385,7 +395,9 @@ def plan(run: Path, now: datetime, days: int):
         cut = datetime.combine(d, hm(cfg["weekend_rest_after"]))
         ro, keep = [], []
         for p_, q_ in spans[d]:
-            if d.weekday() >= 5 and q_ > cut:
+            if is_holiday(d, cfg):
+                ro.append((p_, q_))  # a public holiday is rest all day
+            elif d.weekday() >= 5 and q_ > cut:
                 if p_ < cut:
                     keep.append((p_, cut))
                 ro.append((max(p_, cut), q_))
@@ -463,7 +475,7 @@ def plan(run: Path, now: datetime, days: int):
         n = nodes[nid]
         if computer_blocked(n, d, length):
             return None
-        if allow_lunch and n.phone and d.weekday() < 5 and n.score < cfg["same_day_score"]:
+        if allow_lunch and n.phone and d.weekday() < 5 and not is_holiday(d, cfg) and n.score < cfg["same_day_score"]:
             a, b = (datetime.combine(d, hm(x)) for x in cfg["lunch_phone"])
             s = max(a + timedelta(minutes=lunch_used[d]), now)
             if s + timedelta(minutes=length) <= b and not any(x < s + timedelta(minutes=length) and y > s for x, y, _ in busy):

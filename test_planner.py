@@ -12,8 +12,10 @@ WEIGHTS = "6hp8v9r483cHm8c9"  # an interval routine in DEFAULT_CONFIG["routine_d
 TASK_COLS = ["id", "parent", "proj", "title", "labels", "due", "recurring", "est", "phone", "target"]
 
 
-def run(tasks, timelog_rows=(), events=(), review=None):
+def run(tasks, timelog_rows=(), events=(), review=None, config=None):
     d = Path(tempfile.mkdtemp())
+    if config is not None:
+        (d / "config.json").write_text(json.dumps(config))
     if review is not None:
         rows = ["id\tverdict\tevidence"] + [f"{i}\t{v}\t{e}" for i, v, e in review]
         (d / "review.tsv").write_text("\n".join(rows) + "\n")
@@ -136,6 +138,21 @@ class ReviewGateTest(unittest.TestCase):
             run([self.T1], review=[("t1", "maybe", "unsure")])
         with self.assertRaises(ValueError):
             run([self.T1], review=[("t1", "book", "")])
+
+    def test_public_holiday_is_rest_all_day(self):
+        # Wed 2 Dec as a public holiday: no task, meal or lunch-slot blocks, only rest.
+        tasks = [{"id": f"t{i}", "proj": "A", "title": f"[60] Job {i}", "est": 60, "phone": "1"} for i in range(12)]
+        tasks.append({"id": WEIGHTS, "proj": "B", "title": "[52] Weights", "due": "2026-12-02",
+                      "recurring": "every! 3 days", "est": 60})
+        review = [(t["id"], "book", "checked") for t in tasks]
+        out = run(tasks, review=review, config={"holidays": ["2026-12-02"]})
+        that_day = [b for b in out["desired"] if b["start"].startswith("2026-12-02")]
+        self.assertTrue(that_day)
+        self.assertEqual({b["task_id"] for b in that_day}, {"rest"}, that_day)
+        self.assertEqual(that_day[0]["start"][11:16], "08:30")
+        self.assertTrue(any(b["task_id"].startswith("t") for b in out["desired"]),
+                        "other days still get tasks")
+        self.assertEqual(out["status"], "ok")
 
 
 if __name__ == "__main__":
