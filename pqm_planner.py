@@ -405,8 +405,10 @@ def plan(run: Path, now: datetime, days: int):
                 keep.append((p_, q_))
         spans[d] = keep
         rest_only[d] = ro
-    total_rest = round(total_free * cfg["rest_share"])
-    fixed_rest = sum(mins(p_, q_) for d in day_list for p_, q_ in rest_only[d])
+    # A public holiday is all rest on top of the usual share: it doesn't pay for the other days' rest.
+    workdays = [d for d in day_list if not is_holiday(d, cfg)]
+    total_rest = round(sum(free[d] for d in workdays) * cfg["rest_share"])
+    fixed_rest = sum(mins(p_, q_) for d in workdays for p_, q_ in rest_only[d])
     flex = {d: sum(mins(p_, q_) for p_, q_ in spans[d]) for d in day_list}
     flex_total = sum(flex.values()) or 1
     extra = max(0, total_rest - fixed_rest)  # rest still owed after the fixed evenings, spread by free time
