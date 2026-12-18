@@ -154,6 +154,14 @@ class ReviewGateTest(unittest.TestCase):
                         "other days still get tasks")
         self.assertEqual(out["status"], "ok")
 
+    def test_public_holiday_does_not_cut_other_days_rest(self):
+        tasks = [{"id": f"t{i}", "proj": "A", "title": f"[60] Job {i}", "est": 60} for i in range(30)]
+        review = [(t["id"], "book", "checked") for t in tasks]
+        plain = run(tasks, review=review)["report"]["per_day"]
+        hol = run(tasks, review=review, config={"holidays": ["2026-12-02"]})["report"]["per_day"]
+        for d in ("2026-12-05", "2026-12-06"):  # the weekend keeps (about) its rest; 5-min rounding aside
+            self.assertGreaterEqual(hol[d]["rest_quota"], plain[d]["rest_quota"] - 10, d)
+
 
 if __name__ == "__main__":
     unittest.main()
