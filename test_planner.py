@@ -162,6 +162,19 @@ class ReviewGateTest(unittest.TestCase):
         for d in ("2026-12-05", "2026-12-06"):  # the weekend keeps (about) its rest; 5-min rounding aside
             self.assertGreaterEqual(hol[d]["rest_quota"], plain[d]["rest_quota"] - 10, d)
 
+    def test_split_task_is_done_before_its_deadline_in_order(self):
+        # Monday evening has 120 min left in two gaps; the task due Tuesday must be split
+        # into Monday's gaps, not booked whole on Saturday, and part 1 must come first.
+        tasks = [{"id": "t1", "proj": "A", "title": "[90] Short", "est": 45, "due": "2026-11-30"},
+                 {"id": "t2", "proj": "A", "title": "[80] Long", "est": 120, "due": "2026-12-01"}]
+        out = run(tasks, review=[("t1", "book", "checked"), ("t2", "book", "checked")])
+        parts = sorted((b for b in out["desired"] if b["task_id"] == "t2"), key=lambda b: b["start"])
+        self.assertTrue(parts)
+        self.assertTrue(all(b["start"] < "2026-12-02" for b in parts), parts)
+        if len(parts) > 1:
+            for i, b in enumerate(parts):
+                self.assertTrue(b["summary"].endswith(f"(part {i + 1} of {len(parts)})"), parts)
+
 
 if __name__ == "__main__":
     unittest.main()
