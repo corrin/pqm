@@ -513,33 +513,47 @@ def plan(run: Path, now: datetime, days: int):
     def place(nid, occ, cand_days, why_extra=""):
         """Put a task in the first day that fits; split long tasks into parts if no single gap is long enough."""
         n = nodes[nid]
+
+        def attempt(days):
+            for d in days:
+                sp_ = try_place(nid, d, nid not in routines, n.est)
+                if sp_:
+                    return [sp_]
+            spots = []
+            if nid not in routines and n.est >= 2 * cfg["min_part"]:
+                left = n.est
+                for d in days:
+                    while left > 0:
+                        take = min(left, room(d))
+                        if left - take and left - take < cfg["min_part"]:
+                            take = left - cfg["min_part"]
+                        if take < cfg["min_part"]:
+                            break
+                        sp_ = try_place(nid, d, False, take)
+                        if not sp_:
+                            break
+                        spots.append(sp_)
+                        left -= take
+                    if left <= 0:
+                        break
+                if left > 0:
+                    unplace(spots)
+                    spots = []
+            return spots
+
+        # A deadline task is split before its deadline rather than booked whole after it.
+        if occ is not None and not n.recurring and n.due:
+            phases = [[d for d in cand_days if d <= occ], [d for d in cand_days if d > occ]]
+        else:
+            phases = [list(cand_days)]
         spots = []
-        for d in cand_days:
-            sp_ = try_place(nid, d, nid not in routines, n.est)
-            if sp_:
-                spots = [sp_]
+        for days in phases:
+            spots = attempt(days)
+            if spots:
                 break
-        if not spots and nid not in routines and n.est >= 2 * cfg["min_part"]:
-            left = n.est
-            for d in cand_days:
-                while left > 0:
-                    take = min(left, room(d))
-                    if left - take and left - take < cfg["min_part"]:
-                        take = left - cfg["min_part"]
-                    if take < cfg["min_part"]:
-                        break
-                    sp_ = try_place(nid, d, False, take)
-                    if not sp_:
-                        break
-                    spots.append(sp_)
-                    left -= take
-                if left <= 0:
-                    break
-            if left > 0:
-                unplace(spots)
-                spots = []
         if not spots:
             return False
+        spots.sort(key=lambda x: x[0])  # part 1 is the earliest part
         last_done[nid] = spots[-1][0].date()
         line = owner(nodes, budgets, nid)
         booked_by[line] = booked_by.get(line, 0) + n.est
