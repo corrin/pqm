@@ -100,7 +100,10 @@ DEFAULT_CONFIG = {
     "min_block": 15,
     "cooking_weekdays": [3, 4],  # Thu, Fri: Corrin cooks
     "esme_cooks_weekdays": [2],  # Wed
-    "bike_home_weekdays": [1],   # Tue, MSM office day
+    "bike_home_weekdays": [],    # none now he drives Nathan to and from work
+    "home_first": ["Walk the dogs, or work admin", 45],  # 17:00 on a work day he isn't cooking
+    "away_dates": [],            # days an all-day event really does take him out from 08:30 to 17:00
+    "weekend_push": ["6hgGRXhvm5Hc4XJ9"],  # Exercise: what the week missed goes on Saturday and Sunday first
     "min_part": 45,
     "recency_penalty": 0.9,      # share of an ongoing task's strength taken off on the day it was done
     "strength_per_doubling": 5,  # strength gained by 1 hour together in the last year, again by 3, by 7, by 15...
@@ -209,7 +212,7 @@ def local_dt(v) -> datetime:
     return datetime.fromisoformat(v["dateTime"]).astimezone(ZoneInfo(TZ)).replace(tzinfo=None)
 
 
-def load_busy(run: Path, now: datetime):
+def load_busy(run: Path, now: datetime, away=()):
     """Busy spans from both calendars, and tasks he has already planned himself.
 
     Only an event that hasn't ended counts as planning its task: a past event linked
@@ -232,10 +235,11 @@ def load_busy(run: Path, now: datetime):
             if m and not ended:
                 linked.add(m.group(1))
             if "date" in e["start"]:
-                if e.get("transparency") == "transparent":
-                    continue  # all-day reminders don't take time
                 d0, d1 = date.fromisoformat(e["start"]["date"]), date.fromisoformat(e["end"]["date"])
-                while d0 < d1:  # all-day family event: out in the daytime
+                while d0 < d1:  # an all-day event is a reminder unless the run says he's out that day
+                    if d0.isoformat() not in away:
+                        d0 += timedelta(days=1)
+                        continue
                     busy.append((datetime.combine(d0, time(8, 30)), datetime.combine(d0, time(17, 0)), e["summary"]))
                     d0 += timedelta(days=1)
             else:
@@ -358,9 +362,13 @@ def meals_and_commute(d: date, cfg) -> list[Fixed]:
         out.append(f("17:00", "18:30", "Bike home from work", "Tuesday at the MSM office; bike commute"))
     if wd in cfg["cooking_weekdays"]:
         name = ["Mon", "Tue", "Wed", "Thursday", "Friday"][wd]
-        out += [f("17:30", "18:30", f"Cook dinner ({name} cooking night)", f"{name} cooking night"),
-                f("18:30", "19:15", "Dinner and cleanup", "Dinner after cooking")]
-    elif wd in cfg["esme_cooks_weekdays"]:
+        return [f("17:00", "18:15", f"Cook dinner ({name} cooking night)", f"{name} cooking night: dinner done by 19:00"),
+                f("18:15", "19:00", "Dinner and cleanup", "Dinner after cooking")]
+    title, length = cfg["home_first"]
+    if wd not in cfg["bike_home_weekdays"]:
+        first = datetime.combine(d, hm(a))
+        out.append(Fixed(first, first + timedelta(minutes=length), title, "What he usually does when he gets in"))
+    if wd in cfg["esme_cooks_weekdays"]:
         out.append(f("18:30", "19:30", "Dinner (Esme cooks) and cleanup", "Esme cooks on Wednesdays"))
     else:
         out.append(f("18:30", "19:30", "Dinner and cleanup", "Weekday dinner"))
@@ -494,7 +502,7 @@ def plan(run: Path, now: datetime, days: int):
         if rest_node in kids:
             kids.remove(rest_node)
         nodes[rest_node].parent = "root"
-    busy, linked, existing = load_busy(run, now)
+    busy, linked, existing = load_busy(run, now, cfg["away_dates"])
     review = load_review(run)
     rejected = {nid for nid, (v, _) in review.items() if v != "book"}
     start = now.date()
@@ -648,6 +656,7 @@ def plan(run: Path, now: datetime, days: int):
                        "why": f"score {n.score}; set time {n.at:%H:%M}", "est": n.est})
     last_done: dict[str, date] = {}
     arranged_min = 0
+    pushed: set[str] = set()
     booked_by: dict[str, float] = {}  # budget line -> minutes placed
 
     def period(nid):
@@ -808,8 +817,25 @@ def plan(run: Path, now: datetime, days: int):
         for line in {owner(nodes, budgets, b["task_id"]), top_project(nodes, b["task_id"])}:
             booked_by[line] = booked_by.get(line, 0) + b["est"]
 
+    # What a branch has already had in the last 6 days counts: a share is for the week, not for every
+    # day the plan is rebuilt.
+    recent: dict[str, float] = {}
+    for d, minutes, kind, nid in node_rows(run):
+        if nid in nodes and nid not in cfg["routine_days"] and start - timedelta(days=6) <= d <= start:
+            line = owner(nodes, budgets, nid)
+            recent[line] = recent.get(line, 0) + minutes
+
+    # ---- 3c. the weekend is when the week's missed exercise gets made up
+    weekend = [d for d in day_list if d.weekday() >= 5 and d.isoformat() not in cfg["special_days"]]
+    for branch in cfg["weekend_push"]:
+        for nid in sorted([x for x in cands if nodes[x].parent == branch and "ongoing" in nodes[x].labels], key=rank):
+            line = owner(nodes, budgets, nid)
+            if budgets.get(line, 0) - recent.get(line, 0) - booked_by.get(line, 0) >= nodes[nid].est / 2:
+                if place(nid, None, weekend, "; making up the week's shortfall"):
+                    pushed.add(nid)
+
     # ---- 4. due and overdue tasks are compulsory; they draw on their own project's budget
-    others = [nid for nid in cands if nid not in routines]
+    others = [nid for nid in cands if nid not in routines and nid not in pushed]
     forced = sorted([nid for nid in others if not nodes[nid].recurring and nodes[nid].due and nodes[nid].due <= end],
                     # tasks that can still be on time go first (earliest deadline); overdue ones follow, by score
                     key=lambda x: (0, nodes[x].due, 0) if nodes[x].due >= start else (1, start, -nodes[x].score))
@@ -836,13 +862,7 @@ def plan(run: Path, now: datetime, days: int):
         occ = occurrences(nodes[nid], start, end, {})[0]
         return place(nid, occ, not_early(nid, occ), why)
 
-    # Each branch gets its own share first, so a loud branch can't eat a quiet one's. What it has already
-    # had in the last 6 days counts: a share is for the week, not for every day the plan is rebuilt.
-    recent: dict[str, float] = {}
-    for d, minutes, kind, nid in node_rows(run):
-        if nid in nodes and nid not in cfg["routine_days"] and start - timedelta(days=6) <= d <= start:
-            line = owner(nodes, budgets, nid)
-            recent[line] = recent.get(line, 0) + minutes
+    # Each branch gets its own share first, so a loud branch can't eat a quiet one's (see `recent` above).
     while True:
         due_share = {}
         for p in projects:

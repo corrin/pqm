@@ -18,8 +18,8 @@ create table time_log (
     minutes     integer not null check (minutes > 0),
     node_id     text not null,       -- task:<todoist id> or project:<todoist id>
     kind        text not null default 'work' check (kind in ('work', 'rest')),
-    source      text not null check (source in ('checkin', 'email', 'calendar', 'todoist', 'sheet')),
-    source_ref  text not null,       -- message id, event id, task id/completion date, <reply date>/<item>, or the sheet's Entry ID
+    source      text not null check (source in ('checkin', 'email', 'calendar', 'todoist', 'sheet', 'ai')),
+    source_ref  text not null,       -- message id, event id, task id/completion date, <reply date>/<item>, ai/<day>/<node>, or the sheet's Entry ID
     note        text not null default '',
     created_at  timestamptz not null default now(),
     unique (source, source_ref)

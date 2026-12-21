@@ -207,6 +207,29 @@ class RestTest(unittest.TestCase):
         out = self.go(FUN + JOBS)
         self.assertLessEqual(sum(b["task_id"] == "film" for b in out["desired"]), 2)
 
+    def test_a_work_day_at_home_starts_at_five(self):
+        out = self.go(FUN + JOBS)
+        at = lambda d: {b["summary"]: (b["start"][11:], b["end"][11:]) for b in out["desired"] if b["start"].startswith(d)}
+        self.assertEqual(at("2026-12-01")["Walk the dogs, or work admin"], ("17:00", "17:45"))
+        thursday = at("2026-12-03")
+        self.assertEqual(thursday["Cook dinner (Thursday cooking night)"], ("17:00", "18:15"))
+        self.assertEqual(thursday["Dinner and cleanup"][1], "19:00")
+
+    def test_an_all_day_reminder_does_not_empty_the_day(self):
+        ev = {"id": "x", "summary": "Flea treatment", "start": {"date": "2026-12-06"}, "end": {"date": "2026-12-07"}}
+        day = lambda **c: [b for b in run(FUN + JOBS, events=[ev], config=c)["desired"]
+                           if b["start"].startswith("2026-12-06") and b["start"][11:] < "17:00"]
+        self.assertTrue(day())
+        self.assertFalse([b for b in day(away_dates=["2026-12-06"]) if b["start"][11:] >= "09:00"])
+
+    def test_missed_exercise_goes_on_the_weekend(self):
+        ex = {"id": "EX", "proj": "A", "title": "* Exercise", "est": "", "target": 25}
+        tasks = FUN + JOBS + [ex, ongoing("ride", 55, "EX", est=90)]
+        out = self.go(tasks, weekend_push=["EX"])
+        self.assertEqual({d.weekday() >= 5 for d in days_booked(out, "ride")}, {True})
+        done = self.go(tasks, [("2026-11-28", 300, "A", "work", "task:ride")], weekend_push=["EX"])
+        self.assertEqual(days_booked(done, "ride"), [])
+
     def test_a_job_in_the_rest_branch_is_flagged(self):
         out = self.go(FUN + [{"id": "gp", "parent": REST, "proj": "A", "title": "[40] Book GP", "est": 15}])
         self.assertTrue(any("Book GP" in p for p in out["problems"]))

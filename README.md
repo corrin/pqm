@@ -8,3 +8,11 @@ Priority Queue Manager: books Corrin's tasks into his Google Calendar.
 - `schema.sql`: the Neon database (project `falling-boat-21480107`).
 
 State: tasks, parked tasks and open questions are in Todoist; booked blocks are in the calendar; the time log, facts and run reports are in Neon.
+
+## Where his time goes
+`ai_time.py` reads the Codex and Claude Code logs on his laptop and counts time from the messages he typed.
+`ai_time_daily.ps1` runs it and pushes one CSV a day to the `ai-time` branch, which the 6am run reads.
+
+Set-up, pasted once into Codex or Claude Code on the laptop:
+
+> Clone github.com/corrin/pqm to %USERPROFILE%\pqm-ai-time (a new folder, not a repo I work in). Read ai_time.py and ai_time_daily.ps1, then run ai_time_daily.ps1 once. If it skips .zst files or can't see WSL, fix the cause. Check that it found both Codex and Claude Code sessions, and show me minutes per day per tool for the last week. Then register a Windows scheduled task "pqm ai time" that runs it hidden, as me, every 2 hours and as soon as possible after a missed start, and prove it by starting the task and checking a push arrived on the ai-time branch.
