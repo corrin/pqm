@@ -4,7 +4,7 @@
     python ai_time.py --out ai-time [--days 14]
 
 Reads Codex (~/.codex/sessions) and Claude Code (~/.claude/projects), on Windows and inside WSL.
-Writes one file per day, ai-time/YYYY-MM-DD.csv: day,tool,session,folder,first,last,messages,minutes,topic
+Writes one file per day and computer, ai-time/YYYY-MM-DD.<computer>.csv: day,tool,session,folder,first,last,messages,minutes,topic
 Safe to run again: each day's file is rewritten from the logs, so a day the laptop slept through is
 picked up next time.
 
@@ -22,6 +22,7 @@ import argparse
 import csv
 import io
 import json
+import platform
 import re
 import subprocess
 import sys
@@ -150,16 +151,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--days", type=int, default=14)
+    ap.add_argument("--computer", help="name for this computer in the file names; its own name by default")
     ap.add_argument("--home", action="append", help="look here instead of the usual home folders")
     a = ap.parse_args()
     start = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=a.days)
     by_day = defaultdict(list)
     for r in timesheet(collect([Path(h) for h in a.home] if a.home else homes(), start)):
         by_day[r["day"]].append(r)
+    host = re.sub(r"[^a-z0-9-]+", "-", (a.computer or platform.node()).lower()).strip("-") or "unknown"
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     for day, rows in sorted(by_day.items()):
-        with open(out / f"{day}.csv", "w", newline="", encoding="utf-8") as f:
+        with open(out / f"{day}.{host}.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, COLS, lineterminator="\n")
             w.writeheader()
             w.writerows(rows)
