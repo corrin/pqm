@@ -139,6 +139,14 @@ class RecencyTest(unittest.TestCase):
         self.assertAlmostEqual(self.score(60, 730), 60, delta=0.5)
         self.assertEqual(self.score(60, None), 60)
 
+    def test_time_together_lowers_now_and_raises_later(self):
+        nodes = {"x": Node("x", "p:A", "x", 40, {"ongoing"}, None, None, 15, False, None)}
+        at = lambda days, hours: current_score(nodes, "x", date(2026, 11, 30) - timedelta(days=days),
+                                               date(2026, 11, 30), DEFAULT_CONFIG, hours)
+        self.assertLess(at(0, 5), current_score(nodes, "x", None, date(2026, 11, 30), DEFAULT_CONFIG))
+        self.assertGreater(at(200, 5), at(200, 0))
+        self.assertLessEqual(at(3650, 5000), DEFAULT_CONFIG["strength_max"])
+
     def test_a_job_has_no_recency(self):
         nodes = {"x": Node("x", "p:A", "x", 50, set(), None, None, 15, False, None)}
         self.assertEqual(current_score(nodes, "x", date(2026, 11, 30), date(2026, 11, 30), DEFAULT_CONFIG), 50)
@@ -196,6 +204,35 @@ class OngoingTest(unittest.TestCase):
         self.assertGreater(min(seen.values()), 0, seen)
         self.assertGreater(seen["best"], seen["good"], seen)
         self.assertGreater(seen["good"], max(seen[f"ok{i}"] for i in range(8)), seen)
+
+
+class PickOneTest(unittest.TestCase):
+    def test_block_lists_everyone_in_order_and_needs_no_review(self):
+        fr = [FRIENDS] + [ongoing(f"f{i}", 40 + i) for i in range(12)]
+        out = run(LOUD + fr, [("2026-11-20", 5, "A", "work", "task:f11")])
+        b = next(b for b in out["desired"] if b["summary"] == "Friends: pick one")
+        lines = [l for l in b["description"].splitlines() if l.startswith("- ")]
+        self.assertEqual(len(lines), 12)
+        self.assertEqual(lines[0], "- f10 (none logged)")
+        self.assertEqual(lines[-1], "- f11 (last 20 Nov 2026)")  # recent: sorted last, not left out
+        self.assertEqual(b["description"].splitlines()[-1], "pqm")
+        self.assertFalse([u for u in out["unreviewed"] if u["id"].startswith("f")])
+
+    def test_a_single_ongoing_task_is_just_itself(self):
+        out = run(LOUD + [FRIENDS, ongoing("Kevin", 40)])
+        self.assertIn("[40] Kevin", [b["summary"] for b in out["desired"]])
+
+
+class ScoreOnlySortsTest(unittest.TestCase):
+    def test_a_low_score_is_booked_when_there_is_room(self):
+        out = run([{"id": "t1", "proj": "A", "title": "[3] Someday", "est": 30}])
+        self.assertTrue(days_booked(out, "t1"))
+
+    def test_a_low_score_comes_after_a_high_one(self):
+        out = run([{"id": "lo", "proj": "A", "title": "[3] Someday", "est": 30},
+                   {"id": "hi", "proj": "A", "title": "[60] Now", "est": 30}])
+        order = [b["task_id"] for b in out["desired"] if b["task_id"] in ("lo", "hi")]
+        self.assertEqual(order, ["hi", "lo"])
 
 
 class BranchNudgeTest(unittest.TestCase):

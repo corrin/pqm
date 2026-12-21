@@ -28,11 +28,14 @@ tasks.tsv columns (tab separated, header row):
   rebound the "Rebound: N days" number from the description, if any (applies to the whole branch)
 A second file projects.tsv lists: id  name  target  (target from the project description).
 
-Scores: a job's score is its title score. A task labelled "ongoing" is never finished
+Scores only ever sort. No score keeps a task or a person out; budgets decide how much, scores
+decide what order. A job's score is its title score. A task labelled "ongoing" is never finished
 (a friend to keep in touch with, a kind of exercise): its title score is its strength,
 and having done it recently takes most of that off for a while. The penalty wears off,
-faster for a stronger one. Nothing is ruled out and nothing falls due; who or what comes
-up next is just whichever scores highest. See current_score().
+faster for a stronger one. Time spent together (rest rows) also builds the strength: seeing
+someone lowers them for now and raises them for later. Nothing is ruled out and nothing falls due; who or what comes
+up next is just whichever scores highest. See current_score(). The order is only rough, so
+when a branch has several, the block is "<branch>: pick one" and lists them all, best first.
 
 Review gate: no task is booked on trust. If a block in the plan is for a task with
 no "book" row in review.tsv, plan.json has status "needs_review", lists those
@@ -59,6 +62,7 @@ import argparse
 import csv
 import io
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -79,11 +83,12 @@ DEFAULT_CONFIG = {
     "esme_cooks_weekdays": [2],  # Wed
     "bike_home_weekdays": [1],   # Tue, MSM office day
     "weekend_rest_after": "19:30",  # weekend evenings after dinner are rest only
-    "min_score": 35,             # below this a task only gets booked if it's due; otherwise rest wins
     "min_part": 45,
     "recency_penalty": 0.9,      # share of an ongoing task's strength taken off on the day it was done
+    "strength_per_doubling": 5,  # strength gained by 1 hour together in the last year, again by 3, by 7, by 15...
+    "strength_max": 90,
     # 90 suits about one contact a week among a dozen friends: strength 80 comes up every 3-4 weeks,
-    # 50 every couple of months, 30 about once a year. Much shorter and the weaker ones never surface.
+    # 50 every couple of months, 25 about once a year. Much shorter and the weaker ones never surface.
     "recency_half_life": 90,     # days for half that penalty to wear off at strength 50; a branch's "Rebound: N days" overrides
     "rest_floor_weekday": 45,    # every weekday evening ends with at least this much rest              # a long task may be split into parts of at least this many minutes
     # Until `until` (inclusive), a task labelled "computer" gets no block longer than
@@ -265,19 +270,31 @@ def node_rows(run: Path):
             yield date.fromisoformat(row["day"][:10]), float(row["minutes"]), row.get("kind", "work"), node[5:]
 
 
-def current_score(nodes, nid, last: date | None, today: date, cfg) -> float:
+def hours_together(run: Path, today: date) -> dict[str, float]:
+    """Hours of `rest` logged per task id over the last year."""
+    out: dict[str, float] = {}
+    for d, minutes, kind, nid in node_rows(run):
+        if kind == "rest" and today - timedelta(days=365) <= d <= today:
+            out[nid] = out.get(nid, 0.0) + minutes / 60
+    return out
+
+
+def current_score(nodes, nid, last: date | None, today: date, cfg, hours: float = 0) -> float:
     """What a task scores today. Jobs: the title score. Ongoing tasks: strength less a recency penalty.
 
     score = strength * (1 - penalty * 0.5 ** (days since / half-life)), and the half-life shrinks as
     strength grows, so a strong one rebounds quickly and a weak one stays low for longer."""
     n = nodes[nid]
-    if "ongoing" not in n.labels or last is None or not n.score:
+    if "ongoing" not in n.labels or not n.score:
         return n.score
+    strength = max(n.score, min(n.score + cfg["strength_per_doubling"] * math.log2(1 + hours), cfg["strength_max"]))
+    if last is None:
+        return strength
     x, half = nid, None
     while half is None and x in nodes:
         half, x = nodes[x].rebound, nodes[x].parent
-    half = (half or cfg["recency_half_life"]) * 50 / n.score
-    return n.score * (1 - cfg["recency_penalty"] * 0.5 ** ((today - last).days / half))
+    half = (half or cfg["recency_half_life"]) * 50 / strength
+    return strength * (1 - cfg["recency_penalty"] * 0.5 ** ((today - last).days / half))
 
 
 # ---------------------------------------------------------------- 1. capacity
@@ -533,7 +550,8 @@ def plan(run: Path, now: datetime, days: int):
 
     cands = [nid for nid in nodes if not nid.startswith("p:") and usable(nid)]
     done_on = last_done_days(run, start)
-    score = {nid: current_score(nodes, nid, done_on.get(nid), start, cfg) for nid in cands}
+    hours = hours_together(run, start)
+    score = {nid: current_score(nodes, nid, done_on.get(nid), start, cfg, hours.get(nid, 0)) for nid in cands}
     # best first; between equals, the one longest undone
     rank = lambda nid: (-score[nid], done_on.get(nid, date.min) if "ongoing" in nodes[nid].labels else date.min)
     routines = [nid for nid in cands if nodes[nid].recurring and nid in cfg["routine_days"]]
@@ -648,9 +666,13 @@ def plan(run: Path, now: datetime, days: int):
                 why += f"; due {occ.isoformat()}"
             if note:
                 why += f"; {note}"
-            title = n.title if len(spots) == 1 else f"{n.title} (part {i + 1} of {len(spots)})"
+            options = [x for x in sorted(cands, key=rank)
+                       if "ongoing" in nodes[x].labels and nodes[x].parent == n.parent] if "ongoing" in n.labels else []
+            name = f"{nodes[n.parent].title.lstrip('* ')}: pick one" if len(options) > 1 else n.title
+            title = name if len(spots) == 1 else f"{name} (part {i + 1} of {len(spots)})"
             blocks.append({"task_id": nid, "summary": title, "start": s, "end": e, "why": why,
-                           "est": mins(s, e) if len(spots) > 1 else n.est})
+                           "est": mins(s, e) if len(spots) > 1 else n.est,
+                           "options": options if len(options) > 1 else []})
         return True
 
     # ---- 3a. routines: required chores and exercise come off the session time first
@@ -702,7 +724,6 @@ def plan(run: Path, now: datetime, days: int):
 
     # ---- 5. fill budgets: always serve the project furthest below its budget, with its best task
     pool = {p: sorted([nid for nid in others if nid not in forced and top_project(nodes, nid) == p
-                       and (nodes[nid].score >= cfg["min_score"] or "ongoing" in nodes[nid].labels)
                        and occurrences(nodes[nid], start, end, {})], key=rank) for p in projects}
     project_budget = {p: project_total * share[p] / ssum for p in projects}
 
@@ -847,6 +868,10 @@ def plan(run: Path, now: datetime, days: int):
     def desc(b):
         if b["task_id"] in ("rest", "routine"):
             return f"Why: {b['why']}.\npqm"
+        if b.get("options"):
+            lines = [f"- {SCORE_RE.sub('', nodes[x].title)} "
+                     + (f"(last {done_on[x]:%-d %b %Y})" if x in done_on else "(none logged)") for x in b["options"]]
+            return "Any of these, whoever or whatever suits:\n" + "\n".join(lines) + f"\nEstimate: {b['est']} min\npqm"
         return f"https://app.todoist.com/app/task/{b['task_id']}\nWhy: {b['why']}.\nEstimate: {b['est']} min\npqm"
     want = [{"summary": b["summary"], "start": iso(b["start"]), "end": iso(b["end"]), "description": desc(b),
              "task_id": b["task_id"]} for b in desired]
@@ -879,6 +904,8 @@ def plan(run: Path, now: datetime, days: int):
     delete = leftovers
     report["rest_blocks_per_day"] = {d.isoformat(): sum(1 for b in rest_blocks if b["start"].date() == d) for d in day_list}
     task_ids = sorted({w["task_id"] for w in want if w["task_id"] in nodes})
+    # a pick-one block claims nothing about any one of its options, so it needs no check
+    task_ids = [t for t in task_ids if not any(b["task_id"] == t and b.get("options") for b in blocks)]
     unreviewed = [{"id": t, "title": nodes[t].title} for t in task_ids if review.get(t, ("",))[0] != "book"]
     status = "needs_review" if unreviewed else "ok"
     if unreviewed:  # nothing may be applied until every booked task has been checked today
