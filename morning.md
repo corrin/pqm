@@ -42,7 +42,7 @@ Nothing is booked on trust. Every task the planner wants to book gets this check
 5. Calendar: a past event that shows it happened.
 6. A recurring task: only whether this occurrence is already done.
 7. Repeats: count past pqm blocks for this task on the primary calendar (its Todoist link is in their description). Three or more with no progress since the first is a `question`: say how long it has been rebooked. Skip this if a comment since then records Corrin's own answer about the task's priority.
-8. An `ongoing` task: only whether it has been done since its last `time_log` row without being logged. If so, log it (A.2), rebuild timelog.csv and run the planner again. Otherwise `book`, or `question` under 7. Never `done` or `stale`.
+8. `ongoing` tasks in a "pick one" block need no row: the planner doesn't ask for one and 7 doesn't apply. Just make sure anything done since the last run is logged first (A.2). A lone `ongoing` task gets `book`.
 Verdict, one row per task in `review.tsv` (`id`, `verdict`, `evidence`; evidence names what you searched and what you found):
 - `book`: his, open, and nothing shows it done or overtaken.
 - `done`: complete it and comment the proof (A.3).
@@ -58,7 +58,7 @@ Verdict, one row per task in `review.tsv` (`id`, `verdict`, `evidence`; evidence
 5. POST the report to the heartbeat URL. On any failure POST to `$PQM_HEARTBEAT_URL/fail`.
 
 ## Todoist rules
-- `ongoing` tasks are never finished: no due date, no repeat, never completed or deleted. The title score is the strength (how close a friend is, how much an exercise matters). The planner takes a recency penalty off it, which wears off with time, faster for a stronger one. The last `time_log` row on the task (node_id `task:<id>`, either kind) is when it was last done, so logging it is what moves the next one up. "Rebound: N days" in a branch's description sets how fast the penalty wears off there; put it in tasks.tsv's `rebound` column.
+- `ongoing` tasks are never finished: no due date, no repeat, never completed or deleted. The title score is the starting strength (how close a friend is, how much an exercise matters); a rough guess is fine. For friends 25 is about once a year, 50 every couple of months. Time together logged as `rest` builds it by itself, so don't raise the title for that. The planner takes a recency penalty off it, which wears off with time, faster for a stronger one. The last `time_log` row on the task (node_id `task:<id>`, either kind) is when it was last done, so logging it is what moves the next one up. "Rebound: N days" in a branch's description sets how fast the penalty wears off there; put it in tasks.tsv's `rebound` column.
 - The title score "[N]" is the ranking for everything else; every task stays p4. Urgency comes only from due dates.
 - Set a due date only for a real deadline: a date someone stated, an appointment or collection time, a bill's due date. Never invent one from how urgent a message sounds: the planner books every overdue task every day, whatever its score. Urgency without a date goes into the score.
 - Every open task's description ends with a JSON block {"estimate_minutes": N}; a parent's is the sum of its open children. Aim for chunks of 2 to 8 hours.
