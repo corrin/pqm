@@ -35,7 +35,7 @@ and having done it recently takes most of that off for a while. The penalty wear
 faster for a stronger one. Time spent together (rest rows) also builds the strength: seeing
 someone lowers them for now and raises them for later. Nothing is ruled out and nothing falls due; who or what comes
 up next is just whichever scores highest. See current_score(). The order is only rough, so
-when a branch has several, the block is "<branch>: pick one" and lists them all, best first.
+when a branch has several, the block is "<branch>: pick one" and offers the top few (top_n): sort, then take n, so there's a choice without a long list.
 
 Review gate: no task is booked on trust. If a block in the plan is for a task with
 no "book" row in review.tsv, plan.json has status "needs_review", lists those
@@ -87,6 +87,7 @@ DEFAULT_CONFIG = {
     "recency_penalty": 0.9,      # share of an ongoing task's strength taken off on the day it was done
     "strength_per_doubling": 5,  # strength gained by 1 hour together in the last year, again by 3, by 7, by 15...
     "strength_max": 90,
+    "top_n": 5,                  # how many options a "pick one" block offers
     # 90 suits about one contact a week among a dozen friends: strength 80 comes up every 3-4 weeks,
     # 50 every couple of months, 25 about once a year. Much shorter and the weaker ones never surface.
     "recency_half_life": 90,     # days for half that penalty to wear off at strength 50; a branch's "Rebound: N days" overrides
@@ -672,7 +673,7 @@ def plan(run: Path, now: datetime, days: int):
             title = name if len(spots) == 1 else f"{name} (part {i + 1} of {len(spots)})"
             blocks.append({"task_id": nid, "summary": title, "start": s, "end": e, "why": why,
                            "est": mins(s, e) if len(spots) > 1 else n.est,
-                           "options": options if len(options) > 1 else []})
+                           "options": options[:cfg["top_n"]] if len(options) > 1 else []})
         return True
 
     # ---- 3a. routines: required chores and exercise come off the session time first
