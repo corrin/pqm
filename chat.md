@@ -23,7 +23,7 @@ A question to Corrin is an escalation. Only ask what you could not settle yourse
 3. Todoist: completed tasks, task comments and activity.
 4. Calendar: past events that show it happened (a meeting, an appointment).
 Search by the specific names, case numbers and people in the item, not one generic query.
-If the data settles it, act as you would on his answer (complete, close, remove the label, update), comment on the task what evidence settled it, and give it one line under "Settled". Don't ask.
+If the data settles it, act as you would on his answer (complete, close, remove the label, update) and comment on the task what evidence settled it. Don't ask, and don't list it to him.
 When a sent email settles it, log the time in the same step, keyed the way the 6am run keys emailed work so neither side double-counts: insert a `time_log` row with source `email`, source_ref the Gmail message id, day the sent date (NZ), node_id `task:<id>`, project_id the task's Todoist project, minutes 5, kind `work`, note "<what he sent>, <time> (Gmail sent), estimate", `on conflict (source, source_ref) do nothing`.
 If it is still open, ask it as a yes/no question and say in a few words what you checked. Never ask something the facts table already decides. Never pass on the 6am run's open questions or "no sign it happened" items without doing these checks yourself.
 

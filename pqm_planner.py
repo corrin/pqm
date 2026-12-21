@@ -601,6 +601,12 @@ def plan(run: Path, now: datetime, days: int):
             taken.add(d)
             if top_project(nodes, nid) == rest_node:
                 rest_q[d] = max(0, rest_q[d] - n.est)
+            else:  # the visit takes that day's room, so its rest moves to the other days
+                moved = min(rest_q[d], n.est)
+                rest_q[d] -= moved
+                others_ = [x for x in day_list if x != d and x not in taken and spans[x]]
+                for x in others_:
+                    rest_q[x] = min(rest_q[x] + round(moved / len(others_) / 5) * 5, sum(mins(*y) for y in spans[x]))
             options = [x for x in sorted(cands, key=rank) if "ongoing" in nodes[x].labels and nodes[x].parent == n.parent]
             name = SCORE_RE.sub("", n.title)
             arranged.append({"task_id": nid, "summary": f"{name} (if arranged)", "start": s_, "end": e_, "est": n.est,
