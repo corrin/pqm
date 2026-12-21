@@ -207,14 +207,12 @@ class OngoingTest(unittest.TestCase):
 
 
 class PickOneTest(unittest.TestCase):
-    def test_block_lists_everyone_in_order_and_needs_no_review(self):
+    def test_block_offers_the_top_n_in_order_and_needs_no_review(self):
         fr = [FRIENDS] + [ongoing(f"f{i}", 40 + i) for i in range(12)]
         out = run(LOUD + fr, [("2026-11-20", 5, "A", "work", "task:f11")])
         b = next(b for b in out["desired"] if b["summary"] == "Friends: pick one")
         lines = [l for l in b["description"].splitlines() if l.startswith("- ")]
-        self.assertEqual(len(lines), 12)
-        self.assertEqual(lines[0], "- f10 (none logged)")
-        self.assertEqual(lines[-1], "- f11 (last 20 Nov 2026)")  # recent: sorted last, not left out
+        self.assertEqual(lines, [f"- f{i} (none logged)" for i in (10, 9, 8, 7, 6)][:DEFAULT_CONFIG["top_n"]])
         self.assertEqual(b["description"].splitlines()[-1], "pqm")
         self.assertFalse([u for u in out["unreviewed"] if u["id"].startswith("f")])
 
