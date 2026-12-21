@@ -224,8 +224,9 @@ class RestTest(unittest.TestCase):
 
     def test_missed_exercise_goes_on_the_weekend(self):
         ex = {"id": "EX", "proj": "A", "title": "* Exercise", "est": "", "target": 25}
-        tasks = FUN + JOBS + [ex, ongoing("ride", 55, "EX", est=90)]
+        tasks = FUN + JOBS + [ex, ongoing("ride", 55, "EX", est=90, labels="ongoing,daytime")]
         out = self.go(tasks, weekend_push=["EX"])
+        self.assertTrue(all(b["start"][11:] < "17:00" for b in out["desired"] if b["task_id"] == "ride"))
         self.assertEqual({d.weekday() >= 5 for d in days_booked(out, "ride")}, {True})
         done = self.go(tasks, [("2026-11-28", 300, "A", "work", "task:ride")], weekend_push=["EX"])
         self.assertEqual(days_booked(done, "ride"), [])

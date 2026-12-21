@@ -676,7 +676,7 @@ def plan(run: Path, now: datetime, days: int):
         if used[d] + length > session_cap[d]:
             return None
         for sp in cursor[d]:
-            if mins(sp[0], sp[1]) >= length:
+            if mins(sp[0], sp[1]) >= length and not ("daytime" in n.labels and sp[0].hour >= 17):
                 s = sp[0]
                 sp[0] = s + timedelta(minutes=length)
                 used[d] += length
