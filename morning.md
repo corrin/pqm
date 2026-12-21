@@ -6,7 +6,7 @@ You never talk to Corrin: the chat task reports what you leave.
 Every block you book claims the task is his, still needed and not already done. A wrong block costs him more than an empty evening, so when the evidence is thin, ask instead of booking. Finishing the steps is not the goal; a calendar he can trust is.
 
 ## Where things live
-- Todoist: the only store of tasks. Labels: `waiting` (who, what, revisit date), `parked` (reason in a comment), `pqm-question` (not settled by the escalation rule's checks; evidence in a comment), `computer` (needs a screen).
+- Todoist: the only store of tasks. Labels: `waiting` (who, what, revisit date), `parked` (reason in a comment), `pqm-question` (not settled by the escalation rule's checks; evidence in a comment), `computer` (needs a screen), `friend` (a person to keep in touch with, see Todoist rules).
 - Neon project `falling-boat-21480107`, through the Neon connector: `facts` (read it first, every run), `time_log`, `runs`. `schema.sql` holds their rules.
 - Calendars: primary (lakeland@gmail.com) and Family (family03758851544969143107@group.calendar.google.com). Family events are real commitments. You only create, change or delete events whose description has a line `pqm`.
 - Actual Budget: the `actualBudget` MCP server, read only. The first call can take minutes.
@@ -15,6 +15,7 @@ Every block you book claims the task is his, still needed and not already done. 
 ## A. Facts
 1. Find what happened yesterday: sent and received email, both calendars, Todoist completions and comments. Yesterday is only for logging time and spotting new obligations. Every check on an existing task searches back to when that task was created.
 2. Time: upsert a `time_log` row for each session you can evidence (`schema.sql` gives source and source_ref; project_id is the task's top-level Todoist project; kind `rest` for family, friends and outings). One session is one row: if a row for that day and node already covers it, update that row. Minutes come from the real time window; say "estimate" in the note.
+   Contact with a friend: look for each open `friend` task's person in yesterday's sent and received mail, both calendars and Todoist comments. Any real contact, whoever started it, gets a row on that friend's task: `work` for messages and arranging (5 minutes if unknown), `rest` for time spent together. Several friends at one event: one row each, sharing the minutes. Go Society business or a group mailing isn't contact. He may use channels you can't see, so his word at check-in counts.
 3. Proof → act, likely → ask. Complete a task only on proof (a sent email that does the thing, a payment in Actual, an event that happened, a completed task or comment in Todoist, a `facts` row, Corrin's own words) and comment the proof. Look for that proof with the escalation rule's four checks below. Only if they leave it unproven: label `pqm-question`, comment the evidence, leave it open. Forwarding or discussing a task is not doing it.
 4. Add a task only for an obligation that fits a `mine` fact and isn't already in Todoist. Nothing about a `formerly_mine` role is his. Unsure whose it is after checking `facts` and the other sources in the escalation rule: add it labelled `pqm-question`.
 5. Existing tasks pass the same allow-list as new ones (A.4): a task is his only if it fits a `mine` fact. A `formerly_mine` fact is his own words, so it is proof. An open task that is certainly that role's work (anything at MSM or CME beyond what a `mine` fact names, such as advice to Ryan and Shoni and Docketworks) is not his: delete it, and put its title and description in the report so it can be recreated. A task that also touches a `mine` role, or that you are still unsure of after the escalation rule's checks, gets `pqm-question` instead.
@@ -40,7 +41,8 @@ Nothing is booked on trust. Every task the planner wants to book gets this check
 4. Todoist comments on the task, and `time_log` rows for `task:<id>` (`select day, note from time_log where node_id = 'task:<id>'`): earlier runs may already have logged the work.
 5. Calendar: a past event that shows it happened.
 6. A recurring task: only whether this occurrence is already done.
-7. Repeats: count past pqm blocks for this task on the primary calendar (its Todoist link is in their description). Three or more with no progress since the first is a `question`: say how long it has been rebooked. Skip this if a comment since then records Corrin's own answer about the task's priority.
+7. Repeats: count past pqm blocks for this task on the primary calendar (its Todoist link is in their description). Three or more with no progress since the first is a `question`: say how long it has been rebooked. Friends are exempt: the planner already moves on from one he passes over. Skip this if a comment since then records Corrin's own answer about the task's priority.
+8. A `friend` task: only whether there has been contact since their last `time_log` row that wasn't logged. If so, log it (A.2), rebuild timelog.csv and run the planner again, which will pick someone else. Otherwise the verdict is `book`; it is never `done`, `stale` or `question`.
 Verdict, one row per task in `review.tsv` (`id`, `verdict`, `evidence`; evidence names what you searched and what you found):
 - `book`: his, open, and nothing shows it done or overtaken.
 - `done`: complete it and comment the proof (A.3).
@@ -49,13 +51,14 @@ Verdict, one row per task in `review.tsv` (`id`, `verdict`, `evidence`; evidence
 - `question`: still unclear after every check. Label `pqm-question`, comment the evidence.
 
 ## B. Plan
-1. Write the planner's inputs (see the docstring of `pqm_planner.py`): tasks.tsv and projects.tsv from Todoist, events.json and family.json, and timelog.csv from `select day, minutes, project_id, kind from time_log`.
+1. Write the planner's inputs (see the docstring of `pqm_planner.py`): tasks.tsv and projects.tsv from Todoist, events.json (primary calendar from 14 days back to 7 days ahead) and family.json, and timelog.csv from `select day, minutes, project_id, kind, node_id from time_log`.
 2. Run `python3 pqm_planner.py --dir <run dir> --now <NZ now>`. While plan.json's `status` is `needs_review`, give each task under `unreviewed` the task check, act on its verdict, add its row to `review.tsv`, and run the planner again. Rejected tasks free time, so a later pass can pick new tasks; check those too. Only when `status` is `ok`, apply plan.json's keep/update/create/delete to the pqm blocks. Never apply a plan that isn't `ok`, and never write a `book` row without doing the check. Re-list the calendar: the live pqm blocks must match plan.json exactly.
 3. The planner owns scheduling: never place or move a block by hand. If it is plainly wrong, fix it on branch `claude/planner-<date>` with a test in `test_planner.py`, push that branch, open a pull request and merge it into main in the same run, then use main. An unmerged fix is no fix. Say so in the report.
 4. Insert a `runs` row: ok, a short report (from A: "Settled", each item with the evidence that settled it; what it closed, added and deleted; "Asked", new `pqm-question` items; "Still open", earlier questions the checks still couldn't settle; "Reviewed", how many tasks got each verdict, and each one not booked with its evidence; "HA, not raised". Then what B booked and plan.json's problems), and targets = plan.json's report.projects.
 5. POST the report to the heartbeat URL. On any failure POST to `$PQM_HEARTBEAT_URL/fail`.
 
 ## Todoist rules
+- Friends: a task labelled `friend` is a person, not a job. It has no due date and no repeat, and it is never completed, deleted, or labelled `pqm-question`. Its title score is how close they are; the planner adds time since the last contact and rotates between them. Contact is a `time_log` row on that friend's task (node_id `task:<id>`), and that row is the only thing that moves them down.
 - The title score "[N]" is the only ranking; every task stays p4. Urgency comes only from due dates.
 - Set a due date only for a real deadline: a date someone stated, an appointment or collection time, a bill's due date. Never invent one from how urgent a message sounds: the planner books every overdue task every day, whatever its score. Urgency without a date goes into the score.
 - Every open task's description ends with a JSON block {"estimate_minutes": N}; a parent's is the sum of its open children. Aim for chunks of 2 to 8 hours.

@@ -26,7 +26,7 @@ def run(tasks, timelog_rows=(), events=(), review=None, config=None):
         row = {"parent": "", "labels": "", "due": "", "recurring": "", "phone": "", "target": "", **t}
         lines.append("\t".join(str(row[c]) for c in TASK_COLS))
     (d / "tasks.tsv").write_text("\n".join(lines) + "\n")
-    log = ["day,minutes,project_id,kind"] + [",".join(map(str, r)) for r in timelog_rows]
+    log = ["day,minutes,project_id,kind" + (",node_id" if any(len(r) > 4 for r in timelog_rows) else "")] + [",".join(map(str, r)) for r in timelog_rows]
     (d / "timelog.csv").write_text("\n".join(log) + "\n")
     return plan(d, NOW, 7)
 
@@ -106,6 +106,94 @@ class PlannerTest(unittest.TestCase):
         self.assertNotIn("Lunch", [b["summary"] for b in day])
         for a, b in zip(day, day[1:]):
             self.assertLessEqual(a["end"], b["start"], (a, b))
+
+
+FRIENDS_HEADER = {"id": "F", "proj": "A", "title": "* Friends", "est": "", "target": 30}
+HOUSE_HEADER = {"id": "H", "proj": "A", "title": "* House", "est": "", "target": 70}
+
+
+def friend(i, score=40, **kw):
+    return {"id": i, "parent": "F", "proj": "A", "title": f"[{score}] {i}", "labels": "friend", "est": 15, **kw}
+
+
+class FriendTest(unittest.TestCase):
+    NAMES = ("Kevin", "Harkanwal", "Victoria")
+    # plenty of louder work, so friends only get in if their share is protected
+    BUSY = [FRIENDS_HEADER, HOUSE_HEADER] + [
+        {"id": f"w{i}", "parent": "H", "proj": "A", "title": f"[90] Loud {i}", "est": 60} for i in range(40)]
+
+    def run_friends(self, friends, contacts=(), events=(), **kw):
+        rows = [(day, 5, "A", kind, f"task:{who}") for who, day, kind in contacts]
+        return run(self.BUSY + friends, rows, events=events, **kw)
+
+    def booked(self, out):
+        return [b["task_id"] for b in out["desired"] if b["task_id"] in self.NAMES]
+
+    def test_recent_contact_hands_over_to_someone_else(self):
+        fr = [friend(n) for n in self.NAMES]
+        old = [("Harkanwal", "2026-09-01", "work"), ("Victoria", "2026-10-01", "work")]
+        before = self.run_friends(fr, old + [("Kevin", "2026-08-01", "work")])
+        self.assertEqual(self.booked(before)[0], "Kevin")
+        after = self.run_friends(fr, old + [("Kevin", "2026-11-23", "rest")])
+        self.assertEqual(self.booked(after)[0], "Harkanwal")
+
+    def test_recent_contact_does_not_rule_a_close_friend_out(self):
+        fr = [friend("Kevin", 75), friend("Harkanwal"), friend("Victoria")]
+        out = self.run_friends(fr, [("Kevin", "2026-11-22", "rest")])
+        self.assertEqual(self.booked(out)[0], "Kevin")
+
+    def test_friends_get_in_despite_louder_work_low_scores_and_dates(self):
+        out = self.run_friends([friend("Kevin", 10, due="2027-02-09", recurring="every! 3 months")])
+        self.assertEqual(self.booked(out), ["Kevin"])
+
+    def test_each_friend_at_most_once_and_on_different_days(self):
+        out = self.run_friends([friend(n) for n in self.NAMES])
+        days = [b["start"][:10] for b in out["desired"] if b["task_id"] in self.NAMES]
+        self.assertTrue(days)
+        self.assertEqual(len(days), len(set(days)))
+        self.assertEqual(len(self.booked(out)), len(set(self.booked(out))))
+
+    def test_contact_today_means_not_another_one_tomorrow(self):
+        # one a week: after a contact today the next offer waits, it doesn't come every day
+        cfg = {"rest_share": 0.9}
+        out = self.run_friends([friend(n) for n in self.NAMES], [("Kevin", "2026-11-30", "work")], config=cfg)
+        self.assertNotIn("2026-12-01", [b["start"][:10] for b in out["desired"] if b["task_id"] in self.NAMES])
+
+    def test_someone_passed_over_gives_way(self):
+        ev = [{"id": f"e{i}", "status": "confirmed", "summary": "Kevin",
+               "description": "https://app.todoist.com/app/task/Kevin\nWhy: x.\npqm",
+               "start": {"dateTime": f"2026-11-{i}T12:30:00+13:00"}, "end": {"dateTime": f"2026-11-{i}T12:45:00+13:00"}}
+              for i in (28, 29)]
+        out = self.run_friends([friend("Kevin", 45), friend("Harkanwal")], events=ev)
+        self.assertEqual(self.booked(out)[0], "Harkanwal")
+
+    def test_waiting_friend_is_not_booked(self):
+        out = self.run_friends([friend("Kevin", labels="friend,waiting")])
+        self.assertEqual(self.booked(out), [])
+
+
+class BranchNudgeTest(unittest.TestCase):
+    def test_branch_under_its_target_gets_more_than_one_over_it(self):
+        # equal targets, 30-min tasks: X had all the logged time, so Y should get more of the week
+        tasks = [{"id": b, "proj": "A", "title": f"* {b}", "est": "", "target": 50} for b in "XY"]
+        tasks += [{"id": f"{b}{i}", "parent": b, "proj": "A", "title": f"[{60 if b == 'X' else 50}] {b}{i}", "est": 30}
+                  for b in "XY" for i in range(40)]
+        tasks += [{"id": f"b{i}", "proj": "B", "title": f"[60] B{i}", "est": 30} for i in range(60)]
+        out = run(tasks, [("2026-11-20", 600, "A", "work", "task:X1")])
+        n = lambda b: len({x["task_id"] for x in out["desired"] if x["task_id"][0] == b and x["task_id"] != "routine"})
+        self.assertGreater(n("Y"), n("X"))
+
+    def test_old_timelog_without_node_ids_still_works(self):
+        out = run([{"id": "a1", "proj": "A", "title": "[50] A", "est": 30}], [("2026-11-20", 60, "A", "work")])
+        self.assertTrue(days_booked(out, "a1"))
+
+
+class RecurringDateTest(unittest.TestCase):
+    def test_recurring_task_is_not_booked_before_its_date(self):
+        out = run([{"id": "t1", "proj": "A", "title": "[35] Dinner", "due": "2026-12-04",
+                    "recurring": "every! 3 months", "est": 30}])
+        self.assertTrue(days_booked(out, "t1"))
+        self.assertTrue(all(d >= date(2026, 12, 4) for d in days_booked(out, "t1")))
 
 
 class ReviewGateTest(unittest.TestCase):
