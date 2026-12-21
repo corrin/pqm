@@ -64,9 +64,9 @@ with m as (
     from ai_chats.messages where typed
 )
 select (m.at at time zone 'Pacific/Auckland')::date as day, s.tool, s.computer, s.folder, s.session,
-       min(m.at at time zone 'Pacific/Auckland')::time(0) as first, max(m.at at time zone 'Pacific/Auckland')::time(0) as last,
+       min(m.at at time zone 'Pacific/Auckland')::time as first, max(m.at at time zone 'Pacific/Auckland')::time as last,
        count(*) as messages,
-       greatest(1, round(sum(case when gap <= interval '15 min' then extract(epoch from gap) / 60 else 5 end)))::integer as minutes
+       sum(case when gap <= interval '15 min' then extract(epoch from gap) / 60 else 5 end) as minutes
 from m join ai_chats.sessions s on s.id = m.session_id
 group by 1, 2, 3, 4, 5;
 

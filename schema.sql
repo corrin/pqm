@@ -15,7 +15,7 @@
 create table time_log (
     id          serial primary key,
     day         date not null,       -- NZ date
-    minutes     integer not null check (minutes > 0),
+    minutes     numeric not null check (minutes > 0),
     node_id     text not null,       -- task:<todoist id> or project:<todoist id>
     kind        text not null default 'work' check (kind in ('work', 'rest')),
     source      text not null check (source in ('checkin', 'email', 'calendar', 'todoist', 'sheet', 'ai')),
