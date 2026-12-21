@@ -6,9 +6,9 @@
 -- it learns a session happened: his check-in reply, a sent email, a calendar
 -- event, a Todoist completion. One session seen twice (an email, then his
 -- reply) updates its existing row for that day and node; it never adds a
--- second. Writes are upserts on (source, source_ref). kind 'rest' (family,
--- friends, outings) is kept for the record but excluded from the project
--- target maths: rest is reserved separately. The latest row
+-- second. Writes are upserts on (source, source_ref). kind 'rest' is
+-- time with family, friends or off; it counts toward targets like any other
+-- time. The latest row
 -- of either kind on a task labelled `ongoing` is also when it was last done,
 -- which sets its recency penalty in the planner. A day with no rows is unknown,
 -- not zero work.
