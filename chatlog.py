@@ -17,6 +17,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -165,6 +166,17 @@ def send_later():
 
 # ---------------------------------------------------------------- set-up
 
+def codex_command(python: str, script: str, windows: bool) -> str:
+    """Codex takes one command line, which Windows runs in PowerShell. There a quoted path on its own is just
+    a string, so it needs `&` in front. Without spaces, no quotes: that works in any shell."""
+    if windows:
+        if " " not in python + script:
+            return f"{python} {script} hook codex"
+        q = lambda p: "'" + p.replace("'", "''") + "'"
+        return f"& {q(python)} {q(script)} hook codex"
+    return f"{shlex.quote(python)} {shlex.quote(script)} hook codex"
+
+
 def hook_files() -> list[tuple[str, Path, dict]]:
     out = []
     claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
@@ -173,7 +185,7 @@ def hook_files() -> list[tuple[str, Path, dict]]:
         out.append(("claude-code", claude / "settings.json",
                     {"type": "command", "command": sys.executable, "args": [str(ME), "hook", "claude-code"], "timeout": 10}))
     if codex.exists():
-        cmd = f'"{sys.executable}" "{ME}" hook codex'
+        cmd = codex_command(sys.executable, str(ME), sys.platform == "win32")
         out.append(("codex", codex / "hooks.json", {"type": "command", "command": cmd, "timeout": 10}))
     return out
 
