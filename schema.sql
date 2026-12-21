@@ -8,7 +8,9 @@
 -- reply) updates its existing row for that day and node; it never adds a
 -- second. Writes are upserts on (source, source_ref). kind 'rest' (family,
 -- friends, outings) is kept for the record but excluded from the project
--- target maths: rest is reserved separately. A day with no rows is unknown,
+-- target maths: rest is reserved separately. On a task labelled `friend`, a row
+-- of either kind is also the record of last contact, which the planner's
+-- friend rotation reads. A day with no rows is unknown,
 -- not zero work.
 create table time_log (
     id          serial primary key,
