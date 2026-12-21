@@ -231,6 +231,23 @@ class RestTest(unittest.TestCase):
         done = self.go(tasks, [("2026-11-28", 300, "A", "work", "task:ride")], weekend_push=["EX"])
         self.assertEqual(days_booked(done, "ride"), [])
 
+    def test_admin_goes_in_the_evening_never_the_morning(self):
+        adm = {"id": "ADM", "proj": "A", "title": "* Life admin", "est": "", "target": 10}
+        jobs = [{"id": f"adm{i}", "parent": "ADM", "proj": "A", "title": f"[{50 - i}] Form {i}", "est": e} for i, e in enumerate([15, 10, 20, 60])]
+        out = self.go(FUN + JOBS + [adm] + jobs, admin_branches=["ADM"], days_off=[["2026-12-01", "2026-12-03"]])
+        when = {b["task_id"]: b["start"] for b in out["desired"] if b["task_id"].startswith("adm")}
+        self.assertTrue({"adm0", "adm1", "adm2"} <= set(when), when)
+        self.assertTrue(all(when[k][11:] >= "19:00" for k in ("adm0", "adm1", "adm2")), when)
+        self.assertGreaterEqual(when.get("adm3", "T12:00")[-5:], "12:00")
+        self.assertEqual(out["problems"], [])
+
+    def test_the_less_is_known_the_less_the_log_moves_things(self):
+        log = [("2026-11-20", 600, "A", "work")]
+        week = lambda c: self.go(JOBS, log, coverage=c)["report"]["projects"]["Beta"]["week_pct"]
+        self.assertEqual(week(0), 50)
+        self.assertGreater(week(1), week(.2))
+        self.assertGreater(week(.2), 50)
+
     def test_a_job_in_the_rest_branch_is_flagged(self):
         out = self.go(FUN + [{"id": "gp", "parent": REST, "proj": "A", "title": "[40] Book GP", "est": 15}])
         self.assertTrue(any("Book GP" in p for p in out["problems"]))
