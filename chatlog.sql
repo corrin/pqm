@@ -1,5 +1,6 @@
 -- One record of every message Corrin sends an AI coding tool, on any machine. pqm reads it for time spent;
--- anything else may read it too, so nothing here is pqm's. Written only through ai_chats.record().
+-- anything else may read it too. So it holds what happened and no one's reading of it: no time spent, no project,
+-- no verdict on what counts. Those belong to whoever asks. Written only through ai_chats.record().
 create schema ai_chats;
 
 create table ai_chats.sessions (
@@ -14,7 +15,8 @@ create table ai_chats.sessions (
 create table ai_chats.messages (
     session_id integer not null references ai_chats.sessions,
     at         timestamptz not null,
-    typed      boolean not null,          -- false: sent by a script, a scheduled run or another agent
+    origin     text not null,             -- what the tool says started it: cli, vscode, exec, sdk-cli, subagent,
+                                          -- cli:task-notification; log = read from an old log
     chars      integer not null,
     text       text,                      -- only while settings.save_text is on
     primary key (session_id, at)
@@ -28,7 +30,7 @@ create table ai_chats.settings (
 );
 insert into ai_chats.settings default values;
 
--- rows: [{"tool","session","folder","at","typed","chars","text"}, ...]. Sending a row twice does nothing.
+-- rows: [{"tool","session","folder","at","origin","chars","text"}, ...]. Sending a row twice does nothing.
 create function ai_chats.record(p_computer text, p_rows jsonb) returns jsonb
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
@@ -42,8 +44,8 @@ begin
     select distinct left(r->>'tool', 40), left(r->>'session', 100), left(p_computer, 100), left(coalesce(r->>'folder', ''), 500)
     from jsonb_array_elements(p_rows) r
     on conflict do nothing;
-    insert into ai_chats.messages (session_id, at, typed, chars, text)
-    select s.id, (r->>'at')::timestamptz, (r->>'typed')::boolean, (r->>'chars')::integer,
+    insert into ai_chats.messages (session_id, at, origin, chars, text)
+    select s.id, (r->>'at')::timestamptz, left(r->>'origin', 100), (r->>'chars')::integer,
            case when keep_text then left(r->>'text', 20000) end
     from jsonb_array_elements(p_rows) r
     join ai_chats.sessions s on s.tool = left(r->>'tool', 40) and s.session = left(r->>'session', 100)
@@ -54,21 +56,6 @@ begin
     return jsonb_build_object('added', added, 'save_text', keep_text);
 end $$;
 revoke all on function ai_chats.record(text, jsonb) from public;
-
--- Time spent, per NZ day and session. All machines and tools share one clock: from one message to the next is
--- time on the first one's session if the gap is 15 minutes or less, otherwise that message gets 5.
--- So agents side by side never count twice.
-create view ai_chats.time_spent as
-with m as (
-    select session_id, at, lead(at) over (order by at, session_id) - at as gap
-    from ai_chats.messages where typed
-)
-select (m.at at time zone 'Pacific/Auckland')::date as day, s.tool, s.computer, s.folder, s.session,
-       min(m.at at time zone 'Pacific/Auckland')::time as first, max(m.at at time zone 'Pacific/Auckland')::time as last,
-       count(*) as messages,
-       sum(case when gap <= interval '15 min' then extract(epoch from gap) / 60 else 5 end) as minutes
-from m join ai_chats.sessions s on s.id = m.session_id
-group by 1, 2, 3, 4, 5;
 
 -- The key each machine holds. It can call record() and nothing else. Made inside the database; read it with
 --   select key from ai_chats.install_key;

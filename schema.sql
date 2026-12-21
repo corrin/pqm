@@ -17,6 +17,7 @@ create table time_log (
     day         date not null,       -- NZ date
     minutes     numeric not null check (minutes > 0),
     node_id     text not null,       -- task:<todoist id> or project:<todoist id>
+    project_id  text,                -- its top-level Todoist project
     kind        text not null default 'work' check (kind in ('work', 'rest')),
     source      text not null check (source in ('checkin', 'email', 'calendar', 'todoist', 'sheet', 'ai')),
     source_ref  text not null,       -- message id, event id, task id/completion date, <reply date>/<item>, ai/<day>/<node>, or the sheet's Entry ID
@@ -83,3 +84,26 @@ create table review_history (        -- progress notes on tasks, Oct–Nov 2026
     node_id  text not null,
     note     text not null
 );
+
+-- pqm's reading of ai_chats: minutes per NZ day and session. All machines and tools share one clock: from one
+-- message to the next is time on the first one's session if the gap is 15 minutes or less, otherwise that
+-- message gets 5. So agents side by side never count twice. Messages no person typed are left out.
+create view ai_time_spent as
+with m as (
+    select session_id, at, lead(at) over (order by at, session_id) - at as gap
+    from ai_chats.messages
+    where origin !~ '^(sdk|exec|subagent)' and origin not like '%:%'
+)
+select (m.at at time zone 'Pacific/Auckland')::date as day, s.tool, s.computer, s.folder, s.session,
+       min(m.at at time zone 'Pacific/Auckland')::time as first, max(m.at at time zone 'Pacific/Auckland')::time as last,
+       count(*) as messages,
+       sum(case when gap <= interval '15 min' then extract(epoch from gap) / 60 else 5 end) as minutes
+from m join ai_chats.sessions s on s.id = m.session_id
+group by 1, 2, 3, 4, 5;
+
+-- What the planner counts. time_log keeps every source's evidence as it was given; where two sources saw the
+-- same work, the choice is made here: measured AI time beats an estimate from mail for that day and project.
+create view time_counted as
+select * from time_log t
+where not (source = 'email' and exists (select from time_log a
+           where a.source = 'ai' and a.day = t.day and a.project_id = t.project_id));

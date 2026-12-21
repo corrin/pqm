@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ai_time import claude_code, codex, timesheet, topic
+from ai_time import claude_code, codex
 
 T0 = datetime(2026, 12, 20, 9, 0, tzinfo=timezone.utc)
 at = lambda m: T0 + timedelta(minutes=m)
@@ -16,25 +16,6 @@ def log(rows):
     p = Path(tempfile.mkdtemp()) / "rollout-01a29218-9010-7990-9620-7ea686d12073.jsonl"
     p.write_text("\n".join(json.dumps(r) for r in rows) + '\n{"half')
     return p
-
-
-class TimesheetTest(unittest.TestCase):
-    def total(self, *ms):
-        return [r["minutes"] for r in timesheet([(at(m), "codex", s, "f", f"{m}{s}") for m, s in ms], timezone.utc)]
-
-    def test_short_gaps_count_and_long_ones_do_not(self):
-        self.assertEqual(self.total((0, "a"), (10, "a"), (120, "a")), [10 + 5 + 5])
-
-    def test_two_agents_at_once_share_the_clock(self):
-        self.assertEqual(sum(self.total((0, "a"), (4, "b"), (8, "a"), (12, "b"))), 12 + 5)
-
-    def test_a_resumed_session_is_not_counted_twice(self):
-        m = (at(0), "codex", "a", "f", "hi")
-        self.assertEqual(timesheet([m, m], timezone.utc)[0]["messages"], 1)
-
-    def test_topic_drops_anything_secret_looking(self):
-        t = topic("check the router key=abc eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9 a@b.co C:/x 021467784 please")
-        self.assertEqual(t, "check the router please")
 
 
 class ReaderTest(unittest.TestCase):
