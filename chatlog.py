@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Record when Corrin sends a message to Codex or Claude Code, on any machine, in Neon (chatlog.sql).
+
+    python chatlog.py install     ask for the key, add the hooks, send what the logs on this machine already hold
+    python chatlog.py status      what's set up, what's waiting, and whether Neon answers
+    python chatlog.py uninstall   take the hooks out again
+
+The hook appends one line to a file and returns at once. The first line starts a background process that
+waits WAIT seconds and sends everything collected in one go, so Neon isn't woken for every message. If the
+machine is offline the lines stay on disk and go with the next send. A hook must never get in his way: it
+prints nothing, and any failure goes to ~/.chatlog-data/errors.log.
+"""
+from __future__ import annotations
+
+import getpass
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import time
+import traceback
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+WAIT = 15 * 60
+BATCH = 500
+HOME = Path.home()
+DATA = Path(os.environ.get("CHATLOG_DATA") or HOME / ".chatlog-data")
+SPOOL, CONFIG, LOCK = DATA / "spool.jsonl", DATA / "config.json", DATA / "sender.lock"
+ME = Path(__file__).resolve()
+NOT_TYPED = re.compile(r"\s*<(task-notification|system-reminder|local-command|command-|teammate-message)|This session is being continued")
+SECRET = re.compile(r"-----BEGIN[\s\S]*?(-----END[^-]*-----|$)|\b[a-z+]+://[^\s:/@]+:[^\s@]+@|\b(?=[\w.+/=-]*\d)(?=[\w.+/=-]*[A-Za-z])[\w.+/=-]{24,}"
+                    r"|(?i:\b(password|passwd|pwd|secret|token|api[_-]?key)\b\s*[:=]\s*\S+)")
+
+
+def config() -> dict:
+    return json.loads(CONFIG.read_text(encoding="utf-8")) if CONFIG.exists() else {}
+
+
+def save_config(c: dict):
+    DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = CONFIG.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(c, f, indent=1)
+    os.replace(tmp, CONFIG)
+
+
+# ---------------------------------------------------------------- the hook
+
+def typed_by_him(tool: str, event: dict) -> bool:
+    if NOT_TYPED.match(event.get("prompt") or ""):
+        return False
+    if tool == "claude-code":
+        return not os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk")  # `claude -p` and the SDK
+    try:  # the first line of a Codex log says what started the session
+        with open(event["transcript_path"], encoding="utf-8", errors="replace") as f:
+            source = json.loads(f.readline())["payload"].get("source")
+    except (KeyError, TypeError, ValueError, OSError):
+        return True
+    return source != "exec" and not isinstance(source, dict)  # `codex exec`, or a sub-agent
+
+
+def hook(tool: str):
+    event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+    text, c = event.get("prompt") or "", config()
+    row = {"tool": tool, "session": event["session_id"], "folder": event.get("cwd") or "",
+           "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+           "typed": typed_by_him(tool, event), "chars": len(text)}
+    if c.get("save_text"):
+        row["text"] = SECRET.sub("[removed]", text)
+    DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(SPOOL, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+    if take_lock():
+        start_sender()
+
+
+# ---------------------------------------------------------------- sending
+
+def take_lock() -> bool:
+    """One sender at a time. A lock older than a sender lives was left by a crash or a shutdown."""
+    try:
+        if time.time() - LOCK.stat().st_mtime > WAIT + 300:
+            LOCK.unlink(missing_ok=True)
+    except FileNotFoundError:
+        pass
+    try:
+        os.close(os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        return True
+    except (FileExistsError, PermissionError):
+        return False
+
+
+def start_sender():
+    args = [sys.executable, str(ME), "send-later"]
+    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=HOME)
+    if sys.platform != "win32":
+        subprocess.Popen(args, start_new_session=True, **quiet)
+        return
+    flags = 0x08000000 | 0x00000200  # no window, own process group
+    try:
+        subprocess.Popen(args, creationflags=flags | 0x01000000, **quiet)  # outlive the tool that called the hook
+    except OSError:
+        subprocess.Popen(args, creationflags=flags, **quiet)
+
+
+def call_neon(key: str, computer: str, rows: list[dict]) -> dict:
+    """ai_chats.record() over Neon's SQL-over-HTTP endpoint, so no database driver is needed."""
+    host = urllib.parse.urlsplit(key).hostname
+    url = os.environ.get("CHATLOG_URL") or f"https://api.{host.split('.', 1)[1]}/sql"
+    body = {"query": "select ai_chats.record($1, $2::jsonb) as r", "params": [computer, json.dumps(rows)]}
+    req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", "Neon-Connection-String": key})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            r = json.load(resp)["rows"][0]["r"]
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"Neon said {e.code}: {e.read(500).decode('utf-8', 'replace')}") from None
+    return json.loads(r) if isinstance(r, str) else r
+
+
+def send(rows: list[dict]) -> int:
+    c, added = config(), 0
+    for i in range(0, len(rows), BATCH):
+        r = call_neon(c["key"], c["computer"], rows[i:i + BATCH])
+        added += r["added"]
+        if r["save_text"] != c.get("save_text"):
+            c["save_text"] = r["save_text"]
+            save_config(c)
+    return added
+
+
+def flush() -> int:
+    if SPOOL.exists():
+        os.replace(SPOOL, DATA / f"sending-{time.time_ns()}.jsonl")
+        time.sleep(0.5)  # a hook that had the file open finishes its line
+    added = 0
+    for p in sorted(DATA.glob("sending-*.jsonl")):  # includes any left by a failed send
+        rows = []
+        for line in p.read_text(encoding="utf-8").splitlines():
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                pass  # cut short by a power loss
+        added += send(rows)
+        p.unlink(missing_ok=True)
+    return added
+
+
+def send_later():
+    try:
+        time.sleep(WAIT)
+    finally:
+        LOCK.unlink(missing_ok=True)  # before the flush, so a message sent meanwhile starts its own sender
+    flush()
+
+
+# ---------------------------------------------------------------- set-up
+
+def hook_files() -> list[tuple[str, Path, dict]]:
+    out = []
+    claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
+    codex = Path(os.environ.get("CODEX_HOME") or HOME / ".codex")
+    if claude.exists():
+        out.append(("claude-code", claude / "settings.json",
+                    {"type": "command", "command": sys.executable, "args": [str(ME), "hook", "claude-code"], "timeout": 10}))
+    if codex.exists():
+        cmd = f'"{sys.executable}" "{ME}" hook codex'
+        out.append(("codex", codex / "hooks.json", {"type": "command", "command": cmd, "timeout": 10}))
+    return out
+
+
+def set_hooks(add: bool):
+    for tool, path, entry in hook_files():
+        s = json.loads(path.read_text(encoding="utf-8") or "{}") if path.exists() else {}
+        before = json.dumps(s)
+        groups = s.setdefault("hooks", {}).setdefault("UserPromptSubmit", [])
+        for g in groups:
+            g["hooks"] = [h for h in g.get("hooks", []) if "chatlog.py" not in json.dumps(h)]
+        groups[:] = [g for g in groups if g["hooks"]] + ([{"hooks": [entry]}] if add else [])
+        if json.dumps(s) != before:
+            if path.exists():
+                shutil.copy2(path, path.with_name(path.name + ".before-chatlog"))
+            path.write_text(json.dumps(s, indent=2) + "\n", encoding="utf-8")
+        print(f"{tool}: hook {'in' if add else 'removed from'} {path}")
+
+
+def computer_name() -> str:
+    name = platform.node().split(".")[0].lower() or "unknown"
+    return name + "-wsl" if "microsoft" in platform.release().lower() else name
+
+
+def backfill(before: datetime) -> int:
+    from ai_time import collect
+    rows = [{"tool": tool, "session": s, "folder": folder, "at": t.isoformat(), "typed": True, "chars": len(text)}
+            for t, tool, s, folder, text in collect([HOME], datetime(2020, 1, 1, tzinfo=timezone.utc)) if t < before]
+    return send(rows)
+
+
+def install():
+    c = config()
+    if not c.get("key"):
+        c["key"] = (os.environ.get("CHATLOG_KEY") or getpass.getpass("Paste the key (it won't show): ")).strip()
+    if not c["key"].startswith("postgres"):
+        sys.exit("That isn't the key: it starts with postgresql://")
+    c.setdefault("computer", computer_name())
+    call_neon(c["key"], c["computer"], [])  # stop here if the key or the network is wrong
+    c.setdefault("installed", datetime.now(timezone.utc).isoformat())
+    save_config(c)
+    print(f"Neon answers. This machine is {c['computer']!r}.")
+    if not hook_files():
+        sys.exit("Neither ~/.claude nor ~/.codex exists for this user, so there is nothing to hook.")
+    set_hooks(True)
+    print("Reading old sessions, which can take a few minutes...")
+    print(f"{backfill(datetime.fromisoformat(c['installed']))} earlier messages added.")
+    if any(tool == "codex" for tool, *_ in hook_files()):
+        print("\nLast step: start codex, type /hooks and trust the new hook. Codex ignores it until you do.")
+
+
+def status():
+    c = config()
+    if not c:
+        sys.exit("Not installed for this user.")
+    for tool, path, _ in hook_files():
+        print(f"{tool}: {'hooked' if path.exists() and 'chatlog.py' in path.read_text(encoding='utf-8') else 'NOT hooked'}")
+    waiting = sum(len(p.read_text(encoding="utf-8").splitlines()) for p in [*DATA.glob("sending-*.jsonl"), *DATA.glob("spool.jsonl")])
+    print(f"{waiting} waiting to be sent, {flush()} added to Neon just now as {c['computer']!r}")
+    log = DATA / "errors.log"
+    if log.exists():
+        print("Last errors:\n" + log.read_text(encoding="utf-8")[-800:])
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd in ("hook", "send-later"):
+        try:
+            hook(sys.argv[2]) if cmd == "hook" else send_later()
+        except Exception:
+            try:
+                log = DATA / "errors.log"
+                old = log.read_text(encoding="utf-8")[-20000:] if log.exists() else ""
+                log.write_text(f"{old}{datetime.now():%F %T}\n{traceback.format_exc()}", encoding="utf-8")
+            except OSError:
+                pass
+        return
+    commands = {"install": install, "status": status, "uninstall": lambda: set_hooks(False)}
+    if cmd not in commands:
+        sys.exit(__doc__)
+    commands[cmd]()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,136 @@
+"""Run: python3 -m unittest test_chatlog. With CHATLOG_TEST_DB set to a throwaway Postgres that has chatlog.sql
+loaded, the fake Neon passes each call on to it."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+ME = Path(__file__).with_name("chatlog.py")
+KEY = "postgresql://chat_writer:pw@ep-x.example.neon.tech/neondb"
+
+
+class FakeNeon(BaseHTTPRequestHandler):
+    calls, down, save_text = [], False, False
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if FakeNeon.down or self.headers["Neon-Connection-String"] != KEY:
+            self.send_response(500); self.end_headers(); self.wfile.write(b"down"); return
+        computer, rows = body["params"][0], json.loads(body["params"][1])
+        FakeNeon.calls.append((computer, rows))
+        db = os.environ.get("CHATLOG_TEST_DB")
+        if db:
+            out = subprocess.run(["psql", db, "-qAt", "-v", "ON_ERROR_STOP=1", "-v", f"c={computer}", "-v", f"r={json.dumps(rows)}"],
+                                 input="set role chat_writer; select ai_chats.record(:'c', :'r'::jsonb);", capture_output=True, text=True, check=True).stdout
+            r = json.loads(out)
+        else:
+            r = {"added": len(rows), "save_text": FakeNeon.save_text}
+        self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({"rows": [{"r": r}]}).encode())
+
+    def log_message(self, *a):
+        pass
+
+
+class ChatlogTest(unittest.TestCase):
+    def setUp(self):
+        FakeNeon.calls, FakeNeon.down, FakeNeon.save_text = [], False, False
+        self.server = HTTPServer(("127.0.0.1", 0), FakeNeon)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.home = Path(tempfile.mkdtemp())
+        (self.home / ".claude").mkdir(); (self.home / ".codex").mkdir()
+        keep = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") and k != "CODEX_HOME"}
+        self.env = {**keep, "HOME": str(self.home), "USERPROFILE": str(self.home), "CHATLOG_KEY": KEY,
+                    "CHATLOG_URL": f"http://127.0.0.1:{self.server.server_port}/sql", "NO_PROXY": "127.0.0.1"}
+        self.data = self.home / ".chatlog-data"
+
+    def tearDown(self):
+        self.server.shutdown()
+        subprocess.run(["pkill", "-f", f"{ME} send-later"])
+
+    def run_(self, *args, event=None, **env):
+        return subprocess.run([sys.executable, str(ME), *args], input=json.dumps(event) if event else "", text=True,
+                              capture_output=True, env={**self.env, **env}, timeout=60)
+
+    def say(self, text="hello", tool="codex", session="s1", **kw):
+        env = kw.pop("env", {})
+        r = self.run_("hook", tool, event={"session_id": session, "cwd": "/w", "prompt": text, **kw}, **env)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+    def spool(self):
+        return [json.loads(l) for l in (self.data / "spool.jsonl").read_text().splitlines()]
+
+    def test_install_keeps_existing_hooks_and_can_run_twice(self):
+        theirs = {"model": "x", "hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "mine"}]}]}}
+        f = self.home / ".claude/settings.json"
+        f.write_text(json.dumps(theirs))
+        for _ in range(2):
+            r = self.run_("install")
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        got = json.loads(f.read_text())
+        self.assertEqual((got["model"], len(got["hooks"]["UserPromptSubmit"])), ("x", 2))
+        self.assertEqual(len(json.loads((self.home / ".codex/hooks.json").read_text())["hooks"]["UserPromptSubmit"]), 1)
+        self.assertEqual(os.stat(self.data / "config.json").st_mode & 0o77, 0)
+        self.run_("uninstall")
+        self.assertEqual(json.loads(f.read_text()), theirs)
+
+    def test_a_wrong_key_changes_nothing(self):
+        self.assertNotEqual(self.run_("install", CHATLOG_KEY=KEY + "x").returncode, 0)
+        self.assertFalse((self.home / ".codex/hooks.json").exists())
+
+    def test_messages_wait_then_go_together(self):
+        self.run_("install"); FakeNeon.calls.clear()
+        t = time.time()
+        for i in range(5):
+            self.say(f"m{i}")
+        self.assertLess(time.time() - t, 5)
+        self.assertEqual(FakeNeon.calls, [])
+        self.assertIn("5 added", self.run_("status").stdout)
+        self.assertEqual(len(FakeNeon.calls), 1)
+
+    def test_only_one_sender_waits(self):
+        self.run_("install")
+        for i in range(4):
+            self.say(f"m{i}")
+        n = subprocess.run(["pgrep", "-fc", f"{ME} send-later"], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(n, "1")
+
+    def test_offline_lines_are_kept(self):
+        self.run_("install"); self.say(); FakeNeon.down = True
+        self.assertNotEqual(self.run_("status").returncode, 0)
+        FakeNeon.down = False
+        self.assertIn("1 added", self.run_("status").stdout)
+        self.assertIn("0 added", self.run_("status").stdout)
+
+    def test_who_typed_it(self):
+        log = self.home / "log.jsonl"
+        def codex(source):
+            log.write_text(json.dumps({"payload": {"source": source}}) + "\n")
+            self.say("hi", transcript_path=str(log))
+        self.say("hi", tool="claude-code"); self.say("<task-notification>x", tool="claude-code")
+        self.say("hi", tool="claude-code", env={"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"})
+        codex("cli"); codex("exec"); codex({"subagent": "review"})
+        self.assertEqual([r["typed"] for r in self.spool()], [True, False, False, True, False, False])
+
+    def test_text_stays_home_until_switched_on_and_secrets_never_leave(self):
+        self.run_("install"); self.say("password: hunter2")
+        self.assertNotIn("text", self.spool()[0])
+        if os.environ.get("CHATLOG_TEST_DB"):
+            return
+        FakeNeon.save_text = True
+        self.run_("status")
+        self.say("use password: hunter2 and eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9 in /home/me/file.py please")
+        self.assertEqual(self.spool()[0]["text"], "use [removed] and [removed] in /home/me/file.py please")
+
+    def test_a_broken_hook_is_silent(self):
+        r = subprocess.run([sys.executable, str(ME), "hook", "codex"], input="not json", text=True, capture_output=True, env=self.env)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

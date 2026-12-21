@@ -10,9 +10,16 @@ Priority Queue Manager: books Corrin's tasks into his Google Calendar.
 State: tasks, parked tasks and open questions are in Todoist; booked blocks are in the calendar; the time log, facts and run reports are in Neon.
 
 ## Where his time goes
-`ai_time.py` reads the Codex and Claude Code logs on each computer he uses and counts time from the messages he typed.
-`ai_time_daily.ps1` runs it and pushes one CSV per day and computer to the `ai-time` branch, which the 6am run reads.
+`chatlog.py` puts a hook in Codex and Claude Code that records when he sends a message, in the `ai_chats` schema
+of the same Neon project (`chatlog.sql`). It covers every machine it's installed on. pqm reads the view
+`ai_chats.time_spent`; anything else may read the tables too. `ai_time.py` reads the old logs, for the first install.
 
-Set-up, pasted once into Codex or Claude Code on each computer:
+Once per machine and user (WSL counts as its own machine; needs Python 3.9 or later):
 
-> Clone github.com/corrin/pqm to %USERPROFILE%\pqm-ai-time (a new folder, not a repo I work in). Read ai_time.py and ai_time_daily.ps1, then run ai_time_daily.ps1 once. If it skips .zst files or can't see WSL, fix the cause. Check that it found both Codex and Claude Code sessions, and show me minutes per day per tool for the last week. Then register a Windows scheduled task "pqm ai time" that runs it hidden, as me, at 22:00 and at 05:30, waking the computer for the 05:30 one (WakeToRun, and check that Windows wake timers are allowed), on battery too, and as soon as possible after a missed start. Tell me if this computer can't reliably wake from sleep. If this computer runs Linux or macOS, write the same steps as a shell script and use its own scheduler. Then prove it by starting the task and checking a push arrived on the ai-time branch.
+    git clone https://github.com/corrin/pqm ~/.chatlog
+    python3 ~/.chatlog/chatlog.py install
+
+It asks for the key: `select key from ai_chats.install_key;` in Neon's SQL editor. Then start codex, type `/hooks`
+and trust it. `python3 ~/.chatlog/chatlog.py status` shows whether it's working.
+
+To keep message text as well, on every machine at once: `update ai_chats.settings set save_text = true;`
