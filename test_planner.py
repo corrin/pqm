@@ -54,12 +54,12 @@ class PlannerTest(unittest.TestCase):
         out = run([{"id": "t1", "proj": "A", "title": "[50] Quick email", "labels": "computer", "est": 15}])
         self.assertTrue(any(d <= date(2026, 12, 5) for d in days_booked(out, "t1")))
 
-    def test_log_matches_by_project_id_and_ignores_rest(self):
+    def test_log_matches_by_project_id(self):
         tasks = [{"id": "a1", "proj": "A", "title": "[50] A work", "est": 30},
                  {"id": "b1", "proj": "B", "title": "[50] B work", "est": 30}]
-        out = run(tasks, [("2026-11-20", 600, "A", "work"), ("2026-11-21", 600, "B", "rest")])
+        out = run(tasks, [("2026-11-20", 600, "A", "work"), ("2026-11-21", 60, "B", "work")])
         p = out["report"]["projects"]
-        # A is over its target in the log and B logged only rest, so B is boosted.
+        # A is over its target in the log, so B is boosted.
         self.assertGreater(p["Beta"]["week_pct"], p["Alpha"]["week_pct"])
 
     def test_interval_routine_waits_for_its_future_due_date(self):
@@ -116,6 +116,100 @@ def ongoing(i, strength, parent="F", **kw):
 FRIENDS = {"id": "F", "proj": "A", "title": "* Friends", "est": "", "target": 30}
 LOUD = [{"id": "H", "proj": "A", "title": "* House", "est": "", "target": 70}] + [
     {"id": f"w{i}", "parent": "H", "proj": "A", "title": f"[90] Loud {i}", "est": 60} for i in range(40)]
+
+
+REST = DEFAULT_CONFIG["rest_branch"]
+FUN = [{"id": REST, "proj": "A", "title": "* Rest & family", "est": "", "target": 30}] + [
+    ongoing("film", 50, REST, est=120), ongoing("go", 50, REST, est=60), ongoing("crossword", 45, REST, est=30),
+    ongoing("beach", 40, REST, est=90, labels="ongoing,daytime")]
+JOBS = [{"id": f"j{i}", "proj": "AB"[i % 2], "title": f"[60] Job {i}", "est": 60} for i in range(60)]
+
+
+class RestTest(unittest.TestCase):
+    ids = {"film", "go", "crossword", "beach"}
+
+    def go(self, tasks, log=(), **config):
+        return run(tasks, log, config=config or None, review=[(t["id"], "book", "ok") for t in tasks])
+
+    def fun_blocks(self, out):
+        return [b for b in out["desired"] if b["task_id"] in self.ids]
+
+    def test_every_minute_at_home_has_something_named_in_it(self):
+        for jobs in (JOBS, []):
+            out = self.go(FUN + jobs)
+            self.assertEqual(out["problems"], [])
+            self.assertFalse([b for b in out["desired"] if b["task_id"] == "rest"])
+            for day in ("2026-12-02", "2026-12-05", "2026-12-06"):
+                bs = [b for b in out["desired"] if b["start"].startswith(day)]
+                self.assertEqual(bs[-1]["end"][11:], "22:00" if day > "2026-12-04" else "21:30")
+                home = [b for b in bs if b["start"][11:] >= "17:00" or day > "2026-12-04"]
+                for a, b in zip(home, home[1:]):
+                    self.assertEqual(a["end"], b["start"], day)
+
+    def test_activities_vary_and_daytime_ones_stay_in_the_day(self):
+        out = self.go(FUN)
+        self.assertEqual({b["task_id"] for b in self.fun_blocks(out)}, self.ids)
+        self.assertTrue(all(b["start"][11:] < "17:00" for b in self.fun_blocks(out) if b["task_id"] == "beach"))
+
+    def test_rest_is_tracked_over_and_under(self):
+        log = lambda rest, work: [("2026-11-20", rest, "A", "rest", "task:film"), ("2026-11-20", work, "A", "work", "task:x")]
+        pct = lambda l: self.go(FUN + JOBS, l)["report"]["rest"]["week_pct"]
+        self.assertEqual(pct([]), 30)  # nothing logged is unknown, not zero
+        self.assertLess(pct(log(600, 600)), 30)
+        self.assertGreater(pct(log(60, 1200)), 30)
+
+    def test_rest_branch_does_not_use_up_its_project(self):
+        p = self.go(FUN + JOBS, [("2026-11-20", 600, "A", "rest", "task:film")])["report"]["projects"]
+        self.assertEqual(p["Alpha"]["week_pct"], p["Beta"]["week_pct"])
+
+    def test_time_with_friends_counts_toward_friendships(self):
+        base = LOUD + [FRIENDS, ongoing("Kevin", 50)]
+        some = [("2026-11-10", 300, "A", "work", "task:w1")]
+        few, many = (run(base, some + x) for x in ([], [("2026-11-10", 900, "A", "rest", "task:Kevin")]))
+        n = lambda o: sum(b["task_id"] == "Kevin" for b in o["desired"])
+        self.assertGreaterEqual(n(few), n(many))
+        p = self.go(JOBS, [("2026-11-10", 900, "A", "rest", "task:zz"), ("2026-11-10", 100, "B", "work", "task:zz")])
+        self.assertLess(p["report"]["projects"]["Alpha"]["week_pct"], p["report"]["projects"]["Beta"]["week_pct"])
+
+    def test_target_with_nothing_to_suggest_is_reported(self):
+        out = self.go(FUN + [{"id": "E", "proj": "A", "title": "* Empty", "est": "", "target": 20}] + JOBS)
+        self.assertIn("* Empty", out["report"]["no_suggestions"])
+
+    def test_leave_and_holidays_are_planned_as_days_off(self):
+        out = self.go(FUN + JOBS, days_off=[["2026-12-01", "2026-12-01"]], holidays=["2026-12-02"])
+        first = lambda d: min(b["start"][11:] for b in out["desired"] if b["start"].startswith(d))
+        self.assertEqual((first("2026-12-01"), first("2026-12-02")), ("07:00", "08:30"))
+        for d in ("2026-12-01", "2026-12-02"):
+            day = [b for b in out["desired"] if b["start"].startswith(d)]
+            self.assertTrue(any(b["task_id"].startswith("j") for b in day), d)
+            self.assertNotIn("Bike home from work", [b["summary"] for b in day])
+
+    def test_a_special_day_has_only_itself(self):
+        out = self.go(FUN + JOBS, special_days={"2026-12-02": "Christmas Day"})
+        self.assertEqual([b["summary"] for b in out["desired"] if b["start"].startswith("2026-12-02")], ["Christmas Day"])
+
+    SEE = {"id": "see", "parent": "F", "proj": "A", "title": "[60] See a friend", "labels": "ongoing,setup", "est": 150}
+
+    def test_a_weekend_visit_is_arranged_days_before(self):
+        out = self.go(FUN + JOBS + [FRIENDS, self.SEE, ongoing("Matt", 60), ongoing("Kevin", 50)])
+        ask, visit = [b for b in out["desired"] if b["task_id"] == "see"]
+        self.assertEqual(ask["start"][:10], "2026-11-30")
+        self.assertIn("Matt", ask["description"])
+        self.assertEqual((visit["start"], visit["end"]), ("2026-12-05T14:00", "2026-12-05T16:30"))
+        self.assertEqual((out["problems"], out["status"]), ([], "ok"))
+
+    def test_no_visit_when_friends_are_over_target(self):
+        log = [("2026-11-21", 600, "A", "rest", "task:Matt"), ("2026-11-21", 600, "B", "work", "task:x")]
+        out = self.go(FUN + JOBS + [FRIENDS, self.SEE, ongoing("Matt", 60)], log)
+        self.assertFalse([b for b in out["desired"] if b["task_id"] == "see"])
+
+    def test_one_long_activity_does_not_repeat_all_week(self):
+        out = self.go(FUN + JOBS)
+        self.assertLessEqual(sum(b["task_id"] == "film" for b in out["desired"]), 2)
+
+    def test_a_job_in_the_rest_branch_is_flagged(self):
+        out = self.go(FUN + [{"id": "gp", "parent": REST, "proj": "A", "title": "[40] Book GP", "est": 15}])
+        self.assertTrue(any("Book GP" in p for p in out["problems"]))
 
 
 class RecencyTest(unittest.TestCase):
@@ -287,29 +381,6 @@ class ReviewGateTest(unittest.TestCase):
             run([self.T1], review=[("t1", "maybe", "unsure")])
         with self.assertRaises(ValueError):
             run([self.T1], review=[("t1", "book", "")])
-
-    def test_public_holiday_is_rest_all_day(self):
-        # Wed 2 Dec as a public holiday: no task, meal or lunch-slot blocks, only rest.
-        tasks = [{"id": f"t{i}", "proj": "A", "title": f"[60] Job {i}", "est": 60, "phone": "1"} for i in range(12)]
-        tasks.append({"id": WEIGHTS, "proj": "B", "title": "[52] Weights", "due": "2026-12-02",
-                      "recurring": "every! 3 days", "est": 60})
-        review = [(t["id"], "book", "checked") for t in tasks]
-        out = run(tasks, review=review, config={"holidays": ["2026-12-02"]})
-        that_day = [b for b in out["desired"] if b["start"].startswith("2026-12-02")]
-        self.assertTrue(that_day)
-        self.assertEqual({b["task_id"] for b in that_day}, {"rest"}, that_day)
-        self.assertEqual(that_day[0]["start"][11:16], "08:30")
-        self.assertTrue(any(b["task_id"].startswith("t") for b in out["desired"]),
-                        "other days still get tasks")
-        self.assertEqual(out["status"], "ok")
-
-    def test_public_holiday_does_not_cut_other_days_rest(self):
-        tasks = [{"id": f"t{i}", "proj": "A", "title": f"[60] Job {i}", "est": 60} for i in range(30)]
-        review = [(t["id"], "book", "checked") for t in tasks]
-        plain = run(tasks, review=review)["report"]["per_day"]
-        hol = run(tasks, review=review, config={"holidays": ["2026-12-02"]})["report"]["per_day"]
-        for d in ("2026-12-05", "2026-12-06"):  # the weekend keeps (about) its rest; 5-min rounding aside
-            self.assertGreaterEqual(hol[d]["rest_quota"], plain[d]["rest_quota"] - 10, d)
 
     def test_split_task_is_done_before_its_deadline_in_order(self):
         # Monday evening has 120 min left in two gaps; the task due Tuesday must be split

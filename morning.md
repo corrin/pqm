@@ -6,11 +6,17 @@ You never talk to Corrin: the chat task reports what you leave.
 Every block you book claims the task is his, still needed and not already done. A wrong block costs him more than an empty evening, so when the evidence is thin, ask instead of booking. Finishing the steps is not the goal; a calendar he can trust is.
 
 ## Where things live
-- Todoist: the only store of tasks. Labels: `waiting` (who, what, revisit date), `parked` (reason in a comment), `pqm-question` (not settled by the escalation rule's checks; evidence in a comment), `computer` (needs a screen), `ongoing` (never finished: a friend to keep in touch with, a kind of exercise; see Todoist rules).
+- Todoist: the only store of tasks. Labels: `waiting` (who, what, revisit date), `parked` (reason in a comment), `pqm-question` (not settled by the escalation rule's checks; evidence in a comment), `computer` (needs a screen), `ongoing` (never finished: a friend to keep in touch with, a kind of exercise, something to do in rest time; see Todoist rules), `setup` (only happens if someone is asked first), `daytime` (not after 5pm).
 - Neon project `falling-boat-21480107`, through the Neon connector: `facts` (read it first, every run), `time_log`, `runs`. `schema.sql` holds their rules.
 - Calendars: primary (lakeland@gmail.com) and Family (family03758851544969143107@group.calendar.google.com). Family events are real commitments. You only create, change or delete events whose description has a line `pqm`.
 - Actual Budget: the `actualBudget` MCP server, read only. The first call can take minutes.
 - Heartbeat: `$PQM_HEARTBEAT_URL` (secret; never print it).
+
+## The day itself
+Before anything else, work out what kind of day today and the next six are. Is he at work or off? Who is home or visiting (Family calendar)? What is shut, or odd to do now: a teacher in the school holidays, a business in the week of Christmas, a sales email on a public holiday?
+- Leave comes from `constraint` facts. Write each leave period into the run's config.json as `"days_off": [["first", "last"]]`: he is then free 07:00 to 22:00 and there is no commute. No return date known: treat the next 7 days as leave and put "When is he back at work?" under "Asked".
+- If the time of year makes leave likely (the two weeks around Christmas, a day between a holiday and a weekend) and nothing says either way, put "Is he off, and until when?" under "Asked". Never quietly assume a work day.
+- A task that fits the person but not the day gets verdict `not-now` with the date it makes sense again. That isn't a question for him: don't ask, don't label it.
 
 ## A. Facts
 1. Find what happened yesterday: sent and received email, both calendars, Todoist completions and comments. Yesterday is only for logging time and spotting new obligations. Every check on an existing task searches back to when that task was created.
@@ -48,16 +54,20 @@ Verdict, one row per task in `review.tsv` (`id`, `verdict`, `evidence`; evidence
 - `done`: complete it and comment the proof (A.3).
 - `not-mine`: delete it, title and description in the report (A.5). If it also touches a `mine` role, use `question`.
 - `stale`: the ask has passed or moved on (deadline gone, others acted, superseded). Label `pqm-question`, comment the evidence.
+- `not-now`: his and open, but wrong for this time of year or this week. Comment when it makes sense again, once.
 - `question`: still unclear after every check. Label `pqm-question`, comment the evidence.
 
 ## B. Plan
-1. Write the planner's inputs (see the docstring of `pqm_planner.py`): tasks.tsv and projects.tsv from Todoist, events.json and family.json, and timelog.csv from `select day, minutes, project_id, kind, node_id from time_log`.
+1. Write the planner's inputs (see the docstring of `pqm_planner.py`): tasks.tsv and projects.tsv from Todoist, events.json and family.json, and timelog.csv from `select day, minutes, project_id, kind, node_id from time_log`. config.json only for `days_off` and `setup_skip` (days off when asking someone over would be odd).
 2. Run `python3 pqm_planner.py --dir <run dir> --now <NZ now>`. While plan.json's `status` is `needs_review`, give each task under `unreviewed` the task check, act on its verdict, add its row to `review.tsv`, and run the planner again. Rejected tasks free time, so a later pass can pick new tasks; check those too. Only when `status` is `ok`, apply plan.json's keep/update/create/delete to the pqm blocks. Never apply a plan that isn't `ok`, and never write a `book` row without doing the check. Re-list the calendar: the live pqm blocks must match plan.json exactly.
+   Every target needs something to do under it. For each branch in report.no_suggestions, and for "* Rest & family" when it has fewer than eight things, add one or two real suggestions that suit him and the season (from his mail, calendars, past `time_log` notes and what he has said), say "Suggested by pqm" in the description, and list them in the report. Never more than three new ones a day.
 3. The planner owns scheduling: never place or move a block by hand. If it is plainly wrong, fix it on branch `claude/planner-<date>` with a test in `test_planner.py`, push that branch, open a pull request and merge it into main in the same run, then use main. An unmerged fix is no fix. Say so in the report.
 4. Insert a `runs` row: ok, a short report (from A: "Settled", each item with the evidence that settled it; what it closed, added and deleted; "Asked", new `pqm-question` items; "Still open", earlier questions the checks still couldn't settle; "Reviewed", how many tasks got each verdict, and each one not booked with its evidence; "HA, not raised". Then what B booked and plan.json's problems), and targets = plan.json's report.projects.
 5. POST the report to the heartbeat URL. On any failure POST to `$PQM_HEARTBEAT_URL/fail`.
 
 ## Todoist rules
+- "* Rest & family" is tracked like any other target, over and under, and every rest slot gets a named thing to do from it. Everything in it is `ongoing`; jobs (book the GP) go in another branch. Log what he did there on that task, kind `rest`, so the target means something.
+- `setup` tasks: the planner books the slot on a day off and an "Arrange for Sat" block now. Once it is arranged there's a real event in a calendar, which replaces the slot. If he says nobody can, log nothing and add that date to `setup_skip`.
 - `ongoing` tasks are never finished: no due date, no repeat, never completed or deleted. The title score is the starting strength (how close a friend is, how much an exercise matters); a rough guess is fine. For friends 25 is about once a year, 50 every couple of months. Time together logged as `rest` builds it by itself, so don't raise the title for that. The planner takes a recency penalty off it, which wears off with time, faster for a stronger one. The last `time_log` row on the task (node_id `task:<id>`, either kind) is when it was last done, so logging it is what moves the next one up. "Rebound: N days" in a branch's description sets how fast the penalty wears off there; put it in tasks.tsv's `rebound` column.
 - The title score "[N]" is the ranking for everything else; every task stays p4. Urgency comes only from due dates.
 - Set a due date only for a real deadline: a date someone stated, an appointment or collection time, a bill's due date. Never invent one from how urgent a message sounds: the planner books every overdue task every day, whatever its score. Urgency without a date goes into the score.
