@@ -8,7 +8,7 @@ RUN_DIR holds the day's inputs:
     tasks.tsv        open Todoist tasks and area headers (format below)
     events.json      {"events": [...]} primary calendar, as the Calendar connector returns them
     family.json      {"events": [...]} Family calendar
-    timelog.csv      all time_log rows from Neon, header day,minutes,project_id,kind,node_id
+    timelog.csv      the view time_counted from Neon, header day,minutes,project_id,kind,node_id
                      (project_id = top-level Todoist project; kind work|rest. Both kinds count toward
                      targets; rest = time spent with people, which also builds an ongoing task's strength)
     config.json      optional overrides of DEFAULT_CONFIG
@@ -86,6 +86,11 @@ DEFAULT_CONFIG = {
     "rest_branch": "6hp9pCp9P3JCQXGh",
     "rest_share": 0.30,          # used only if that branch has no Target
     "log_nudge": 0.5,            # how far to move toward last 4 weeks' shortfall (0 = targets only)
+    "coverage": 1.0,             # share of the last 4 weeks' waking time that is accounted for (view `coverage`):
+                                 # the less is known, the less the log may move anything away from its target
+    "admin_branches": ["6hp9cpG8r9xfP6Gh", "6hgGRXcwX25M3xh7"],  # Life admin, MSM admin: evenings, never mornings
+    "admin_from": "19:00",
+    "admin_minutes": 30,         # kept free for admin at the start of each evening while there is any
     "nudge_clip": [0.5, 1.5],    # a project's weekly share stays within these multiples of its target
     "home_weekday": ["17:00", "21:30"],   # he gets home ~5pm; devices off at 21:30
     "home_weekend": ["08:30", "22:00"],   # bed at 22:00
@@ -413,7 +418,7 @@ def nudge(shares: dict[str, float], log: dict[str, float], cfg) -> dict[str, flo
     if not log_total:
         return shares
     lo, hi = cfg["nudge_clip"]
-    out = {k: min(max(t + cfg["log_nudge"] * (t - log.get(k, 0) / log_total), lo * t), hi * t)
+    out = {k: min(max(t + cfg["log_nudge"] * cfg["coverage"] * (t - log.get(k, 0) / log_total), lo * t), hi * t)
            for k, t in shares.items()}
     total = sum(out.values())
     return {k: v / total for k, v in out.items()}
@@ -460,6 +465,14 @@ def owner(nodes, budgets, leaf):
         if "pool:" + p in budgets:
             return "pool:" + p
         x = p
+
+
+def ancestors(nodes, nid) -> set[str]:
+    out = set()
+    while nid in nodes:
+        out.add(nid)
+        nid = nodes[nid].parent
+    return out
 
 
 def top_project(nodes, nid):
@@ -625,12 +638,15 @@ def plan(run: Path, now: datetime, days: int):
     # Reserve each day's rest now, as one block at the end of the day's working time,
     # so the number and length of rest blocks are set before any task is placed.
     reserved = {}
+    admin = {nid for nid in cands if "admin" in nodes[nid].labels or any(b in ancestors(nodes, nid) for b in cfg["admin_branches"])}
+    admin_from = hm(cfg["admin_from"])
     for d in day_list:
         need = rest_q[d]
         new, res = [], []
         for p_, q_ in reversed(spans[d]):
             if need > 0:
-                take = min(need, mins(p_, q_))
+                keep = cfg["admin_minutes"] if admin and p_.time() >= admin_from else 0
+                take = max(0, min(need, mins(p_, q_) - keep))
                 cut = q_ - timedelta(minutes=take)
                 res.insert(0, (cut, q_))
                 need -= take
@@ -663,7 +679,7 @@ def plan(run: Path, now: datetime, days: int):
         m = re.search(r"every!?\s+(\d+)?\s*day", (nodes[nid].recurring or "").lower())
         return int(m.group(1) or 1) if m else 7
 
-    def try_place(nid, d, allow_lunch, length):
+    def try_place(nid, d, allow_lunch, length, evening=False):
         n = nodes[nid]
         if computer_blocked(n, d, length):
             return None
@@ -676,7 +692,8 @@ def plan(run: Path, now: datetime, days: int):
         if used[d] + length > session_cap[d]:
             return None
         for sp in cursor[d]:
-            if mins(sp[0], sp[1]) >= length and not ("daytime" in n.labels and sp[0].hour >= 17):
+            if mins(sp[0], sp[1]) >= length and not ("daytime" in n.labels and sp[0].hour >= 17) \
+                    and (nid not in admin or sp[0].hour >= 12) and (not evening or sp[0].time() >= admin_from):
                 s = sp[0]
                 sp[0] = s + timedelta(minutes=length)
                 used[d] += length
@@ -806,7 +823,7 @@ def plan(run: Path, now: datetime, days: int):
     for p in projects:
         t = nodes[p].target / 100
         actual = log.get(p, 0) / log_total
-        s_ = t + cfg["log_nudge"] * (t - actual)
+        s_ = t + cfg["log_nudge"] * cfg["coverage"] * (t - actual)
         lo, hi = cfg["nudge_clip"]
         share[p] = min(max(s_, lo * t), hi * t)
     ssum = sum(share.values())
@@ -833,6 +850,26 @@ def plan(run: Path, now: datetime, days: int):
             if budgets.get(line, 0) - recent.get(line, 0) - booked_by.get(line, 0) >= nodes[nid].est / 2:
                 if place(nid, None, weekend, "; making up the week's shortfall"):
                     pushed.add(nid)
+
+    # ---- 3d. admin goes in the evening, so it's out of the way before morning. Deadlines first, then by score.
+    evening_admin = sorted([nid for nid in admin if nid not in routines and not nodes[nid].recurring
+                            and "ongoing" not in nodes[nid].labels and nodes[nid].est <= cfg["admin_minutes"]
+                            and "daytime" not in nodes[nid].labels],
+                           key=lambda x: (nodes[x].due or date.max, -score[x]))
+    for d in day_list:
+        left = cfg["admin_minutes"]
+        for nid in [x for x in evening_admin if x not in pushed]:
+            n = nodes[nid]
+            if n.est > left or (n.due and n.due < d and n.due >= start):
+                continue
+            spot = try_place(nid, d, False, n.est, evening=True)
+            if spot:
+                left -= n.est
+                pushed.add(nid)
+                for line in {owner(nodes, budgets, nid), top_project(nodes, nid)}:
+                    booked_by[line] = booked_by.get(line, 0) + n.est
+                blocks.append({"task_id": nid, "summary": n.title, "start": spot[0], "end": spot[1], "est": n.est,
+                               "why": f"score {score[nid]:.0f}; evening admin" + (f"; due {n.due}" if n.due else "")})
 
     # ---- 4. due and overdue tasks are compulsory; they draw on their own project's budget
     others = [nid for nid in cands if nid not in routines and nid not in pushed]
