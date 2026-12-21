@@ -6,8 +6,7 @@ Stdlib only. Run:
 
 RUN_DIR holds the day's inputs:
     tasks.tsv        open Todoist tasks and area headers (format below)
-    events.json      {"events": [...]} primary calendar, as the Calendar connector returns them,
-                     from 14 days back (past blocks show which friends were offered and passed over)
+    events.json      {"events": [...]} primary calendar, as the Calendar connector returns them
     family.json      {"events": [...]} Family calendar
     timelog.csv      all time_log rows from Neon, header day,minutes,project_id,kind,node_id
                      (project_id = top-level Todoist project; kind work|rest)
@@ -26,13 +25,14 @@ tasks.tsv columns (tab separated, header row):
   est     estimate_minutes from the task's JSON block (blank for headers and waiting items)
   phone   1 if the description says phone is fine
   target  the "Target: N%" number from the description, if any
+  rebound the "Rebound: N days" number from the description, if any (applies to the whole branch)
 A second file projects.tsv lists: id  name  target  (target from the project description).
 
-Friends: a task labelled "friend" stands for a person, not a job. It has no due date
-and is never finished. Friends take their branch's budget before other work, and rotate
-inside it: the title score is how close they are, and time since the last contact
-(any time_log row on their task, work or rest) adds to it. Recent contact only lowers
-a friend; it never rules them out. See friend_scores().
+Scores: a job's score is its title score. A task labelled "ongoing" is never finished
+(a friend to keep in touch with, a kind of exercise): its title score is its strength,
+and having done it recently takes most of that off for a while. The penalty wears off,
+faster for a stronger one. Nothing is ruled out and nothing falls due; who or what comes
+up next is just whichever scores highest. See current_score().
 
 Review gate: no task is booked on trust. If a block in the plan is for a task with
 no "book" row in review.tsv, plan.json has status "needs_review", lists those
@@ -46,8 +46,8 @@ Order of decisions (the whole point):
   3. Session split. Sessions -> projects by their Targets, nudged toward the
      4-week log, then down each project's tree by child Targets, nudged the same way.
      Routines (recurring chores, exercise) are charged to their own branch first.
-     Friends then take their branch's share, before any other task.
-  4. Selection. Each budget is filled with that branch's best tasks by score.
+  4. Selection. Each budget is filled with that branch's best tasks by current score,
+     less what that branch has already had this week.
      Due and overdue tasks are always selected. Unspent budget moves to siblings,
      then other projects, then rest.
   5. Placement. Selected tasks go into slots, deadlines first, never exceeding
@@ -81,9 +81,10 @@ DEFAULT_CONFIG = {
     "weekend_rest_after": "19:30",  # weekend evenings after dinner are rest only
     "min_score": 35,             # below this a task only gets booked if it's due; otherwise rest wins
     "min_part": 45,
-    "friend_bonus": 30,          # most that time since the last contact adds to a friend's score
-    "friend_bonus_days": 90,     # days without contact at which that bonus is full
-    "friend_pass": 10,           # taken off for each recent block for them that led to no contact
+    "recency_penalty": 0.9,      # share of an ongoing task's strength taken off on the day it was done
+    # 90 suits about one contact a week among a dozen friends: strength 80 comes up every 3-4 weeks,
+    # 50 every couple of months, 30 about once a year. Much shorter and the weaker ones never surface.
+    "recency_half_life": 90,     # days for half that penalty to wear off at strength 50; a branch's "Rebound: N days" overrides
     "rest_floor_weekday": 45,    # every weekday evening ends with at least this much rest              # a long task may be split into parts of at least this many minutes
     # Until `until` (inclusive), a task labelled "computer" gets no block longer than
     # max_minutes unless its score is at least min_score: no home office, only a
@@ -134,6 +135,7 @@ class Node:
     target: float | None
     children: list[str] = field(default_factory=list)
     at: datetime | None = None  # set time, when the due has one
+    rebound: float | None = None  # days for half the recency penalty to wear off, for this branch
 
 
 def load_tree(run: Path):
@@ -149,7 +151,8 @@ def load_tree(run: Path):
                               date.fromisoformat(r["due"][:10]) if r.get("due") else None,
                               r.get("recurring") or None, int(r["est"]) if r.get("est") else 0,
                               r.get("phone") == "1", float(r["target"]) if r.get("target") else None,
-                              at=datetime.fromisoformat(r["due"]) if len(r.get("due") or "") > 10 else None)
+                              at=datetime.fromisoformat(r["due"]) if len(r.get("due") or "") > 10 else None,
+                              rebound=float(r["rebound"]) if r.get("rebound") else None)
     for n in nodes.values():
         if n.parent in nodes:
             nodes[n.parent].children.append(n.id)
@@ -243,11 +246,12 @@ def logged_by_node(run: Path, start: date, skip) -> dict[str, float]:
     return out
 
 
-def last_contacts(run: Path) -> dict[str, date]:
-    """Latest logged day per task id, work or rest: for a friend, the last contact."""
+def last_done_days(run: Path, today: date) -> dict[str, date]:
+    """Latest logged day per task id, work or rest."""
     out: dict[str, date] = {}
     for d, _, _, nid in node_rows(run):
-        out[nid] = max(d, out.get(nid, d))
+        if d <= today:
+            out[nid] = max(d, out.get(nid, d))
     return out
 
 
@@ -261,21 +265,19 @@ def node_rows(run: Path):
             yield date.fromisoformat(row["day"][:10]), float(row["minutes"]), row.get("kind", "work"), node[5:]
 
 
-def friend_scores(nodes, friends, contacts, existing, now: datetime, cfg) -> dict[str, float]:
-    """Title score + time since last contact - recent offers he passed over."""
-    offered: dict[str, set[date]] = {}
-    for e in existing:
-        m = TASK_LINK_RE.search(e.get("description") or "")
-        if m and local_dt(e["end"]) <= now:
-            offered.setdefault(m.group(1), set()).add(local_dt(e["start"]).date())
-    out = {}
-    for nid in friends:
-        last = contacts.get(nid)
-        full = cfg["friend_bonus_days"]
-        days = full if last is None else min(max((now.date() - last).days, 0), full)
-        passed = [d for d in offered.get(nid, ()) if last is None or d > last]
-        out[nid] = round(nodes[nid].score + cfg["friend_bonus"] * days / full - cfg["friend_pass"] * len(passed), 1)
-    return out
+def current_score(nodes, nid, last: date | None, today: date, cfg) -> float:
+    """What a task scores today. Jobs: the title score. Ongoing tasks: strength less a recency penalty.
+
+    score = strength * (1 - penalty * 0.5 ** (days since / half-life)), and the half-life shrinks as
+    strength grows, so a strong one rebounds quickly and a weak one stays low for longer."""
+    n = nodes[nid]
+    if "ongoing" not in n.labels or last is None or not n.score:
+        return n.score
+    x, half = nid, None
+    while half is None and x in nodes:
+        half, x = nodes[x].rebound, nodes[x].parent
+    half = (half or cfg["recency_half_life"]) * 50 / n.score
+    return n.score * (1 - cfg["recency_penalty"] * 0.5 ** ((today - last).days / half))
 
 
 # ---------------------------------------------------------------- 1. capacity
@@ -444,7 +446,6 @@ def plan(run: Path, now: datetime, days: int):
     end = start + timedelta(days=days - 1)
     # tasks fixed to a set time: booked exactly then; they take the time like any other event
     timed = [nid for nid, n in nodes.items() if n.at and not n.recurring and n.score is not None
-             and "friend" not in n.labels
              and n.est and "waiting" not in n.labels and "parked" not in n.labels and nid not in linked
              and nid not in rejected and n.at >= now and n.at.date() <= start + timedelta(days=days - 1)]
     for nid in timed:
@@ -531,7 +532,10 @@ def plan(run: Path, now: datetime, days: int):
         return not [c for c in n.children if nodes[c].score is not None and "waiting" not in nodes[c].labels]
 
     cands = [nid for nid in nodes if not nid.startswith("p:") and usable(nid)]
-    friends = [nid for nid in cands if "friend" in nodes[nid].labels and nodes[nid].est]
+    done_on = last_done_days(run, start)
+    score = {nid: current_score(nodes, nid, done_on.get(nid), start, cfg) for nid in cands}
+    # best first; between equals, the one longest undone
+    rank = lambda nid: (-score[nid], done_on.get(nid, date.min) if "ongoing" in nodes[nid].labels else date.min)
     routines = [nid for nid in cands if nodes[nid].recurring and nid in cfg["routine_days"]]
 
     # ---- placement machinery (used by every stage below)
@@ -637,7 +641,9 @@ def plan(run: Path, now: datetime, days: int):
         top = top_project(nodes, nid)
         booked_by[top] = booked_by.get(top, 0) + n.est
         for i, (s, e, note) in enumerate(spots):
-            why = f"score {n.score}; {nodes[top].title} budget{why_extra}"
+            why = f"score {score[nid]:.0f}; {nodes[top].title} budget{why_extra}"
+            if "ongoing" in n.labels and nid in done_on:
+                why += f"; strength {n.score}, last {done_on[nid]:%-d %b}"
             if occ is not None and not n.recurring:
                 why += f"; due {occ.isoformat()}"
             if note:
@@ -683,30 +689,8 @@ def plan(run: Path, now: datetime, days: int):
     for p in projects:
         split(nodes, p, project_total * share[p] / ssum, budgets, node_log, cfg)
 
-    # ---- 3c. friends take their branch's share before any other task, or the loud projects crowd them out.
-    #          At least one a week; the week's few are spaced out, counting from the last contact with any friend.
-    contacts = last_contacts(run)
-    fscore = friend_scores(nodes, friends, contacts, existing, now, cfg)
-    friend_lines: dict[str, list[str]] = {}
-    for nid in sorted(friends, key=lambda x: (-fscore[x], contacts.get(x, date.min), x)):
-        friend_lines.setdefault(owner(nodes, budgets, nid), []).append(nid)
-    for line, ranked in friend_lines.items():
-        count = max(1, int(budgets.get(line, 0) // max(nodes[ranked[0]].est, 1)))
-        count = min(count, len(ranked), len(day_list))
-        gap = len(day_list) // count
-        seen = [contacts[n] for n in ranked if n in contacts]
-        first = max(start, max(seen) + timedelta(days=gap)) if seen else start
-        queue = list(ranked)
-        for i in range(count):
-            earliest = first + timedelta(days=i * gap)
-            window = [d for d in day_list if d >= earliest]
-            nid = next((n for n in queue if window and place(n, None, window, f"; friend, now {fscore[n]:g}")), None)
-            if nid is None:
-                break
-            queue.remove(nid)
-
     # ---- 4. due and overdue tasks are compulsory; they draw on their own project's budget
-    others = [nid for nid in cands if nid not in routines and "friend" not in nodes[nid].labels]
+    others = [nid for nid in cands if nid not in routines]
     forced = sorted([nid for nid in others if not nodes[nid].recurring and nodes[nid].due and nodes[nid].due <= end],
                     # tasks that can still be on time go first (earliest deadline); overdue ones follow, by score
                     key=lambda x: (0, nodes[x].due, 0) if nodes[x].due >= start else (1, start, -nodes[x].score))
@@ -718,8 +702,8 @@ def plan(run: Path, now: datetime, days: int):
 
     # ---- 5. fill budgets: always serve the project furthest below its budget, with its best task
     pool = {p: sorted([nid for nid in others if nid not in forced and top_project(nodes, nid) == p
-                       and nodes[nid].score >= cfg["min_score"]
-                       and occurrences(nodes[nid], start, end, {})], key=lambda x: -nodes[x].score) for p in projects}
+                       and (nodes[nid].score >= cfg["min_score"] or "ongoing" in nodes[nid].labels)
+                       and occurrences(nodes[nid], start, end, {})], key=rank) for p in projects}
     project_budget = {p: project_total * share[p] / ssum for p in projects}
 
     def not_early(nid, occ):
@@ -730,6 +714,35 @@ def plan(run: Path, now: datetime, days: int):
         line = owner(nodes, budgets, nid)
         return budgets.get(line, 0) - booked_by.get(line, 0)
 
+    def book(nid, why=""):
+        occ = occurrences(nodes[nid], start, end, {})[0]
+        return place(nid, occ, not_early(nid, occ), why)
+
+    # Each branch gets its own share first, so a loud branch can't eat a quiet one's. What it has already
+    # had in the last 6 days counts: a share is for the week, not for every day the plan is rebuilt.
+    recent: dict[str, float] = {}
+    for d, minutes, kind, nid in node_rows(run):
+        if kind == "work" and nid in nodes and nid not in cfg["routine_days"] and start - timedelta(days=6) <= d <= start:
+            line = owner(nodes, budgets, nid)
+            recent[line] = recent.get(line, 0) + minutes
+    while True:
+        due_share = {}
+        for p in projects:
+            for x in pool[p]:
+                line = owner(nodes, budgets, x)
+                if budgets.get(line, 0) and line_left(x) - recent.get(line, 0) >= nodes[x].est / 2:
+                    due_share.setdefault(line, x)  # pool is best first
+        if not due_share:
+            break
+        line = max(due_share, key=lambda l: (budgets[l] - booked_by.get(l, 0) - recent.get(l, 0)) / budgets[l])
+        nid = due_share[line]
+        pool[top_project(nodes, nid)].remove(nid)
+        if not book(nid):
+            unplaced.append(nid)
+
+    # An ongoing task gets its branch's share and no more.
+    for p in projects:
+        pool[p] = [x for x in pool[p] if "ongoing" not in nodes[x].labels]
     while True:
         open_p = [p for p in projects if pool[p] and project_budget[p] - booked_by.get(p, 0) > cfg["min_block"]]
         if not open_p:
@@ -738,16 +751,14 @@ def plan(run: Path, now: datetime, days: int):
         # within the project: best task whose branch still has budget, else simply the best task
         nid = next((x for x in pool[p] if line_left(x) >= nodes[x].est / 2), pool[p][0])
         pool[p].remove(nid)
-        occ = occurrences(nodes[nid], start, end, {})[0]
-        if not place(nid, occ, not_early(nid, occ)):
+        if not book(nid):
             unplaced.append(nid)
 
     # ---- 6. any session time still free goes to the best remaining tasks by score
-    for nid in sorted([x for p in projects for x in pool[p]], key=lambda x: -nodes[x].score):
+    for nid in sorted([x for p in projects for x in pool[p]], key=rank):
         if sum(session_cap.values()) - sum(used.values()) < cfg["min_block"]:
             break
-        occ = occurrences(nodes[nid], start, end, {})[0]
-        place(nid, occ, not_early(nid, occ), "; spare time")
+        book(nid, "; spare time")
     session_total = sum(session_cap.values())
 
     # rest: every remaining home minute (at least the day's quota by construction)
@@ -777,7 +788,7 @@ def plan(run: Path, now: datetime, days: int):
     problems = []
     for nid in cands:
         n = nodes[nid]
-        if n.due and not n.recurring and n.due <= end and "friend" not in n.labels:
+        if n.due and not n.recurring and n.due <= end:
             bk = [b for b in blocks if b["task_id"] == nid]
             if not bk:
                 problems.append(f"UNBOOKED (due {n.due}): {n.title}")
@@ -820,9 +831,9 @@ def plan(run: Path, now: datetime, days: int):
         "per_day": {d.isoformat(): {"free": free[d], "rest_quota": rest_q[d], "session_cap": session_cap[d],
                                     "booked": used[d], "lunch_phone": lunch_used[d]} for d in day_list},
         "routine_minutes": routine_minutes,
-        "friends": [{"title": nodes[n].title, "score_now": fscore[n],
-                     "last_contact": contacts[n].isoformat() if n in contacts else None}
-                    for n in sorted(friends, key=lambda x: -fscore[x])],
+        "ongoing": [{"title": nodes[n].title, "score_now": round(score[n], 1),
+                     "last_done": done_on[n].isoformat() if n in done_on else None}
+                    for n in sorted(cands, key=rank) if "ongoing" in nodes[n].labels],
         "project_minutes": project_total,
         "projects": {nodes[p].title: {"target_pct": nodes[p].target, "week_pct": round(100 * share[p] / ssum, 1),
                                       "budget_min": round(project_budget[p]),
