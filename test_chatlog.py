@@ -127,6 +127,13 @@ class ChatlogTest(unittest.TestCase):
         self.say("use password: hunter2 and eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9 in /home/me/file.py please")
         self.assertEqual(self.spool()[0]["text"], "use [removed] and [removed] in /home/me/file.py please")
 
+    def test_codex_command_suits_the_shell(self):
+        from chatlog import codex_command
+        self.assertEqual(codex_command("C:\\py\\python.exe", "C:\\t\\chatlog.py", True), "C:\\py\\python.exe C:\\t\\chatlog.py hook codex")
+        self.assertEqual(codex_command("C:\\Program Files\\python.exe", "C:\\O'B\\chatlog.py", True),
+                         "& 'C:\\Program Files\\python.exe' 'C:\\O''B\\chatlog.py' hook codex")
+        self.assertEqual(codex_command("/usr/bin/python3", "/home/a b/chatlog.py", False), "/usr/bin/python3 '/home/a b/chatlog.py' hook codex")
+
     def test_a_broken_hook_is_silent(self):
         r = subprocess.run([sys.executable, str(ME), "hook", "codex"], input="not json", text=True, capture_output=True, env=self.env)
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
