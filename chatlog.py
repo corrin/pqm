@@ -34,7 +34,7 @@ HOME = Path.home()
 DATA = Path(os.environ.get("CHATLOG_DATA") or HOME / ".chatlog-data")
 SPOOL, CONFIG, LOCK = DATA / "spool.jsonl", DATA / "config.json", DATA / "sender.lock"
 ME = Path(__file__).resolve()
-NOT_TYPED = re.compile(r"\s*<(task-notification|system-reminder|local-command|command-|teammate-message)|This session is being continued")
+MARKER = re.compile(r"\s*(?:<(task-notification|system-reminder|local-command|command|teammate-message)|This session is being continued)")
 SECRET = re.compile(r"-----BEGIN[\s\S]*?(-----END[^-]*-----|$)|\b[a-z+]+://[^\s:/@]+:[^\s@]+@|\b(?=[\w.+/=-]*\d)(?=[\w.+/=-]*[A-Za-z])[\w.+/=-]{24,}"
                     r"|(?i:\b(password|passwd|pwd|secret|token|api[_-]?key)\b\s*[:=]\s*\S+)")
 
@@ -54,17 +54,19 @@ def save_config(c: dict):
 
 # ---------------------------------------------------------------- the hook
 
-def typed_by_him(tool: str, event: dict) -> bool:
-    if NOT_TYPED.match(event.get("prompt") or ""):
-        return False
+def origin(tool: str, event: dict) -> str:
+    """What the tool itself says about where the message came from. Whether that counts as him is the reader's call."""
     if tool == "claude-code":
-        return not os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk")  # `claude -p` and the SDK
-    try:  # the first line of a Codex log says what started the session
-        with open(event["transcript_path"], encoding="utf-8", errors="replace") as f:
-            source = json.loads(f.readline())["payload"].get("source")
-    except (KeyError, TypeError, ValueError, OSError):
-        return True
-    return source != "exec" and not isinstance(source, dict)  # `codex exec`, or a sub-agent
+        out = os.environ.get("CLAUDE_CODE_ENTRYPOINT") or "unknown"
+    else:
+        try:  # the first line of a Codex log says what started the session
+            with open(event["transcript_path"], encoding="utf-8", errors="replace") as f:
+                source = json.loads(f.readline())["payload"].get("source")
+            out = next(iter(source), "unknown") if isinstance(source, dict) else str(source or "unknown")
+        except (KeyError, TypeError, ValueError, OSError):
+            out = "unknown"
+    marker = MARKER.match(event.get("prompt") or "")
+    return f"{out}:{marker[1] or 'continued'}" if marker else out
 
 
 def hook(tool: str):
@@ -72,7 +74,7 @@ def hook(tool: str):
     text, c = event.get("prompt") or "", config()
     row = {"tool": tool, "session": event["session_id"], "folder": event.get("cwd") or "",
            "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-           "typed": typed_by_him(tool, event), "chars": len(text)}
+           "origin": origin(tool, event), "chars": len(text)}
     if c.get("save_text"):
         row["text"] = SECRET.sub("[removed]", text)
     DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -198,7 +200,7 @@ def computer_name() -> str:
 
 def backfill(before: datetime) -> int:
     from ai_time import collect
-    rows = [{"tool": tool, "session": s, "folder": folder, "at": t.isoformat(), "typed": True, "chars": len(text)}
+    rows = [{"tool": tool, "session": s, "folder": folder, "at": t.isoformat(), "origin": "log", "chars": len(text)}
             for t, tool, s, folder, text in collect([HOME], datetime(2020, 1, 1, tzinfo=timezone.utc)) if t < before]
     return send(rows)
 

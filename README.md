@@ -11,8 +11,8 @@ State: tasks, parked tasks and open questions are in Todoist; booked blocks are 
 
 ## Where his time goes
 `chatlog.py` puts a hook in Codex and Claude Code that records when he sends a message, in the `ai_chats` schema
-of the same Neon project (`chatlog.sql`). It covers every machine it's installed on. pqm reads the view
-`ai_chats.time_spent`; anything else may read the tables too. `ai_time.py` reads the old logs, for the first install.
+of the same Neon project (`chatlog.sql`). It covers every machine it's installed on. It stores what happened
+and nothing else. pqm's reading of it is the view `ai_time_spent` in `schema.sql`; anything else can have its own. `ai_time.py` reads the old logs, for the first install.
 
 Once per machine and user (WSL counts as its own machine; needs Python 3.9 or later):
 

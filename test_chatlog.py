@@ -107,15 +107,15 @@ class ChatlogTest(unittest.TestCase):
         self.assertIn("1 added", self.run_("status").stdout)
         self.assertIn("0 added", self.run_("status").stdout)
 
-    def test_who_typed_it(self):
+    def test_origin_is_what_the_tool_says(self):
         log = self.home / "log.jsonl"
         def codex(source):
             log.write_text(json.dumps({"payload": {"source": source}}) + "\n")
             self.say("hi", transcript_path=str(log))
-        self.say("hi", tool="claude-code"); self.say("<task-notification>x", tool="claude-code")
+        self.say("hi", tool="claude-code", env={"CLAUDE_CODE_ENTRYPOINT": "cli"}); self.say("<task-notification>x", tool="claude-code")
         self.say("hi", tool="claude-code", env={"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"})
         codex("cli"); codex("exec"); codex({"subagent": "review"})
-        self.assertEqual([r["typed"] for r in self.spool()], [True, False, False, True, False, False])
+        self.assertEqual([r["origin"] for r in self.spool()], ["cli", "unknown:task-notification", "sdk-cli", "cli", "exec", "subagent"])
 
     def test_text_stays_home_until_switched_on_and_secrets_never_leave(self):
         self.run_("install"); self.say("password: hunter2")
