@@ -175,10 +175,6 @@ def main():
         if MAC:
             if '--knowledge' in sys.argv:
                 run(w.scan, 'knowledge', 'macOS app usage', 'screen', apps(end), START, end)
-            for src, state in read(ROOT/'activity-state.json').items():
-                if src in ('apple','signal','calls') and state.get('checked'):
-                    run(w.send, src, {'apple':'Messages','signal':'Signal','calls':'Calls'}[src],
-                        'scan', [None,state['checked'],None,None])
     return int(failed)
 
 

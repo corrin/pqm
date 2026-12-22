@@ -3,6 +3,7 @@ import os
 import plistlib
 import subprocess
 import sys
+from mac_jobs import install as install_job
 from pathlib import Path
 
 root = Path.home()/'.pqm-activity'
@@ -35,3 +36,8 @@ install(dict(Label='local.pqm.strava', WorkingDirectory=str(root), Umask=0o077,
              ProgramArguments=[str(root/'strava-sync/.venv/bin/python'),str(root/'strava_feed.py')],
              StartCalendarInterval=[dict(Hour=h,Minute=5) for h in (5,17)],
              StandardOutPath=str(root/'strava.log'), StandardErrorPath=str(root/'strava.log')))
+
+install_job("watch")
+install_job("imports")
+if (root/"facebook-env/bridge").is_file():
+    install_job("facebook")
