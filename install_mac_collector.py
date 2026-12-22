@@ -39,5 +39,5 @@ install(dict(Label='local.pqm.strava', WorkingDirectory=str(root), Umask=0o077,
 
 install_job("watch")
 install_job("imports")
-if (root/"facebook-env/bridge").is_file():
+if (root/"facebook-env/bridge-updated").is_file():
     install_job("facebook")

@@ -2,6 +2,7 @@
 import json
 import os
 import sqlite3
+import sys
 import threading
 from contextlib import closing, redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
@@ -60,8 +61,9 @@ def listen(writer, client):
         if not (ROOT/"facebook-owner").is_file():
             raise SignInRequired("Sign in required")
         account, auth = session()
+        binary = ROOT/"facebook-env/bridge-updated"
         listener = listeningE2EEEvent({"cookieFacebook":auth},
-                    binary_path=str(ROOT/"facebook-env/bridge"),
+                    binary_path=str(binary),
                     e2ee_memory_only=False, device_path=str(ROOT/"facebook-device.db"))
         failed = threading.Event()
         changed = threading.Event()
@@ -78,7 +80,15 @@ def listen(writer, client):
                 failed.set()
                 changed.set()
 
-        thread = threading.Thread(target=listener.connect_mqtt_blocking,daemon=True)
+        def connect():
+            try:
+                listener.connect_mqtt_blocking()
+            except Exception as exc:
+                # A library traceback may contain the remote response.
+                print(type(exc).__name__, file=sys.__stderr__, flush=True)
+                changed.set()
+
+        thread = threading.Thread(target=connect,daemon=True)
         thread.start()
         try:
             last = None
