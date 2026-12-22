@@ -64,13 +64,17 @@ def review_prompt(template, day):
             .replace('YYYY-MM-DD',day.isoformat()))
 
 
-def run(day):
+def run(day, *, classify=False):
     from AppKit import NSRunningApplication
     from ApplicationServices import AXUIElementCreateApplication, AXUIElementSetAttributeValue
     from Quartz import CGEventCreateKeyboardEvent, CGEventPostToPid
     from wechat import attr
 
-    prompt = review_prompt((ROOT/'chat_review.md').read_text(),date.fromisoformat(day))
+    target = date.fromisoformat(day)
+    if classify:
+        prompt = (ROOT/'classify_claude.txt').read_text().strip().replace('DAY',target.isoformat())
+    else:
+        prompt = review_prompt((ROOT/'chat_review.md').read_text(),target)
     profile = ROOT/'ai-profile'
     subprocess.run(['open','-na','Google Chrome','--args','--user-data-dir='+str(profile),
                     '--new-window','https://claude.ai/new?q='+quote(prompt,safe='')],check=True)
@@ -113,7 +117,7 @@ def run(day):
             if ''.join(value.split()) != ''.join(prompt.split()):
                 print(day,'DraftPending',len(value),len(prompt),flush=True)
                 break
-            marker = ROOT/('claude-send-'+day)
+            marker = ROOT/(('claude-classify-' if classify else 'claude-send-')+day)
             with marker.open('x') as f:
                 f.write(str(time.time()))
             sent_window = window

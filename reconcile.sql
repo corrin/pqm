@@ -1,0 +1,91 @@
+create table public.session_proposals (
+    day date not null,
+    session_id integer not null,
+    first_at timestamptz not null,
+    ref text not null,
+    primary key(session_id,first_at),
+    foreign key(session_id,first_at) references public.session_purpose(session_id,first_at),
+    foreign key(day,ref) references public.review_context(day,ref),
+    check (day=(first_at at time zone 'Pacific/Auckland')::date)
+);
+
+create table public.review_browsers (
+    machine uuid not null,
+    source text not null,
+    app_id text not null,
+    primary key(machine,source)
+);
+
+create function public.review_intervals(d date)
+returns table(source text, evidence_id text, ref text, started timestamptz, finished timestamptz, foreground boolean)
+language sql stable as $$
+with topics as (
+  select r.provider, i->>'source_id' cid, p.ref
+  from public.chat_reviews r cross join lateral jsonb_array_elements(r.items) with ordinality q(i,n)
+  left join public.current_proposals p on (p.day,p.provider,p.position)=(r.day,r.provider,q.n)
+  where r.day=d and i ? 'source_id'
+), single_purpose as (
+  select provider,cid,min(ref) ref from topics group by provider,cid
+  having count(*)=count(ref) and count(distinct ref)=1
+), visits as (
+  select v.machine,v.source,v.chat_tool,v.chat_uuid::text cid,v.at,b.app_id,
+         lead(v.at) over w until_at,lead(v.chat_tool) over w next_tool,
+         lead(v.chat_uuid::text) over w next_cid
+  from collector.screen v join public.review_browsers b using(machine,source)
+  where v.at>=d::timestamp at time zone 'Pacific/Auckland'
+    and v.at<(d+1)::timestamp at time zone 'Pacific/Auckland'
+  window w as (partition by v.machine,v.source order by v.at,v.event_id)
+)
+select s.tool, jsonb_build_array(s.id,extract(epoch from p.first_at))::text, a.ref, lower(span),upper(span),false
+from public.purpose_spans(d) p join public.session_proposals a using(session_id,first_at)
+join ai_chats.sessions s on s.id=p.session_id cross join lateral unnest(p.spans) span
+union all
+select v.chat_tool, v.cid, p.ref, greatest(v.at,f.at),least(v.until_at,f.end_at),true
+from visits v join single_purpose p on (p.provider,p.cid)=(v.chat_tool,v.cid)
+join collector.screen f on f.machine=v.machine and f.source='foreground' and f.app_id=v.app_id
+  and f.at<v.until_at and f.end_at>v.at and f.end_at>f.at
+where v.cid=v.next_cid and v.chat_tool=v.next_tool and v.until_at>v.at
+  and v.until_at-v.at<=interval '2 minutes'
+  and p.ref not in ('purpose:automation','task:6hgGRXcg6QQ6cMw9','task:6hgGRXhvm5Hc4XJ9')
+$$;
+
+-- Split at every boundary. Multiple simultaneous foreground purposes remain unresolved.
+create function public.reconciled_review(d date)
+returns table(started timestamptz,finished timestamptz,ref text,decision text,refs text[],sources text[],evidence jsonb)
+language sql stable as $$
+with claims as materialized (select * from public.review_intervals(d)),
+edges as (select started t from claims union select finished from claims),
+pieces as (select t,lead(t) over(order by t) z from edges),
+active as (
+ select t,z,array_agg(distinct c.ref order by c.ref) all_refs,
+        array_agg(distinct c.ref) filter(where c.foreground) fg,
+        array_agg(distinct c.source order by c.source) src,
+        jsonb_agg(distinct jsonb_build_array(c.source,c.evidence_id,c.ref)) ids
+ from pieces join claims c on c.started<=t and c.finished>=z
+ group by t,z
+)
+select t,z,case when cardinality(all_refs)=1 then all_refs[1]
+                 when cardinality(fg)=1 then fg[1] end,
+       case when cardinality(all_refs)=1 and cardinality(src)>1 then 'shared'
+            when cardinality(all_refs)=1 then 'single'
+            when cardinality(fg)=1 then 'foreground' else 'unresolved' end,
+       all_refs,src,ids
+from active order by t
+$$;
+
+create function public.replay_rows(d date) returns jsonb language sql stable as $$
+select coalesce(jsonb_agg(x order by x.a),'[]'::jsonb) from (
+select to_char(r.started at time zone 'Pacific/Auckland','HH24:MI:SS.MS') as a,
+       to_char(r.finished at time zone 'Pacific/Auckland','HH24:MI:SS.MS') as b,
+       extract(epoch from finished-started) as seconds,
+       decision, r.ref, c.label, r.sources, r.refs, session.activity
+from public.reconciled_review(d) r
+left join public.review_context c on c.day=d and c.ref=r.ref
+left join lateral (
+    select p.activity from jsonb_array_elements(r.evidence) j
+    join session_purpose p on jsonb_build_array(p.session_id,extract(epoch from p.first_at))::text=j->>1
+    where j->>0 in ('codex','claude-code') limit 1
+) session on true
+order by r.started
+) x
+$$;

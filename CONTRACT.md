@@ -42,6 +42,15 @@ Someone can pick any day from 15 December and answer the questions above from th
 
 ## Collector handoff
 
+### Comparing independent activity estimates
+
+The replay is a separate planning experiment. Install `review_context.sql` and `reconcile.sql` after `purpose.sql`, `chat_reviews.sql` and `collector.sql`. Use `test_reconcile.sql` to check the overlap rules. No replay rows feed official goal totals.
+
+1. Snapshot relevant Todoist task and project IDs, their parents and short labels in `review_context` for the NZ day. Use distinct `task:`, `project:` and `purpose:` refs. A purpose without a verified task mapping stays independent. Never include message bodies or task descriptions.
+2. Both providers read `review_packet(day,provider)`. The classifier templates are separate from the recurring review. Claude uses the signed collector's manual `--classify-claude YYYY-MM-DD` command with `classify_claude.txt` beside its config. ChatGPT returns proposals for validation and insertion against the exact revision and ordinal. Replacing a review invalidates its proposals. A proposal alone never authorises a completion or an allocation to a goal.
+3. Assign local session proposals to exact `(session_id, first_at)` anchors after reviewing the activity. Register the browser's machine, profile source and foreground application ID in `review_browsers`. Refuse ambiguous conversation purposes. Only consecutive visits to the same provider and chat within two minutes, intersected with that browser's foreground span, yield an estimate. Browser focus cannot establish attention to a particular tab.
+4. Inspect `review_intervals(day)` and `reconciled_review(day)`. Split intervals at every boundary. Count agreement once. A unique foreground purpose takes precedence over a competing prompt gap estimate. Competing foreground purposes stay unresolved. Save the JSON array from `select replay_rows(day)` privately and run `python review_replay.py YYYY-MM-DD input.json report.html`. This comparison covers timed evidence only. Do not add it to the day sheet.
+
 Apply `purpose.sql` after the chat and activities schemas, before `live.sql`. Planner interpretations belong in `session_purpose`. Anchor each to the actual session ID and first and last prompt timestamps on one NZ day. Keep the intended purpose, observed activity, proposed allocation and possible outcome separate. Store short descriptions only. Use an activity ID only after establishing the budget it belongs to. A change of subject needs another row. The coding hooks supply timestamps and IDs only. An unreviewed session has no automatic classification.
 
 `purpose_timeline(day)` estimates between adjacent prompts in the same annotated stretch up to 15 minutes apart. Day building clips estimates to computer blocks. `purpose-DAY.html` includes the proposed allocations, gaps and review topics. Only explicit activity links can allocate that time in the planner. A browser visit, message, place or project label alone does not demonstrate time spent exercising or socialising.
