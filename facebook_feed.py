@@ -13,6 +13,7 @@ from pathlib import Path
 import httpx
 
 from activity import send
+from source_text import wording
 from collector import ROOT, START, Writer, read
 from facebook_session import session
 
@@ -35,7 +36,7 @@ def fact(account, event):
     return dict(app="facebook", account_id=account, message_id=str(data["id"]),
                 at=at.isoformat(), chat_id=str(thread), chat=data.get("threadName") or None,
                 person_id=str(sender), from_me=str(sender)==account,
-                chars=len(body) if isinstance(body,str) else None)
+                chars=len(body) if isinstance(body,str) else None, **wording(body))
 
 
 def profile_label(account, uid, result):

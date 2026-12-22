@@ -4,7 +4,8 @@ Use Pacific/Auckland for all schedules. Only one routine owns each reminder.
 
 | When (Pacific/Auckland) | What | Where |
 |---|---|---|
-| 05:05 | Review yesterday's topics and possible task changes | "PQM daily Claude review" and "PQM daily ChatGPT review", each in its own cloud |
+| 04:45 | Collect yesterday's Gmail message headers and snippets | "Collect PQM Gmail events" in ChatGPT, `mail_collection.md` |
+| 05:05 | Collect yesterday's user turns | "PQM daily Claude review" and "PQM daily ChatGPT review", each in its own cloud |
 | 05:12 | Search Claude history in an ordinary chat | Kitchen MacBook, PQM Collector |
 | 06:00 | Gather yesterday's evidence, rebuild the day, plan | "pqm morning run", `morning.md` |
 | 07:30 | One explicit suggestion for the day | Claude Duet "PQM morning" |

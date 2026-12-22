@@ -221,3 +221,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Private reconstruction inputs and outputs
+input.json
+reconstruction.json
+saved.json
+sheet-*.json
+purpose-????-??-??.html
+timeline-????-??-??.html
+*.jsonl
+*.eml
+*.mbox

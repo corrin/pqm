@@ -57,6 +57,13 @@ begin
       raise exception 'Accepted wrong date' using errcode='Z0002';
     exception when raise_exception then null;
     end;
+    perform public.submit_chat_review(d,'claude','partial','test',
+        jsonb_build_array(jsonb_build_object('topic','test','basis','conversation','body',repeat('a',401))));
+    if not exists(select from public.reconstruction_input(d) t where t.source='claude'
+        and t.at is null and t.detail->>'body'=repeat('a',401))
+      then raise exception 'Untimed text missing'; end if;
+    if exists(select from jsonb_array_elements(day_input(d)->'review_topics') i where i ? 'body')
+      then raise exception 'Raw content leaked into report'; end if;
     raise exception 'Discard fixtures' using errcode='Z0001';
   exception when sqlstate 'Z0001' then null;
   end;

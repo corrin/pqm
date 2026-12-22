@@ -13,7 +13,7 @@ prints nothing, and any failure goes to ~/.chatlog-data/errors.log.
 from __future__ import annotations
 
 import getpass
-import hashlib
+from source_text import wording
 import json
 import os
 import platform
@@ -74,18 +74,12 @@ def hook(tool: str):
     text = event["prompt"]
     row = {"tool": tool, "session": event["session_id"], "folder": event.get("cwd") or "",
            "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-           "origin": origin(tool, event), "chars": len(text)}
+           "origin": origin(tool, event), "chars": len(text), **wording(text)}
     DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(SPOOL, "a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
     if take_lock():
         start_sender()
-    # A hook timestamp differs from the transcript timestamp. Resolve the exact
-    # user input locally within its session without writing text into the spool.
-    index = DATA / "turn-index.jsonl"
-    fd = os.open(index, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
-    with os.fdopen(fd, "a", encoding="utf-8") as f:
-        f.write(json.dumps([tool, row["session"], row["at"], hashlib.sha256(text.encode()).hexdigest()]) + "\n")
 
 
 # ---------------------------------------------------------------- sending
@@ -127,15 +121,15 @@ def call_neon(key: str, computer: str, rows: list[dict]) -> dict:
         with urllib.request.urlopen(req, timeout=60) as resp:
             r = json.load(resp)["rows"][0]["r"]
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f"Neon said {e.code}: {e.read(500).decode('utf-8', 'replace')}") from None
+        raise RuntimeError(f"Neon HTTP {e.code}") from None
     return json.loads(r) if isinstance(r, str) else r
 
 
 def send(rows: list[dict]) -> int:
     c, added = config(), 0
     for i in range(0, len(rows), BATCH):
-        fields = ("tool","session","folder","at","origin","chars")
-        batch = [{k:row[k] for k in fields} for row in rows[i:i+BATCH]]
+        fields = ("tool","session","folder","at","origin","chars","body","withheld")
+        batch = [{k:row[k] for k in fields if k in row} for row in rows[i:i+BATCH]]
         r = call_neon(c["key"], c["computer"], batch)
         added += r["added"]
     return added
@@ -214,8 +208,8 @@ def computer_name() -> str:
 
 def backfill(before: datetime) -> int:
     from ai_time import collect
-    rows = [{"tool": tool, "session": s, "folder": folder, "at": t.isoformat(), "origin": "log", "chars": len(text)}
-            for t, tool, s, folder, text in collect([HOME], datetime(2020, 1, 1, tzinfo=timezone.utc)) if t < before]
+    rows = [{"tool": tool, "session": s, "folder": folder, "at": t.isoformat(), "origin": "log", "chars": len(text), **wording(text)}
+            for t, tool, s, folder, text in collect([HOME], datetime.fromisoformat("2026-12-15T00:00:00+13:00")) if t < before]
     return send(rows)
 
 

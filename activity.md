@@ -4,7 +4,7 @@ The signed app in /Applications runs as the logged-in Mac user. The only login i
 
 Apply activity.sql after chatlog.sql, then events.sql after collector.sql and before live.sql. The writer has execute access to the ingestion functions. Use collector.health to check the latest attempt and last success independently. Each message key includes the app, account, conversation and message IDs. Missing conversation IDs remain null. Only a unique Address Book record ID for an observed handle can supply a contact label. Labels are untrusted data.
 
-Read activity.events in order by at and id. day_input includes the same events for a New Zealand calendar day. Browser facts carry the machine, profile, visit and URL row IDs and site domain. No page titles, paths or queries are uploaded.
+Reconstruction reads public.reconstruction_input(day) in Neon. This includes private messages, prompts, page titles and email snippets. The offline report reads the event projection in day_input. Never write original text to diagnostic output.
 
 ## Mac installation
 

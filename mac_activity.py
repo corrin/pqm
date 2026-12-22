@@ -1,4 +1,4 @@
-"""Local metadata collector for macOS. Only explicitly constructed fields leave the Mac."""
+"""Collect message events and calls from the enrolled Mac."""
 import argparse
 import json
 import os
@@ -15,6 +15,8 @@ import httpx
 import typedstream
 
 from activity import DATA, collect
+from collector import START
+from source_text import wording
 
 LIB = Path.home() / "Library"
 APPLE = datetime(2001, 1, 1, tzinfo=UTC)
@@ -28,13 +30,13 @@ def flag(value):
     return None if value is None else bool(value)
 
 
-def chars(length, blob):
-    if length is not None or not blob:
-        return length
+def apple_text(text, blob):
+    if text is not None or not blob:
+        return text
     try:
         obj = typedstream.unarchive_from_data(blob)
         if obj.clazz.name in (b"NSMutableAttributedString", b"NSAttributedString"):
-            return len(obj.contents[0].values[0].value)
+            return obj.contents[0].values[0].value
     except Exception:
         pass
     return None
@@ -44,7 +46,7 @@ def messages(start, end):
     with local("Messages/chat.db") as db:
         for row in db.execute("""
             select m.service,m.guid,m.date,c.guid,c.display_name,c.style,
-                   m.is_from_me,m.destination_caller_id,h.id,length(m.text),
+                   m.is_from_me,m.destination_caller_id,h.id,m.text,
                    case when m.text is null then m.attributedBody end
             from message m left join chat_message_join j on m.rowid=j.message_id
             left join chat c on c.rowid=j.chat_id left join handle h on h.rowid=m.handle_id
@@ -52,12 +54,14 @@ def messages(start, end):
               and m.date>0 and m.date>=? and m.date<? and m.service in ('SMS','iMessage','RCS')
             """, (int(((start or APPLE)-APPLE).total_seconds()*1e9),
                   int((end-APPLE).total_seconds()*1e9))):
-            service, mid, ns, cid, title, style, mine, own, other, length, blob = row
+            service, mid, ns, cid, title, style, mine, own, other, text, blob = row
+            body = apple_text(text, blob)
             yield dict(app=service.lower(), account_id="default", message_id=mid,
                        at=(APPLE+timedelta(microseconds=ns//1000)).isoformat(),
                        chat_id=cid, chat=title or None,
                        person_id=own if mine else other, person=None, from_me=bool(mine),
-                       is_group={43: True, 45: False}.get(style), chars=chars(length, blob))
+                       is_group={43: True, 45: False}.get(style), chars=len(body) if body is not None else None,
+                       **({"withheld":"decode_failed"} if body is None and blob else wording(body)))
 
 
 def calls(start, end):
@@ -94,7 +98,7 @@ def signal_messages(start, end):
         cursor.execute("pragma query_only=on")
         for row in cursor.execute("""
             select m.id,m.sent_at,m.conversationId,c.type,c.name,c.profileName,
-                   m.type,m.sourceServiceId,p.profileName,length(m.body)
+                   m.type,m.sourceServiceId,p.profileName,m.body
             from messages m
             left join conversations c on c.id=m.conversationId
             left join conversations p on p.serviceId=m.sourceServiceId
@@ -102,13 +106,13 @@ def signal_messages(start, end):
               and m.sent_at>=? and m.sent_at<? and m.conversationId is not null
             order by m.sent_at
             """, (int(start.timestamp()*1000) if start else 0, int(end.timestamp()*1000))):
-            mid, ms, cid, kind, name, profile, direction, sender, person, length = row
+            mid, ms, cid, kind, name, profile, direction, sender, person, body = row
             mine = direction == "outgoing"
             yield dict(app="signal", message_id=mid, account_id="default", chat_id=cid,
                        at=datetime.fromtimestamp(ms/1000, UTC).isoformat(),
                        chat=name if kind=="group" else profile, person_id=sender,
                        person=person, from_me=mine, is_group={"group":True,"private":False}.get(kind),
-                       chars=length)
+                       chars=len(body) if body is not None else None, **wording(body))
 
 
 def main():
@@ -136,7 +140,9 @@ def main():
             if args.only and args.only != label:
                 continue
             try:
-                collect(http, config, state, label, feed, reader, datetime.now(UTC),
+                def window(start, end):
+                    return reader(max(start, START) if start else START, end)
+                collect(http, config, state, label, feed, window, datetime.now(UTC),
                         args.send, backfill=args.backfill)
             except Exception as error:
                 frame = traceback.extract_tb(error.__traceback__)[-1]

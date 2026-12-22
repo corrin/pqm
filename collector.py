@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
+from source_text import wording
 
 MAC = sys.platform == 'darwin'
 ROOT = Path.home() / ('.pqm-activity' if MAC else '.chatlog-data')
@@ -106,16 +107,17 @@ def conversation(url):
     return None
 
 
-def visits(path, end, owner, *, local_review=False):
+def visits(path, end, owner):
     info = read(path.parent.parent/'Local State')['profile']['info_cache'][path.parent.name]
     if not owner or info.get('gaia_id') != owner:
         raise PermissionError('profile owner mismatch')
     query = """select v.id, v.visit_time, u.id, u.url, v.visit_duration,
-               a.total_foreground_duration, v.originator_cache_guid, u.title
+               a.total_foreground_duration, v.originator_cache_guid, u.title,
+               (select json_group_array(distinct term) from keyword_search_terms where url_id=u.id)
                from visits v join urls u on u.id=v.url
                left join context_annotations a on a.visit_id=v.id
                where v.visit_time>=? and v.visit_time<?"""
-    for key, when, uid, url, opened, front, origin, title in snapshot(path, query, (micros(START), micros(end))):
+    for key, when, uid, url, opened, front, origin, title, terms in snapshot(path, query, (micros(START), micros(end))):
         if origin:
             continue
         try:
@@ -125,7 +127,7 @@ def visits(path, end, owner, *, local_review=False):
             continue
         if u.scheme not in ('http', 'https') or not host or u.username is not None:
             continue
-        # Random subdomains can be bearer links. Never upload a path, title or query.
+        # Random subdomains and query strings can be bearer links.
         parts = host.split('.')
         suffix = '.'.join(parts[-2:])
         site = '.'.join(parts[-3:]) if suffix in ('co.nz','org.nz','govt.nz','co.uk','com.au') else suffix
@@ -134,9 +136,14 @@ def visits(path, end, owner, *, local_review=False):
         at = CHROME + timedelta(microseconds=when)
         row = [str(key), at.isoformat(), 'chrome:' + str(uid), site, None, opened, front]
         chat = conversation(u)
-        if chat:
-            row.extend(chat)
-        yield (row, title) if local_review else row
+        row.extend(chat if chat else [None,None])
+        content = wording(title)
+        searches = [wording(term) for term in json.loads(terms)]
+        withheld = content.get("withheld")
+        if any("withheld" in term for term in searches):
+            withheld = "search_term" if not withheld else "title_and_search_term"
+        row.extend([content.get("body"),withheld,[term["body"] for term in searches if "body" in term]])
+        yield row
 
 
 def apps(end):

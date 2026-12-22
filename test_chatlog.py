@@ -117,16 +117,18 @@ class ChatlogTest(unittest.TestCase):
         codex("cli"); codex("exec"); codex({"subagent": "review"})
         self.assertEqual([r["origin"] for r in self.spool()], ["cli", "unknown:task-notification", "sdk-cli", "cli", "exec", "subagent"])
 
-    def test_no_prompt_text_even_if_requested_by_server(self):
+    def test_verbatim_prompt_but_no_credentials(self):
         self.run_("install"); self.say("password: hunter2")
-        self.assertNotIn("hunter2", (self.data / "turn-index.jsonl").read_text())
-        self.assertNotIn("text", self.spool()[0])
+        self.assertNotIn("hunter2", json.dumps(self.spool()))
+        self.assertEqual(self.spool()[0]["withheld"],"possible_credential")
+        self.say("Can we test the patch?")
+        self.assertEqual(self.spool()[1]["body"],"Can we test the patch?")
         if os.environ.get("CHATLOG_TEST_DB"):
             return
         FakeNeon.save_text = True
         self.run_("status")
         self.say("use password: hunter2 and eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9 in /home/me/file.py please")
-        self.assertNotIn("text", self.spool()[0])
+        self.assertNotIn("body", self.spool()[0])
 
     def test_codex_command_suits_the_shell(self):
         from chatlog import codex_command

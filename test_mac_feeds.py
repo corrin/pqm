@@ -55,11 +55,12 @@ class Feeds(unittest.TestCase):
             profile_label("12","4",profile)
 
     def test_messenger(self):
-        msg = dict(senderId=12,threadId=42,id="mid.1",text="secret",timestampMs=int(START.timestamp()*1000),
+        msg = dict(senderId=12,threadId=42,id="mid.1",text="Thanks",timestampMs=int(START.timestamp()*1000),
                    attachments=[dict(url="secret")])
         for kind in ("message","e2eeMessage"):
             row = fact("12",dict(type=kind,data=msg))
             self.assertNotIn("secret",json.dumps(row))
+            self.assertEqual(row["body"],"Thanks")
             self.assertEqual((row["from_me"],row["chars"],row["chat_id"]),(True,6,"42"))
         self.assertIsNone(fact("12",dict(type="typing",data=msg)))
         with self.assertRaises(ValueError):
@@ -82,10 +83,11 @@ class Feeds(unittest.TestCase):
         with ZipFile(self.path,"w") as z:
             z.writestr("Account/user.json",json.dumps(dict(id="12",username="name",email="secret")))
             z.writestr("Messages/c56/channel.json",json.dumps(dict(id="56",type=1)))
-            z.writestr("Messages/c56/messages.json",json.dumps([dict(ID=mid,Contents="secret")]))
+            z.writestr("Messages/c56/messages.json",json.dumps([dict(ID=mid,Contents="Thanks")]))
         row, = discord(self.path,START,START+timedelta(days=1))
         self.assertNotIn("secret",json.dumps(row))
         self.assertEqual((row["message_id"],row["chars"],row["from_me"]),(mid,6,True))
+        self.assertEqual(row["body"],"Thanks")
 
     def test_whatsapp(self):
         db = sqlite3.connect(self.path)
@@ -97,10 +99,11 @@ class Feeds(unittest.TestCase):
             insert into ZWACHATSESSION values(1,'1@g.us','group');
             insert into ZWAGROUPMEMBER values(2,'3@lid');
         """)
-        db.execute("insert into ZWAMESSAGE values('m',?,1,0,null,'secret',2,0)",((START-APPLE).total_seconds(),))
+        db.execute("insert into ZWAMESSAGE values('m',?,1,0,null,'Thanks',2,0)",((START-APPLE).total_seconds(),))
         db.commit()
         db.close()
         row, = whatsapp(self.path,START,START+timedelta(seconds=1))
         self.assertNotIn("secret",json.dumps(row))
         self.assertEqual((row["person_id"],row["chars"],row["is_group"]),("3@lid",6,True))
+        self.assertEqual(row["body"],"Thanks")
         self.assertEqual(list(whatsapp(self.path,START-timedelta(days=1),START)),[])

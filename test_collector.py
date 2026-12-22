@@ -53,6 +53,8 @@ class Collection(unittest.TestCase):
             db.executescript("""
               create table visits(id,visit_time,url,visit_duration,originator_cache_guid);
               create table urls(id,url,title);
+              create table keyword_search_terms(url_id,term);
+              insert into keyword_search_terms values(1,'map workspace'),(1,'map workspace');
               create table context_annotations(visit_id,total_foreground_duration);
               insert into urls values(1,'https://random.example.co.nz/token?login=secret','private message');
               insert into context_annotations values(1,1234567);
@@ -65,8 +67,8 @@ class Collection(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 list(visits(p,end,'other'))
             row, = visits(p,end,'mine')
-            self.assertEqual(row,['1','2026-12-14T11:00:00+00:00','chrome:1','example.co.nz',None,0,1234567])
-            self.assertEqual(list(visits(p,end,'mine',local_review=True)),[(row,'private message')])
+            self.assertEqual(row,['1','2026-12-14T11:00:00+00:00','chrome:1','example.co.nz',None,0,1234567,
+                                  None,None,'private message',None,['map workspace']])
 
     def test_brush_sends_only_state_changes(self):
         rows = [[i,i,state] for i,state in enumerate(['idle','running','running','idle','charging'])]

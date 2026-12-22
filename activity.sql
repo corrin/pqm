@@ -13,6 +13,7 @@ create table if not exists messages.sent_received (
     unique nulls not distinct(app,account_id,chat_id,message_id)
 );
 create index if not exists sent_received_at on messages.sent_received(at);
+alter table messages.sent_received add column if not exists body text, add column if not exists withheld text;
 create table if not exists activity.calls (
     computer text not null, call_id text not null, at timestamptz not null,
     provider text, call_type integer, address text, person text,
@@ -29,11 +30,14 @@ begin
     if jsonb_array_length(batch)>500 then raise exception 'too many observations'; end if;
     if feed='messages' then
         insert into messages.sent_received(computer,app,message_id,at,account_id,chat_id,chat,
-                                            person_id,person,from_me,is_group,chars)
-        select machine,app,message_id,at,account_id,chat_id,chat,person_id,person,from_me,is_group,chars
+                                            person_id,person,from_me,is_group,chars,body,withheld)
+        select machine,app,message_id,at,account_id,chat_id,chat,person_id,person,from_me,is_group,chars,body,withheld
         from jsonb_to_recordset(batch) as e(app text,message_id text,at timestamptz,account_id text,
-            chat_id text,chat text,person_id text,person text,from_me boolean,is_group boolean,chars int)
-        on conflict do nothing;
+            chat_id text,chat text,person_id text,person text,from_me boolean,is_group boolean,chars int,body text,withheld text)
+        on conflict(app,account_id,chat_id,message_id) do update
+        set body=excluded.body,withheld=excluded.withheld,chars=excluded.chars,recorded_at=clock_timestamp()
+        where (excluded.body is not null or excluded.withheld is not null)
+          and (sent_received.body,sent_received.withheld) is distinct from (excluded.body,excluded.withheld);
         get diagnostics added = row_count;
     elsif feed='calls' then
         insert into activity.calls(computer,call_id,at,provider,call_type,address,person,from_me,answered,seconds)

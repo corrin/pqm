@@ -1,4 +1,4 @@
-"""Import linked WhatsApp Desktop metadata and the user's Discord export on macOS."""
+"""Import linked WhatsApp Desktop messages and the user's Discord export on macOS."""
 import csv
 import json
 import os
@@ -13,6 +13,7 @@ from zipfile import ZipFile
 import httpx
 
 from activity import send
+from source_text import wording
 from collector import APPLE, ROOT, START, Writer, read
 
 WHATSAPP = Path.home()/"Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite"
@@ -33,14 +34,14 @@ def whatsapp(path, start, end):
         db.execute("pragma query_only=on")
         query = """
           select m.ZSTANZAID,m.ZMESSAGEDATE,c.ZCONTACTJID,c.ZPARTNERNAME,
-                 m.ZISFROMME,case when c.ZCONTACTJID like '%@g.us' then g.ZMEMBERJID else m.ZFROMJID end,length(m.ZTEXT)
+                 m.ZISFROMME,case when c.ZCONTACTJID like '%@g.us' then g.ZMEMBERJID else m.ZFROMJID end,m.ZTEXT
           from ZWAMESSAGE m join ZWACHATSESSION c on c.Z_PK=m.ZCHATSESSION
           left join ZWAGROUPMEMBER g on g.Z_PK=m.ZGROUPMEMBER
           where m.ZMESSAGEDATE>=? and m.ZMESSAGEDATE<?
             and m.ZMESSAGETYPE in (0,1,2,3,5,7,8,11,15)
           order by m.ZMESSAGEDATE
         """
-        for mid, sec, chat, name, mine, sender, size in db.execute(
+        for mid, sec, chat, name, mine, sender, body in db.execute(
                 query,((start-APPLE).total_seconds(),(end-APPLE).total_seconds())):
             if not mid or not chat or mine not in (0,1):
                 raise ValueError("Incomplete WhatsApp identifiers")
@@ -49,7 +50,7 @@ def whatsapp(path, start, end):
                 continue
             yield dict(app="whatsapp",message_id=mid,account_id="default",
                        chat_id=chat,chat=name,at=(APPLE+timedelta(seconds=sec)).isoformat(),
-                       from_me=bool(mine),is_group=group,chars=size,
+                       from_me=bool(mine),is_group=group,chars=len(body) if body is not None else None, **wording(body),
                        person_id=sender,
                        person=name if not mine and not group else None)
 
@@ -85,7 +86,7 @@ def discord(path, start, end):
                     body = fields.get("contents")
                     yield dict(app="discord",account_id=owner,message_id=mid,chat_id=chat,
                                chat=channel.get("name"),person_id=owner,person=account.get("username"),
-                               from_me=True,at=at.isoformat(),chars=len(body) if isinstance(body,str) else None,
+                               from_me=True,at=at.isoformat(),chars=len(body) if isinstance(body,str) else None, **wording(body),
                                is_group=channel.get("type")!=1 if isinstance(channel.get("type"),int) else None)
         if not found:
             raise ValueError("No Discord message folders")
@@ -109,7 +110,7 @@ def main():
         for key,label,source,path in [
             ("whatsapp","WhatsApp Desktop",whatsapp,WHATSAPP),
             ("discord","Discord sent message export",discord,ROOT/"discord.zip")]:
-            checkpoint = ROOT/(key+".checked")
+            checkpoint = ROOT/(key+"-content.checked")
             start = START
             end = now
             count = 0

@@ -60,6 +60,8 @@ create table if not exists collector.screen (
  received_at timestamptz not null default clock_timestamp(),
  primary key(machine,source,event_id,at)
 );
+alter table collector.screen add column if not exists title text, add column if not exists withheld text,
+ add column if not exists search_terms jsonb;
 create or replace view collector.health as
 select distinct on (machine,source) machine,computer,source,label,until_at,samples,error,received_at,
  max(until_at) filter(where error is null) over(partition by machine,source) last_success
@@ -69,15 +71,16 @@ returns int language plpgsql security definer set search_path=pg_catalog,pg_temp
 declare n int;
 begin
  if kind='screen' then
- insert into collector.screen(machine,computer,source,label,event_id,at,app_id,app,end_at,open_us,foreground_us,chat_tool,chat_uuid)
- select m,c,s,l,x->>0,(x->>1)::timestamptz,x->>2,x->>3,(x->>4)::timestamptz,(x->>5)::bigint,(x->>6)::bigint,x->>7,(x->>8)::uuid
+ insert into collector.screen(machine,computer,source,label,event_id,at,app_id,app,end_at,open_us,foreground_us,chat_tool,chat_uuid,title,withheld,search_terms)
+ select m,c,s,l,x->>0,(x->>1)::timestamptz,x->>2,x->>3,(x->>4)::timestamptz,(x->>5)::bigint,(x->>6)::bigint,x->>7,(x->>8)::uuid,x->>9,x->>10,x->11
  from jsonb_array_elements(p) x
  on conflict(machine,source,event_id,at) do update set
  chat_tool=excluded.chat_tool,chat_uuid=excluded.chat_uuid,
+ title=excluded.title,withheld=excluded.withheld,search_terms=excluded.search_terms,
  end_at=coalesce(excluded.end_at,screen.end_at),open_us=coalesce(excluded.open_us,screen.open_us),
  foreground_us=coalesce(excluded.foreground_us,screen.foreground_us)
- where (screen.end_at,screen.open_us,screen.foreground_us,screen.chat_tool,screen.chat_uuid) is distinct from
- (excluded.end_at,excluded.open_us,excluded.foreground_us,excluded.chat_tool,excluded.chat_uuid);
+ where (screen.end_at,screen.open_us,screen.foreground_us,screen.chat_tool,screen.chat_uuid,screen.title,screen.withheld,screen.search_terms) is distinct from
+ (excluded.end_at,excluded.open_us,excluded.foreground_us,excluded.chat_tool,excluded.chat_uuid,excluded.title,excluded.withheld,excluded.search_terms);
  elsif kind='strava' then
  insert into public.exercise(source,source_id,start_at,end_at,label)
  select 'strava',x->>0,(x->>1)::timestamptz,(x->>2)::timestamptz,x->>3

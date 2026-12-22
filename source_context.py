@@ -1,58 +1,41 @@
-"""Read source text in memory on its originating computer. Never upload these values."""
+"""Recover text for existing Neon prompt IDs from an origin computer's transcript."""
 from collections import defaultdict
 from datetime import datetime, UTC
-from hashlib import sha256
-import json
-import os
-from pathlib import Path
+from zoneinfo import ZoneInfo
 
-import collector
-from ai_time import claude_code, codex, when
+from ai_time import claude_code, codex
+from source_text import wording
 
 
-def pages(events):
-    machine = (collector.ROOT / "collector-id").read_text().strip()
-    root = (Path.home() / "Library/Application Support/Google/Chrome" if collector.MAC else
-            Path(os.environ["LOCALAPPDATA"]) / "Google/Chrome/User Data")
-    for profile, owner in collector.read(collector.ROOT / "collector.json")["profiles"].items():
-        source = "chrome/" + profile
-        wanted = {(e["id"][3],when(e["at"]),e["page_id"][-1]): e for e in events
-                  if e["event"] == "visit" and e["id"][1:3] == [machine,source]}
-        if not wanted:
-            continue
-        for row, title in collector.visits(root/profile/"History", datetime.now(UTC), owner, local_review=True):
-            key = row[0],when(row[1]),row[2]
-            if key in wanted and title:
-                yield wanted[key],title
-
-
-def prompts(events, home, computer, index):
-    wanted = defaultdict(dict)
-    for e in events:
-        if e["event"] == "prompt" and e.get("computer") == computer:
-            tool, host, session = e["conversation_id"]
-            if host != computer or tool != e["app"]:
-                raise ValueError("Inconsistent conversation identity")
-            wanted[tool,session][when(e["at"])] = e
-    digests = {}
-    if index.exists():
-        for line in index.read_text(encoding="utf8").splitlines():
-            tool,session,stamp,digest = json.loads(line)
-            digests[tool,session,when(stamp)] = digest
-    for (tool,session), requests in wanted.items():
+def recover(manifest, home, computer):
+    nz = ZoneInfo("Pacific/Auckland")
+    by_session = defaultdict(list)
+    for group in manifest:
+        if group["computer"] != computer:
+            raise ValueError("Wrong computer")
+        by_session[group["tool"],group["session"]].append(group)
+    for (tool,sid),groups in by_session.items():
         reader, roots = {"codex":(codex, [".codex/sessions",".codex/archived_sessions"]),
                          "claude-code":(claude_code, [".claude/projects"])}[tool]
-        content = {}
-        for root in roots:
-            for path in (home/root).rglob("*.jsonl*"):
-                if path.name.split(".")[0][-36:] != session:
+        files = [p for root in roots for p in (home/root).rglob("*.jsonl*") if p.name.split(".")[0][-36:]==sid]
+        if len(files)!=1:
+            continue
+        turns = defaultdict(list)
+        for stamp,session,folder,text in reader(files[0]):
+            if session==sid:
+                turns[stamp.astimezone(nz).date()].append((stamp,text))
+        for group in groups:
+            events = [(datetime.fromtimestamp(epoch,UTC),size,origin) for epoch,size,origin in group["events"]]
+            native = turns[events[0][0].astimezone(nz).date()]
+            # Within a native session both directions must identify a unique
+            # turn. Imports carry the transcript timestamp, hooks their own clock.
+            candidates = [[i for i,(stamp,text) in enumerate(native)
+                           if size==len(text) and (stamp==at if origin=="log" else abs((stamp-at).total_seconds())<1)]
+                          for at,size,origin in events]
+            used = [i for group_matches in candidates for i in group_matches]
+            for matches,(at,size,origin) in zip(candidates,events,strict=True):
+                if len(matches)!=1 or used.count(matches[0])!=1:
                     continue
-                for stamp,sid,_,text in reader(path):
-                    if sid == session:
-                        content[sha256(text.encode()).hexdigest()] = text
-                        if stamp in requests and requests[stamp]["origin"] == "log":
-                            yield requests[stamp],text
-        for stamp,e in requests.items():
-            key = digests.get((tool,session,stamp))
-            if e["origin"] != "log" and key in content:
-                yield e,content[key]
+                _,text = native[matches[0]]
+                yield dict(tool=tool,session=sid,folder=group["folder"],at=at.isoformat(),
+                           chars=size,origin=origin,**wording(text))

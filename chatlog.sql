@@ -18,12 +18,13 @@ create table ai_chats.messages (
     origin     text not null,             -- what the tool says started it: cli, vscode, exec, sdk-cli, subagent,
                                           -- cli:task-notification; log = read from an old log
     chars      integer not null,
+    body       text,
+    withheld   text,
     primary key (session_id, at)
 );
 create index messages_at on ai_chats.messages (at);
 
--- Only the fields required for session timing and attribution cross the writer boundary.
-create function ai_chats.record(p_computer text, p_rows jsonb) returns jsonb
+create or replace function ai_chats.record(p_computer text, p_rows jsonb) returns jsonb
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
     added integer;
@@ -35,13 +36,15 @@ begin
     select distinct left(r->>'tool', 40), left(r->>'session', 100), left(p_computer, 100), left(coalesce(r->>'folder', ''), 500)
     from jsonb_array_elements(p_rows) r
     on conflict do nothing;
-    insert into ai_chats.messages (session_id, at, origin, chars)
-    select s.id, (r->>'at')::timestamptz, left(r->>'origin', 100), (r->>'chars')::integer
+    insert into ai_chats.messages (session_id, at, origin, chars, body, withheld)
+    select s.id, (r->>'at')::timestamptz, left(r->>'origin', 100), (r->>'chars')::integer,r->>'body',r->>'withheld'
     from jsonb_array_elements(p_rows) r
     join ai_chats.sessions s on s.tool = left(r->>'tool', 40) and s.session = left(r->>'session', 100)
         and s.computer = left(p_computer, 100) and s.folder = left(coalesce(r->>'folder', ''), 500)
     where (r->>'at')::timestamptz between '2020-01-01' and now() + interval '1 day'
-    on conflict do nothing;
+    on conflict(session_id,at) do update set body=excluded.body, withheld=excluded.withheld
+    where (excluded.body is not null or excluded.withheld is not null)
+      and (messages.body,messages.withheld) is distinct from (excluded.body,excluded.withheld);
     get diagnostics added = row_count;
     return jsonb_build_object('added', added);
 end $$;

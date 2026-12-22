@@ -46,7 +46,7 @@ v as (select distinct on (date_bin('1 min', c.at, '2026-01-01'), c.app) c.* from
     where c.source like 'chrome/%' and c.at >= t.a and c.at < t.b order by date_bin('1 min', c.at, '2026-01-01'), c.app, c.at),
 j(k, v) as (
     select 'reconciliation', public.reconciliation(d)
-    union all select 'review_topics', (select jsonb_agg(item || jsonb_build_object('provider',r.provider,
+    union all select 'review_topics', (select jsonb_agg((item - 'body') || jsonb_build_object('provider',r.provider,
         'id',jsonb_build_array('review',r.provider,r.day,extract(epoch from r.submitted_at),ord),
         'source_id',item->>'source_id','topic',item->>'topic','visits',v.hits,
         'first_visit',v.first_visit,'last_visit',v.last_visit) order by r.provider,ord)

@@ -9,12 +9,28 @@ from unittest.mock import patch
 import httpx
 import activity as a
 import mac_contacts
+from source_text import wording
+from mail_import import email_batch
 
 START = datetime(2026,12,20,11,tzinfo=UTC)
 END = START + timedelta(days=1)
 
 
 class Activity(unittest.TestCase):
+    def test_source_wording(self):
+        text = "Ask Jo to test this.\ncall_" + "abc1"*8
+        self.assertEqual(wording(text), {"body":text})
+        for secret in ("password: test123", "Your verification code is 345678",
+                       "https://example.com/?token=abc", "api_key=abcdef", "Bearer abcdefghi"):
+            self.assertEqual(wording(secret), {"withheld":"possible_credential"})
+
+    def test_mail_preserves_sender_and_snippet(self):
+        row = dict(account="a",id="1",thread_id="t",email_ts=START.isoformat(),
+                   from_="Rita",to=["Lee"],cc=[],sent=False,subject="Lunch?",snippet="See you at 12")
+        self.assertEqual(email_batch([row]),[row])
+        redacted, = email_batch([dict(row,snippet="Your one-time code is 123456")])
+        self.assertNotIn("snippet",redacted)
+        self.assertEqual(redacted["subject"],"Lunch?")
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
