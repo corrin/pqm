@@ -157,7 +157,10 @@ def dinner_time(cs, heat, day) -> list[tuple]:
         if s - t >= SHORT:
             gaps.append((t, s))
         t = max(t, e)
-    done = max(c["end"] for c in heat)
+    # the dishwasher going on means dinner is over, so an oven still going by then is doing something else
+    washed = next((c["start"] for c in cs if c["what"] == "dishwasher started" and c["start"] > heat[0]["end"]), None)
+    ended = [c["end"] for c in heat]
+    done = max([e for e in ended if not washed or e <= washed] or ended)
     after = [g for g in gaps if g[0] <= done + M(45) and g[1] >= done + M(10)]
     if after:
         g = after[0]
@@ -167,16 +170,19 @@ def dinner_time(cs, heat, day) -> list[tuple]:
             return []
     mine = [c["start"] for c in heat if g[0] - M(5) <= c["start"] < g[1]]
     start = min(mine) if mine else g[0]
-    what = "Dinner: cooking, eating, clearing up" if mine else "Dinner"
-    return [(start, min(g[1], max(min(done, g[1]), start) + M(35)), what)]
+    off = min(done, g[1])
+    ate = min(g[1], max(off, start) + M(35))
+    if mine and off - start >= SHORT:   # the hob's times are measured; how long they ate is a guess
+        return [(start, off, "Cooking dinner", "solid")] + ([(off, ate, "Dinner", "likely")] if ate - off >= SHORT else [])
+    return [(start, ate, "Dinner", "likely")]
 
 
 def gap(cs, a, b, dinner) -> list[dict]:
     """A stretch at home with no computer: whatever is known of it, and the rest left unknown."""
-    known = [(s, e, what, []) for s, e, what in dinner]
-    known += [(c["start"], c["end"], c["what"], ["time approximate"]) for c in cs if c["source"] == "strava" and c["end"] > c["start"]]
+    known = [(s, e, what, sure, []) for s, e, what, sure in dinner]
+    known += [(c["start"], c["end"], c["what"], "likely", ["time approximate"]) for c in cs if c["source"] == "strava" and c["end"] > c["start"]]
     out, t = [], a
-    for s, e, what, why in sorted(known):
+    for s, e, what, sure, why in sorted(known):
         s, e = max(t, s), min(b, e)
         if e - s < SHORT:
             continue
@@ -186,7 +192,7 @@ def gap(cs, a, b, dinner) -> list[dict]:
             e = b
         if s > t:
             out.append(block(t, s, "At home", "unknown", points(cs, t, s)))
-        out.append(block(s, e, what, "likely", why + points(cs, s, e)))
+        out.append(block(s, e, what, sure, why + points(cs, s, e)))
         t = e
     if b > t:
         out.append(block(t, b, "At home", "unknown", points(cs, t, b)))

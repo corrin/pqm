@@ -47,12 +47,19 @@ class SheetTest(unittest.TestCase):
 
     def test_he_cooked_when_the_hob_went_on_in_his_own_gap(self):
         rows, _ = self.go(TUE, [work, heat(TUE, "18:15", "18:50"), chat(TUE, "20:00", "21:30")])
-        self.assertIn(("18:15", "19:25", "Dinner: cooking, eating, clearing up", "likely"), rows)
+        self.assertIn(("18:15", "18:50", "Cooking dinner", "solid"), rows)
+        self.assertIn(("18:50", "19:25", "Dinner", "likely"), rows)
 
     def test_dinner_when_the_oven_stays_on_into_the_evening(self):
         rows, _ = self.go(SUN, [chat(SUN, "13:00", "17:08"), heat(SUN, "17:30", "18:15"), heat(SUN, "17:30", "19:35", "oven"),
                                 chat(SUN, "19:01", "22:00")])
-        self.assertTrue(any(r[2].startswith("Dinner") and r[0] < "17:31" and r[1] <= "19:01" for r in rows), rows)
+        self.assertTrue(any(r[2] == "Cooking dinner" and r[0] == "17:30" and r[1] <= "19:01" for r in rows), rows)
+
+    def test_the_dishwasher_going_on_means_dinner_is_over(self):
+        rows, _ = self.go(SUN, [chat(SUN, "13:00", "17:08"), heat(SUN, "17:30", "18:15"), heat(SUN, "17:30", "19:35", "oven"),
+                                c(SUN, "18:37", "18:37", "house", "dishwasher started", "home"), chat(SUN, "19:01", "22:00")])
+        self.assertIn(("17:30", "18:15", "Cooking dinner", "solid"), rows)
+        self.assertIn(("18:15", "19:01", "Dinner", "likely"), rows)
 
     def test_no_dinner_without_cooking(self):
         self.assertFalse([r for r in self.go(TUE, [work])[0] if "Dinner" in r[2]])
