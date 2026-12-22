@@ -1,0 +1,75 @@
+"""Home Assistant recorder access via the user's configured ha-mcp service."""
+import json
+from datetime import timedelta
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+
+from collector import ROOT, START, read
+
+
+class Recorder:
+    def __init__(self, client):
+        self.client = client
+        endpoint = ROOT/'ha-endpoint'
+        self.url = (endpoint.read_text().strip() if endpoint.exists() else
+                    read(Path.home()/'.claude.json')['mcpServers']['home-assistant']['url'])
+        if urlsplit(self.url).hostname not in ('homeassistant.corrin.cmeconnect.com','192.168.50.144'):
+            raise ValueError('unexpected recorder')
+        self.seq = 0
+        self.call('initialize', dict(protocolVersion='2025-03-26', capabilities={},
+                                     clientInfo=dict(name='pqm', version='1')))
+        self.client.post(self.url, json=dict(jsonrpc='2.0', method='notifications/initialized')).raise_for_status()
+
+    def call(self, method, params):
+        self.seq += 1
+        r = self.client.post(self.url, json=dict(jsonrpc='2.0', id=self.seq, method=method, params=params))
+        r.raise_for_status()
+        if 'mcp-session-id' in r.headers:
+            self.client.headers['mcp-session-id'] = r.headers['mcp-session-id']
+        data = next((line[6:] for line in r.text.splitlines() if line.startswith('data: ')), r.text)
+        return json.loads(data)['result']
+
+    def tool(self, name, **args):
+        result = self.call('tools/call', dict(name=name, arguments=args))
+        return json.loads(result['content'][0]['text'])
+
+    def rows(self, entity, start, end):
+        gps = entity.startswith('device_tracker.')
+        offset = 0
+        total = None
+        while True:
+            response = self.tool('ha_get_history', entity_ids=[entity], start_time=start.isoformat(),
+                                 end_time=end.isoformat(), limit=500, offset=offset, order='asc',
+                                 significant_changes_only=False, minimal_response=False, no_attributes=not gps,
+                                 core_options={'include_start_time_state':False})['data']
+            page, = response['entities']
+            if not response['success'] or page['entity_id'] != entity or page['offset'] != offset:
+                raise ValueError('history mismatch')
+            if total is not None and total != page['total_count']:
+                raise ValueError('history changed')
+            total = page['total_count']
+            for row in page['states']:
+                values = [row['last_updated'], row['last_changed'], row['state']]
+                if gps:
+                    values.extend(row['attributes'].get(k) for k in ('latitude','longitude','gps_accuracy'))
+                yield values
+                offset += 1
+            if not page['has_more'] and offset == total:
+                return
+            if not page['states'] or not page['has_more']:
+                raise ValueError('incomplete history')
+
+
+def collect(writer, sensors, end, run):
+    with httpx.Client(headers={'Accept':'application/json, text/event-stream'}, timeout=90, trust_env=False) as c:
+        ha = Recorder(c)
+        for sensor in sensors:
+            def one():
+                entries = ha.tool('ha_get_entity', unique_id=sensor['unique_id'], platform=sensor['platform'])
+                entry, = [e for e in entries['entity_entries'] if e['id']==sensor['id']]
+                name = entry['entity_id']
+                start = max(START, end-timedelta(days=10))
+                writer.scan(entry['id'], name, 'ha', ha.rows(name,start,end), start, end)
+            run(one)
