@@ -191,3 +191,14 @@ create table nudges (
     said    text not null,
     result  text                         -- what happened: did it, ignored, said why not
 );
+
+-- Places by their coordinates; radius in metres. This replaces the address rows in `known`.
+create table places (
+    name        text primary key,        -- one must be called home
+    lat         numeric not null,
+    lon         numeric not null,
+    radius      numeric not null default 150 check (radius between 30 and 2000),
+    node_id     text,
+    project_id  text,
+    counts_as   text not null default 'work' check (counts_as in ('work', 'rest'))
+);

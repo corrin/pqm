@@ -2,7 +2,7 @@
 """Node 2 of the pipeline: one day's clues in, one readable day out. Says what he did, never which project it's for.
 
     python3 daysheet.py --dir RUN_DIR --day 2026-12-20      reads clues.json, writes sheet-2026-12-20.json
-    [--off 2026-12-20]  days he isn't at work, besides weekends     places.csv: pattern,name (what an address is)
+    [--off 2026-12-20]  days he isn't at work, besides weekends
 
 A block: {start, end, doing, sure, using, clues}
   doing   plain words
@@ -16,12 +16,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from clues import M, load, rows
+from clues import M, load
 
 SHORT = M(15)            # nothing shorter gets a block of its own
 SPELL = M(25)            # a pause this long at the computer is still the same sitting
@@ -41,32 +40,15 @@ def overlap(a, b, c, d):
     return max(timedelta(0), min(b, d) - max(a, c))
 
 
-NEXT_DOOR = 12           # house numbers this close on one street are the same place: the phone is often a few doors out
-
-
-def place(address: str, places) -> str:
-    """What a place is called. Only the address decides, never the day: the office on a Saturday is still the office."""
-    exact = next((p["name"] for p in places if p["pattern"].lower() in address.lower()), None)
-    if exact:
-        return exact
-    number = lambda s: re.match(r"(\d+)\S*\s+(.+)", s.strip().lower())
-    here = number(address)
-    for p in places:
-        there = number(p["pattern"])
-        if here and there and here[2] == there[2] and abs(int(here[1]) - int(there[1])) <= NEXT_DOOR:
-            return p["name"]
-    return address
-
-
-def same_place(stops, places) -> list[dict]:
-    """Name the stops, and join ones in a row that are the same place."""
+def same_place(stops) -> list[dict]:
+    """Join stops in a row that are the same place: a walk round a park, or a move across a car park."""
     out = []
     for s in stops:
-        name = place(s["at"], places)
+        name = s["at"] or f"somewhere new, near {s['near'] or 'no address'} ({s['lat']:.5f}, {s['lon']:.5f})"
         if out and out[-1]["name"] == name:
             out[-1]["end"] = s["end"]
         else:
-            out.append({**s, "name": name})
+            out.append({**s, "name": name, "new": not s["at"]})
     return out
 
 
@@ -90,16 +72,16 @@ def bounds(day, cs, off):
     return up, bed, how_up, how_bed
 
 
-def outing(o, cs, places) -> dict:
+def outing(o, cs) -> dict:
     """One time away from home is one block, however many legs and stops it had."""
     inside = lambda c: overlap(o["start"], o["end"], c["start"], c["end"]) > timedelta(0) or o["start"] <= c["start"] < o["end"]
-    stops = same_place(o["stops"], places)
+    stops = same_place(o["stops"])
     main = max(stops, key=lambda s: s["end"] - s["start"], default=None)
     away = mins(o["start"], o["end"])
     there = sum(mins(s["start"], s["end"]) for s in stops)
     walked = sum(c["steps"] for c in cs if c["source"] == "steps" and overlap(o["start"], o["end"], c["start"], c["end"]) > M(3))
     name = main["name"] if main else "nearby"
-    doing = ("Out walking: " if walked >= 20 * away and name == (main or {}).get("at") else "Out: ") + name
+    doing = ("Out walking: " if walked >= 20 * away and main and main["new"] else "Out: ") + name
     notes = [f"{s['name']} {s['start']:%H:%M}-{s['end']:%H:%M}" for s in stops]
     notes.append(f"drove {o['km']:g} km, {away - there} min of it travelling" if o["km"] >= .5 else "on foot, or in someone else's car")
     if walked:
@@ -245,10 +227,10 @@ def merge_short(bs) -> list[dict]:
     return bs
 
 
-def sheet(day: str, all_clues: list[dict], places=(), off=False) -> list[dict]:
+def sheet(day: str, all_clues: list[dict], off=False) -> list[dict]:
     cs = [c for c in all_clues if c["start"].date().isoformat() == day]
     up, bed, how_up, how_bed = bounds(day, cs, off or datetime.fromisoformat(day).weekday() >= 5)
-    outs = [outing(c, cs, places) for c in cs if c["source"] == "phone"]
+    outs = [outing(c, cs) for c in cs if c["source"] == "phone"]
     out, t = [], up
     for o in outs + [None]:
         end = min(o["start"], bed) if o else bed
@@ -296,10 +278,9 @@ def main():
     ap.add_argument("--day", required=True, action="append")
     ap.add_argument("--off", action="append", default=[])
     a = ap.parse_args()
-    places = rows(Path(a.dir), "places.csv")
     cs = load(Path(a.dir) / "clues.json")
     for day in a.day:
-        bs = sheet(day, cs, places, day in a.off)
+        bs = sheet(day, cs, day in a.off)
         (Path(a.dir) / f"sheet-{day}.json").write_text(json.dumps(bs, indent=1, default=lambda x: x.isoformat()))
         print(show(day, bs), "\n")
 

@@ -4,7 +4,9 @@
     python3 clues.py --dir RUN_DIR          reads the csv files below, writes clues.json
 
     chats.csv     at,tool,folder,session     messages he typed
-    seen.csv      at,address,zone            his phone; zone home, a zone's name, or not_home
+    positions.csv at,source,lat,lon,accuracy    where his phone and his car were; source is phone or car, accuracy in metres
+    places.csv    name,lat,lon,radius        places with a name; one must be called home
+    seen.csv      at,address                 the phone's nearest street address: only to describe a place with no name yet
     car.csv       at,km                      km his car drove in the 5 minutes from `at`
     readings.csv  entity_id,at,mean,max,change    5-minute readings: appliances, his steps
     states.csv    entity_id,at,state         dishwasher, bedroom light
@@ -21,13 +23,15 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
 M = lambda n: timedelta(minutes=n)
-HOME = {"home", "Otitori"}            # the Otitori zone is his own street
-MOVING = M(8)                         # the phone reports about every 5 minutes on the move, not at all when still
+STOP = M(8)                           # this long in one spot is a stop
+SPOT = 200                            # metres: readings this close together are one spot
+VAGUE = 150                           # metres: a reading less accurate than this says nothing useful
 CHAT_GAP, CHAT_TAIL = M(15), M(5)     # from one message to the next; after the last one
 APPLIANCES = {                        # part of the entity id: name, watts that mean it's working
     "ch15_power": ("hob", 100), "ch13_power": ("oven", 300),
@@ -47,32 +51,59 @@ def clue(a, b, source, what, who="him", **extra) -> dict:
     return {"start": a, "end": b, "source": source, "who": who, "what": what, **extra}
 
 
-def street(address: str) -> str:
-    return address.replace("\n", ", ").split(",")[0].strip()
+def metres(a, b) -> float:
+    x = math.radians(b[1] - a[1]) * math.cos(math.radians((a[0] + b[0]) / 2))
+    return 6371000 * math.hypot(x, math.radians(b[0] - a[0]))
 
 
-def outings(seen, car) -> list[dict]:
-    """Each time away from home, as one clue with its stops."""
-    pts = [(ts(p["at"]), p["address"], p["zone"] in HOME) for p in seen]
+def name_of(spot, places) -> str | None:
+    near = [(metres(spot, (float(p["lat"]), float(p["lon"]))), p) for p in places]
+    near = [(m, p["name"]) for m, p in near if m <= float(p["radius"])]
+    return min(near)[1] if near else None
+
+
+def outings(positions, places, seen, car) -> list[dict]:
+    """Each time his phone was away from home, as one clue with its stops. Only coordinates decide where he was."""
+    pts = sorted((ts(p["at"]), p["source"], (float(p["lat"]), float(p["lon"]))) for p in positions
+                 if float(p["accuracy"] or 0) <= VAGUE)
+    if pts and not any(p["name"] == "home" for p in places):
+        raise ValueError("places.csv has no place called home")
+    phone = [p for p in pts if p[1] == "phone"]
     out, i = [], 0
-    while i < len(pts):
-        if pts[i][2]:
+    while i < len(phone):
+        if name_of(phone[i][2], places) == "home":
             i += 1
             continue
         j = i
-        while j + 1 < len(pts) and not pts[j + 1][2]:
+        while j + 1 < len(phone) and name_of(phone[j + 1][2], places) != "home":
             j += 1
-        back = pts[j + 1][0] if j + 1 < len(pts) else pts[j][0]
-        away = pts[i:j + 1] + [(back, "", True)]
-        stops = [{"start": a[0], "end": b[0], "at": street(a[1])} for a, b in zip(away, away[1:]) if b[0] - a[0] > MOVING]
-        if back - pts[i][0] >= M(5):              # shorter is the phone drifting over the fence
-            out.append(clue(pts[i][0], back, "phone", "away from home", stops=stops, km=0.0))
+        start, back = phone[i][0], phone[j + 1][0] if j + 1 < len(phone) else phone[j][0]
+        # the car knows better than the phone where they stopped, as long as it's with him
+        trail = [p for p in pts if start <= p[0] < back and (p[1] == "phone" or any(
+            q[1] == "phone" and abs(q[0] - p[0]) <= M(15) and metres(q[2], p[2]) <= 1000 for q in pts))]
+        stops, k = [], 0
+        while k < len(trail):
+            e = k
+            while e + 1 < len(trail) and metres(trail[k][2], trail[e + 1][2]) <= SPOT:
+                e += 1
+            until = trail[e + 1][0] if e + 1 < len(trail) else back
+            if until - trail[k][0] >= STOP:
+                spot = next((p[2] for p in reversed(trail[k:e + 1]) if p[1] == "car"), trail[e][2])
+                stops.append({"start": trail[k][0], "end": until, "lat": spot[0], "lon": spot[1],
+                              "at": name_of(spot, places), "near": nearest_address(seen, trail[k][0], until)})
+            k = e + 1
+        if back - start >= M(5):
+            out.append(clue(start, back, "phone", "away from home", stops=stops, km=0.0))
         i = j + 1
     for c in car:  # the car can report its distance well after the drive, so it belongs to the latest outing begun by then
         o = next((o for o in reversed(out) if o["start"] - M(6) <= ts(c["at"])), None)
         if o and o["start"].date() == ts(c["at"]).date():
             o["km"] = round(o["km"] + float(c["km"]), 1)
     return out
+
+
+def nearest_address(seen, a, b) -> str | None:
+    return next((s["address"].replace("\n", ", ").split(",")[0].strip() for s in seen if a - M(1) <= ts(s["at"]) < b), None)
 
 
 def chat_spells(chats) -> list[dict]:
@@ -122,7 +153,7 @@ def steps(readings) -> list[dict]:
 
 def collect(d: Path) -> list[dict]:
     readings = rows(d, "readings.csv")
-    out = outings(rows(d, "seen.csv"), rows(d, "car.csv")) + chat_spells(rows(d, "chats.csv"))
+    out = outings(rows(d, "positions.csv"), rows(d, "places.csv"), rows(d, "seen.csv"), rows(d, "car.csv")) + chat_spells(rows(d, "chats.csv"))
     out += appliance_runs(readings) + steps(readings)
     for s in rows(d, "states.csv"):
         at = ts(s["at"])
@@ -149,7 +180,7 @@ def main():
     cs = collect(d)
     (d / "clues.json").write_text(json.dumps(cs, indent=1, default=lambda x: x.isoformat()))
     for c in cs:
-        extra = "; ".join([f"{s['at']} {s['start']:%H:%M}-{s['end']:%H:%M}" for s in c.get("stops", [])]
+        extra = "; ".join([f"{s['at'] or 'near ' + str(s['near'])} {s['start']:%H:%M}-{s['end']:%H:%M}" for s in c.get("stops", [])]
                           + [f"{c[k]} {k}" for k in ("km", "steps") if c.get(k)])
         print(f"{c['start']:%a %d %H:%M}-{c['end']:%H:%M} {c['source']:9} {c['who']:4} {c['what']}{'  (' + extra + ')' if extra else ''}")
 
