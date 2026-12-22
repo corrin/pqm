@@ -4,7 +4,7 @@ Priority Queue Manager: books Corrin's tasks into his Google Calendar.
 
 - `morning.md`: the 6am cloud task "pqm morning run". It takes in yesterday's facts, runs the planner and books the week.
 - `chat.md`: the evening check-in, the 07:30 suggestion and the interruptions during the day.
-- `day.py`: builds a day from the evidence. `timeline.py` is the old version, no longer run.
+- `day.py`: builds a day from the evidence.
 - `pqm_planner.py`: the scheduler. `python3 -m unittest test_planner` runs its tests.
 - `schema.sql`: the Neon database (project `falling-boat-21480107`).
 

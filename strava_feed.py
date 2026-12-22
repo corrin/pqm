@@ -11,7 +11,8 @@ SYNC = ROOT/'strava-sync'
 
 
 def activities(end, login):
-    sys.path.insert(0, str(SYNC))
+    if not getattr(sys, "frozen", False):
+        sys.path.insert(0, str(SYNC))
     from strava_sync.activity import start_time_utc
     from strava_sync.browser import WebSession, find_browser, interactive_login
     from strava_sync.client import StravaWebClient
@@ -50,7 +51,7 @@ def activities(end, login):
 
 def workout(row, at):
     seconds = row['elapsed_time_raw']
-    sport = row.get('sport_type') or row.get('display_type')
+    sport = row['sport_type']
     if not sport or not isinstance(seconds, int) or seconds <= 0 or not isinstance(row['id'], int):
         raise ValueError('invalid workout')
     return [str(row['id']), at.isoformat(), (at+timedelta(seconds=seconds)).isoformat(), sport]

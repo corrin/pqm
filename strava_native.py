@@ -23,9 +23,7 @@ SOURCE = 'strava-chrome'
 def install():
     target = Path.home()/'Library/Application Support/Google/Chrome/NativeMessagingHosts'
     target.mkdir(exist_ok=True, parents=True)
-    entry = ROOT/'strava-native'
-    entry.write_text('#!/bin/sh\nexec "$HOME/.pqm-activity/venv/bin/python" "$HOME/.pqm-activity/strava_native.py" "$@"\n')
-    entry.chmod(0o700)
+    entry = Path("/Applications/PQM Collector.app/Contents/MacOS/PQM Collector")
     (target/(HOST+'.json')).write_text(json.dumps(dict(name=HOST, description='PQM Strava importer',
         path=str(entry), type='stdio', allowed_origins=[ORIGIN])))
 

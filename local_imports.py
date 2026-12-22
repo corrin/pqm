@@ -33,7 +33,7 @@ def whatsapp(path, start, end):
         db.execute("pragma query_only=on")
         query = """
           select m.ZSTANZAID,m.ZMESSAGEDATE,c.ZCONTACTJID,c.ZPARTNERNAME,
-                 m.ZISFROMME,coalesce(g.ZMEMBERJID,m.ZFROMJID),length(m.ZTEXT)
+                 m.ZISFROMME,case when c.ZCONTACTJID like '%@g.us' then g.ZMEMBERJID else m.ZFROMJID end,length(m.ZTEXT)
           from ZWAMESSAGE m join ZWACHATSESSION c on c.Z_PK=m.ZCHATSESSION
           left join ZWAGROUPMEMBER g on g.Z_PK=m.ZGROUPMEMBER
           where m.ZMESSAGEDATE>=? and m.ZMESSAGEDATE<?
@@ -50,7 +50,7 @@ def whatsapp(path, start, end):
             yield dict(app="whatsapp",message_id=mid,account_id="default",
                        chat_id=chat,chat=name,at=(APPLE+timedelta(seconds=sec)).isoformat(),
                        from_me=bool(mine),is_group=group,chars=size,
-                       person_id="self" if mine else sender or (None if group else chat),
+                       person_id=sender,
                        person=name if not mine and not group else None)
 
 

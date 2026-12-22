@@ -46,7 +46,7 @@ def foreground():
         kernel.CloseHandle(process)
 
 
-if __name__ == '__main__':
+def sample():
     with sqlite3.connect(ROOT/'foreground.db') as db:
         db.execute('create table if not exists samples(at text primary key, file_id text, app text)')
         while True:
@@ -58,3 +58,7 @@ if __name__ == '__main__':
                 db.execute('insert into samples values(?,?,?)', (datetime.now(UTC).isoformat(), *item))
                 db.commit()
             time.sleep(15)
+
+
+if __name__ == "__main__":
+    sample()

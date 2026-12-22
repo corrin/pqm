@@ -1,6 +1,5 @@
 """Inspect WeChat AX structural metadata without reading chat text or clicking controls."""
 import json
-import os
 import time
 from collections import Counter, deque
 from pathlib import Path
@@ -65,16 +64,16 @@ def inspect():
 
 
 def publish(data):
-    tmp = ROOT/"wechat-probe.tmp"
+    tmp = ROOT/"wechat.tmp"
     tmp.write_text(json.dumps(dict(data,checked=time.time())))
-    tmp.replace(ROOT/"wechat-probe.json")
+    tmp.replace(ROOT/"wechat.json")
 
-
-if __name__ == "__main__":
-    os.umask(0o077)
-    for n in range(90):
-        if AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt:n==0}):
-            publish(inspect())
-        else:
-            publish({"state":"AccessibilityRequired"})
-        time.sleep(10)
+def check(prompt=False):
+    if not AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt:prompt}):
+        publish({"state":"AccessibilityRequired"})
+        return "AccessibilityRequired"
+    info = inspect()
+    publish(info)
+    if info["state"] != "Inspected":
+        return info["state"]
+    return "NoMessageIdentifiers" if info["counts"].get("bubble") else "NoMessageRows"

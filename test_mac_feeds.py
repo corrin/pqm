@@ -9,6 +9,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from activity_watch import attempts, due
+from pqm_mac import window
 from collector import START, APPLE
 from facebook_feed import fact, flush
 from facebook_session import messenger_open
@@ -20,6 +21,12 @@ class Feeds(unittest.TestCase):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
         self.path = Path(td.name)/"data"
+
+    def test_morning_slots(self):
+        for job,minute in (("collector",25),("activity",15),("imports",35)):
+            tick = START+timedelta(hours=5,minutes=minute)
+            self.assertNotEqual(window(job,tick-timedelta(seconds=1)),window(job,tick))
+            self.assertEqual(window(job,tick),window(job,tick+timedelta(minutes=2)))
 
     def test_signal_failure_and_recovery(self):
         state = {k:dict(checked=START.isoformat()) for k in ("apple","signal","calls")}

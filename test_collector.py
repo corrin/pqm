@@ -4,11 +4,11 @@ import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from collector import START, Writer, micros, visits
-from recorder import Recorder
+from recorder import Recorder, collect
 from strava_feed import workout
 from workouts import workouts
 
@@ -37,6 +37,13 @@ class Collection(unittest.TestCase):
                 list(visits(p,end,'other'))
             row, = visits(p,end,'mine')
             self.assertEqual(row,['1','2026-12-14T11:00:00+00:00','chrome:1','example.co.nz',None,0,1234567])
+
+    def test_recorder_unreachable(self):
+        writer = Mock()
+        with patch("recorder.Recorder",side_effect=ConnectionError), self.assertRaises(ConnectionError):
+            collect(writer,[{"id":"a"},{"id":"b"}],START,lambda fn,*args:fn(*args))
+        self.assertEqual([(c.args[0],c.args[3][-1]) for c in writer.send.call_args_list],
+                         [("a","ConnectionError"),("b","ConnectionError")])
 
     def test_recorder_pages(self):
         ha = object.__new__(Recorder)

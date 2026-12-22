@@ -6,14 +6,14 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from collector import ROOT, START, read
+from collector import MAC, ROOT, START, read
 
 
 class Recorder:
     def __init__(self, client):
         self.client = client
         endpoint = ROOT/'ha-endpoint'
-        self.url = (endpoint.read_text().strip() if endpoint.exists() else
+        self.url = (endpoint.read_text().strip() if MAC else
                     read(Path.home()/'.claude.json')['mcpServers']['home-assistant']['url'])
         if urlsplit(self.url).hostname not in ('homeassistant.corrin.cmeconnect.com','192.168.50.144'):
             raise ValueError('unexpected recorder')
@@ -64,12 +64,23 @@ class Recorder:
 
 def collect(writer, sensors, end, run):
     with httpx.Client(headers={'Accept':'application/json, text/event-stream'}, timeout=90, trust_env=False) as c:
-        ha = Recorder(c)
+        start = max(START,end-timedelta(days=10))
+        try:
+            ha = Recorder(c)
+        except Exception as exc:
+            for sensor in sensors:
+                run(writer.send,sensor['id'],'Home Assistant','scan',
+                    [start.isoformat(),end.isoformat(),0,type(exc).__name__])
+            raise
         for sensor in sensors:
             def one():
-                entries = ha.tool('ha_get_entity', unique_id=sensor['unique_id'], platform=sensor['platform'])
-                entry, = [e for e in entries['entity_entries'] if e['id']==sensor['id']]
-                name = entry['entity_id']
-                start = max(START, end-timedelta(days=10))
+                try:
+                    entries = ha.tool('ha_get_entity', unique_id=sensor['unique_id'], platform=sensor['platform'])
+                    entry, = [e for e in entries['entity_entries'] if e['id']==sensor['id']]
+                    name = entry['entity_id']
+                except Exception as exc:
+                    writer.send(sensor['id'],'Home Assistant','scan',
+                                [start.isoformat(),end.isoformat(),0,type(exc).__name__])
+                    raise
                 writer.scan(entry['id'], name, 'ha', ha.rows(name,start,end), start, end)
             run(one)

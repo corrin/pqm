@@ -1,8 +1,6 @@
-"""Check the signed collector's acknowledgements without needing its privacy grants."""
+"""Publish source checkpoints and failures from PQM Collector."""
 import json
 import os
-import subprocess
-import time
 from datetime import datetime, UTC, timedelta
 
 import httpx
@@ -34,6 +32,8 @@ def attempts(state, lines):
 
 
 def snapshot():
+    if not (ROOT/"runs.log").exists():
+        return {}
     with (ROOT/"runs.log").open("rb") as f:
         f.seek(max(0, os.fstat(f.fileno()).st_size-32768))
         lines = f.read().decode(errors="replace").splitlines()
@@ -52,18 +52,8 @@ def due(results, now):
     return False
 
 
-def main():
-    os.umask(0o077)
+def report():
     results = snapshot()
-    if due(results, datetime.now(UTC)):
-        target = f"gui/{os.getuid()}/local.pqm.activity"
-        subprocess.run(["launchctl","kickstart",target], check=True)
-        for _ in range(60):
-            time.sleep(2)
-            job = subprocess.check_output(["launchctl","print",target], text=True)
-            if "state = running" not in job:
-                break
-        results = snapshot()
     cache = ROOT/"activity-reported.json"
     sent = read(cache) if cache.exists() else {}
     failed = False
@@ -80,7 +70,3 @@ def main():
                 tmp.write_text(json.dumps(sent))
                 tmp.replace(cache)
     return int(failed)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

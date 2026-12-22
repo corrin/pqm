@@ -7,6 +7,7 @@ import threading
 from contextlib import closing, redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
 from time import monotonic
+from pathlib import Path
 
 import httpx
 
@@ -61,7 +62,7 @@ def listen(writer, client):
         if not (ROOT/"facebook-owner").is_file():
             raise SignInRequired("Sign in required")
         account, auth = session()
-        binary = ROOT/"facebook-env/bridge-updated"
+        binary = Path(sys._MEIPASS)/"bridge-updated" if getattr(sys,"frozen",False) else ROOT/"facebook-env/bridge-updated"
         listener = listeningE2EEEvent({"cookieFacebook":auth},
                     binary_path=str(binary),
                     e2ee_memory_only=False, device_path=str(ROOT/"facebook-device.db"))

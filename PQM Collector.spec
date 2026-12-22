@@ -1,5 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_data_files
+from pathlib import Path
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 from PyInstaller.utils.hooks import copy_metadata
 
 datas = []
@@ -7,12 +8,13 @@ datas += collect_data_files('sigexport')
 datas += copy_metadata('signal-export')
 
 
+root = Path.home()/".pqm-activity"
 a = Analysis(
-    ['mac_activity.py'],
-    pathex=[],
-    binaries=[],
+    ['pqm_mac.py'],
+    pathex=[str(root/"strava-sync")],
+    binaries=[(str(root/"facebook-env/bridge-updated"),"."), (str(root/"pqm-display"),".")],
     datas=datas,
-    hiddenimports=[],
+    hiddenimports=collect_submodules("fbchat_v2") + ["playwright.sync_api"],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -52,5 +54,6 @@ app = BUNDLE(
     coll,
     name='PQM Collector.app',
     icon=None,
+    info_plist=dict(LSUIElement=True, NSLocalNetworkUsageDescription="PQM reads enrolled Home Assistant sensors on this network.", NSContactsUsageDescription="PQM resolves observed call and message handles to contact IDs."),
     bundle_identifier='nz.corrin.pqm.collector',
 )

@@ -62,6 +62,8 @@ j(k, v) as (
         from ai_chats.messages m join ai_chats.sessions s on s.id = m.session_id
         join thing_ids i on i.source = 'folder' and i.source_id = s.computer || '|' || s.folder, t, nz
         where m.at >= t.a and m.at < t.b and m.origin !~ '^(sdk|exec|subagent)' and m.origin not like '%:%')
+    union all select 'events', (select jsonb_agg(jsonb_strip_nulls(to_jsonb(e)) order by e.at,e.id)
+        from activity.events e,t where e.at>=t.a and e.at<t.b)
     union all select 'visits', (select jsonb_agg(jsonb_build_object('id', v.machine || '|' || v.source || '|' || v.event_id || '|' || extract(epoch from v.at), 'at', to_char(v.at at time zone 'Pacific/Auckland', f), 'site', v.app)) from v, nz)
     union all select 'exercise', (select jsonb_agg(jsonb_build_object('source', e.source, 'source_id', e.source_id, 'start', to_char(e.start_at at time zone 'Pacific/Auckland', f), 'end', to_char(e.end_at at time zone 'Pacific/Auckland', f), 'sport', e.label))
         from exercise e, t, nz where e.start_at >= t.a and e.start_at < t.b)
@@ -86,15 +88,7 @@ begin
     return v;
 end $$;
 
--- What the planner counts, best source first: a built day, else the old timeline, else time_log's estimates.
-create or replace view time_counted as
-select t.id, t.day, t.minutes, t.node_id, t.kind, t.source, t.source_ref, t.note, t.created_at, t.project_id from time_log t
-where not exists (select from timeline l where l.day = t.day) and not exists (select from day_sheets s where s.day = t.day)
-  and not (t.source = 'email' and exists (select from time_log a where a.source = 'ai' and a.day = t.day and a.project_id = t.project_id))
-union all
-select id, day, minutes, node_id, counts_as, 'timeline', 'timeline/' || id, what, built_at, project_id from timeline_now n
-where certainty <> 'unknown' and project_id is not null and not exists (select from day_sheets s where s.day = n.day)
-union all
+create or replace view time_counted(id,day,minutes,node_id,kind,source,source_ref,note,created_at,project_id) as
 select t.id, t.day, t.minutes, case when t.todoist_id = t.project_id then 'project:' else 'task:' end || t.todoist_id, t.kind, 'day', 'day_time/' || t.id,
        null::text, s.built_at, t.project_id
 from day_time_now t join day_sheets s using (day, version) where t.status = 'assigned' and t.project_id is not null
@@ -103,12 +97,7 @@ from day_time_now t join day_sheets s using (day, version) where t.status = 'ass
 create or replace view coverage as
 select least(1, coalesce(sum(minutes), 0) / (28 * 930)::numeric) as share from (
     select minutes from day_time_now where status <> 'unknown' and day >= (now() at time zone 'Pacific/Auckland')::date - 28
-    union all
-    select minutes from timeline_now n where certainty <> 'unknown' and day >= (now() at time zone 'Pacific/Auckland')::date - 28
-      and day < (now() at time zone 'Pacific/Auckland')::date and not exists (select from day_sheets s where s.day = n.day)
-    union all
-    select t.minutes from time_log t where t.day >= (now() at time zone 'Pacific/Auckland')::date - 28
-      and not exists (select from timeline l where l.day = t.day) and not exists (select from day_sheets s where s.day = t.day)) x;
+) x;
 
 -- The week, Monday to Sunday, is what counts: a day with none of something is fine if the week still gets there.
 -- short_min: what neither the days so far nor the bookings to come will cover. Below zero: more than the target.

@@ -14,7 +14,6 @@ from pathlib import Path
 import httpx
 import typedstream
 
-os.environ["CHATLOG_DATA"] = str(Path.home()/".pqm-activity")
 from activity import DATA, collect
 
 LIB = Path.home() / "Library"
@@ -56,7 +55,7 @@ def messages(start, end):
             service, mid, ns, cid, title, style, mine, own, other, length, blob = row
             yield dict(app=service.lower(), account_id="default", message_id=mid,
                        at=(APPLE+timedelta(microseconds=ns//1000)).isoformat(),
-                       chat_id=cid or "unlinked/"+mid, chat=title or None,
+                       chat_id=cid, chat=title or None,
                        person_id=own if mine else other, person=None, from_me=bool(mine),
                        is_group={43: True, 45: False}.get(style), chars=chars(length, blob))
 
@@ -107,7 +106,7 @@ def signal_messages(start, end):
             mine = direction == "outgoing"
             yield dict(app="signal", message_id=mid, account_id="default", chat_id=cid,
                        at=datetime.fromtimestamp(ms/1000, UTC).isoformat(),
-                       chat=name or profile, person_id=sender or ("self" if mine else None),
+                       chat=name if kind=="group" else profile, person_id=sender,
                        person=person, from_me=mine, is_group={"group":True,"private":False}.get(kind),
                        chars=length)
 
@@ -147,7 +146,7 @@ def main():
     raise SystemExit(int(failed))
 
 
-if __name__ == "__main__":
+def run():
     os.umask(0o077)
     with (DATA/"runs.log").open("a", buffering=1) as log, redirect_stdout(log), redirect_stderr(log):
         print(datetime.now(UTC).isoformat(), os.getpid(), "authorization" if "--authorize" in sys.argv else "background")
@@ -156,3 +155,7 @@ if __name__ == "__main__":
         except Exception as exc:
             print(type(exc).__name__)
             raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    run()

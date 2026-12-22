@@ -116,17 +116,6 @@ create table whereabouts.car (           -- km his car drove in the 5 minutes fr
 
 create extension if not exists btree_gist;
 
--- What a place or a folder means to pqm. Looked up or asked once, then known.
-create table known (
-    kind        text not null check (kind in ('address', 'folder')),
-    pattern     text not null,           -- found anywhere in the address or folder; the longest match wins
-    name        text not null,
-    node_id     text,                    -- task:<todoist id>; null when it belongs to no project (his day job)
-    project_id  text,                    -- its top-level Todoist project
-    counts_as   text not null default 'work' check (counts_as in ('work', 'rest')),
-    primary key (kind, pattern)
-);
-
 -- What he said about his time. Only ever added to; where two rows overlap the later one is right.
 create table told (
     id          serial primary key,
@@ -139,50 +128,6 @@ create table told (
     counts_as   text not null default 'work' check (counts_as in ('work', 'rest'))
 );
 
--- Each day from waking to bed, built by the 6am run from every source at once (timeline.py drafts it).
--- Building a day again adds a version; `timeline_now` is the newest. Within a version no two rows overlap, so
--- nothing counts twice. certainty: solid = measured, likely = follows from it, told = he said so,
--- unknown = nobody knows yet. Unknown is never zero.
-create table timeline (
-    id          serial primary key,
-    day         date not null,
-    version     int not null,
-    start_at    timestamptz not null,
-    end_at      timestamptz not null check (end_at > start_at),
-    what        text not null,
-    node_id     text,
-    project_id  text,
-    counts_as   text not null default 'work' check (counts_as in ('work', 'rest')),
-    basis       text not null default '',
-    certainty   text not null check (certainty in ('solid', 'likely', 'told', 'unknown')),
-    built_at    timestamptz not null default now(),
-    exclude using gist (day with =, version with =, tstzrange(start_at, end_at) with &&)
-);
-create view timeline_now as
-select t.*, extract(epoch from end_at - start_at) / 60 as minutes
-from timeline t where version = (select max(version) from timeline l where l.day = t.day);
-
--- What the planner counts: the timeline where there is one, else time_log's older estimates.
-create or replace view time_counted as
-select id, day, minutes, node_id, kind, source, source_ref, note, created_at, project_id from time_log t
-where not exists (select from timeline l where l.day = t.day)
-  and not (source = 'email' and exists (select from time_log a
-           where a.source = 'ai' and a.day = t.day and a.project_id = t.project_id))
-union all
-select id, day, minutes, node_id, counts_as, 'timeline', 'timeline/' || id, what, built_at, project_id
-from timeline_now where certainty <> 'unknown' and project_id is not null;
-
--- How much of the last 4 weeks' waking time (15.5 hours a day) is accounted for, 0 to 1. The planner lets the log
--- move his percentages only this far.
-create view coverage as
-select least(1, coalesce(sum(minutes), 0) / (28 * 930)) as share from (
-    select minutes from timeline_now
-    where certainty <> 'unknown' and day >= (now() at time zone 'Pacific/Auckland')::date - 28
-      and day < (now() at time zone 'Pacific/Auckland')::date
-    union all
-    select minutes from time_log t where day >= (now() at time zone 'Pacific/Auckland')::date - 28
-      and not exists (select from timeline l where l.day = t.day)) x;
-
 -- What pqm said to him unasked during the day, so it doesn't repeat itself and can learn what works.
 create table nudges (
     id      serial primary key,
@@ -192,7 +137,7 @@ create table nudges (
     result  text                         -- what happened: did it, ignored, said why not
 );
 
--- Places by their coordinates; radius in metres. This replaces the address rows in `known`.
+-- Places by their coordinates; radius in metres.
 create table places (
     name        text primary key,        -- one must be called home
     lat         numeric not null,

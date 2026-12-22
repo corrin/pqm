@@ -43,7 +43,8 @@ def build(d: Path, day: str, off: bool) -> dict:
     for x in facts["told"]:
         x["todoist_id"] = x["todoist_id"] or (t["rest_id"] if x["kind"] == "rest" else None)
     for name, rows in facts.items():
-        put(f"{name}.json", rows)
+        if name != "events":
+            put(f"{name}.json", rows)
     put("tree.json", t)
     cs, f = collect(d)
     put("clues.json", cs)
@@ -53,6 +54,7 @@ def build(d: Path, day: str, off: bool) -> dict:
     sheet = Day(day, cs, off)
     blocks, ends = sheet.sheet()
     full = written(day, blocks, ends, sheet.questions(blocks), cs, f.things)
+    full["events"] = facts["events"]
     put(f"sheet-{day}.json", full)
     rows = assign([full], facts["links"], t, [c for c in read(d / "contacts.json", []) if c["day"] == day])
     put("assigned.json", rows)
