@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "PQM Strava",
+  "version": "1.0.0",
+  "description": "Read my Strava activity times and sports for PQM on this Mac.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmNalFA56COuJ8E6lQkC1M4qSGMoM05WOsMibiIIXOGc3OTJgnb1vf/TQdNRIBt8oiENLcAv7RNuwdDH58sZgbt+HoZcgD57sHzMaDKCtbE67sUl2clRG7142pVHjlAHR+awgriexPqgOWb19yjTQ3rew0xRxq10ym+PrKAsoeIS9WOykVvDkWPqrsUedNitKduIo2fC6IC9GMNkrT3nvmzcQ7l7W9JMOkEbHazecPVUXUMQ0Q3Zb4gcBoyynExfiFt3WDwBCSIh/56LKQdB2F9u1tGNUu8tCwQl2dV2wURLWhlqoAE88gMBF2jXV+rRCgTDHOW6QhKEsTIyXFqlzCQIDAQAB",
+  "permissions": [
+    "alarms",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://www.strava.com/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "Check Strava and sync workouts"
+  }
+}
