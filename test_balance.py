@@ -1,5 +1,6 @@
 """Run: python3 -m unittest test_balance"""
 import unittest
+import unittest.mock
 
 from assign import assign
 from balance import balance
@@ -44,21 +45,29 @@ class BalanceTest(unittest.TestCase):
         self.assertEqual((s["fun"], s["friends"]), ("under", "not known"))
         self.assertEqual(look(had("ha", 200), had("home", 600), {**blank(500), "by": {"site": "a.com"}})[1]["fun"], "not known")
 
-    def test_ids_decide_and_a_gap_names_what_needs_a_link(self):
-        sheet = {"day": "2026-12-20", "blocks": [
-            {"start": "a", "kind": "computer", "minutes": 60, "place": None, "sport": None, "workspaces": [{"thing_id": 1, "name": "x", "minutes": 40}], "sites": [{"site": "a.com", "minutes": 20}]},
-            {"start": "b", "kind": "exercise", "minutes": 30, "place": None, "sport": "Ride", "workspaces": [], "sites": []},
-            {"start": "c", "kind": "dinner", "minutes": 50, "place": None, "sport": None, "workspaces": [], "sites": []}]}
-        rows = assign([sheet], [{"thing_id": 1, "todoist_id": "ha"}, {"sport": "Ride", "todoist_id": "exercise"}], TREE)
-        self.assertEqual([(r["minutes"], r["status"], r["todoist_id"]) for r in rows],
-                         [(40, "assigned", "ha"), (20, "unknown", None), (30, "assigned", "exercise"), (50, "outside", None)])
-        self.assertEqual(balance(rows, TREE)["needs_a_link"], [{"by": {"site": "a.com"}, "minutes": 20}])
+    def test_only_linked_purposes_get_time(self):
+        start = "2026-12-22T10:"
+        p = {"session_id": 23, "first_at": start+"10", "start": start+"10", "end": start+"30", "todoist_id": "ha"}
+        sheet = {"day": "2026-12-22", "purposes": [p], "blocks": [
+            {"start": start+"00", "end": start+"50", "kind": "computer", "minutes": 50,
+             "workspaces": [{"thing_id": 1, "minutes": 50}], "sites": []},
+            {"start": "2026-12-22T11:00", "kind": "exercise", "minutes": 30, "sport": "Ride"}]}
+        rows = assign([sheet], [{"thing_id": 1, "todoist_id": "matt"}, {"sport": "Ride", "todoist_id": "exercise"}], TREE)
+        self.assertEqual([(r["minutes"],r["todoist_id"]) for r in rows],
+                         [(10,None),(20,"ha"),(20,None),(30,"exercise")])
+        self.assertEqual(rows[1]["by"]["session_id"],23)
+        sheet["purposes"] = [p,p]
+        with self.assertRaises(ValueError):
+            assign([sheet], [], TREE)
+        for goal in ("friends","exercise"):
+            sheet["purposes"] = [dict(p, todoist_id="matt" if goal=="friends" else goal)]
+            with unittest.mock.patch("assign."+goal.upper(),goal), self.assertRaises(ValueError):
+                assign([sheet], [], TREE)
 
-    def test_a_friend_he_wrote_to_counts_once_a_day_and_what_he_said_counts_as_he_said(self):
-        mail = {"day": "2026-12-22", "start": "x", "minutes": 5, "todoist_id": "matt", "by": {"gmail": "1a"}}
+    def test_reported_time_together_counts(self):
         told = {"day": "2026-12-22", "blocks": [{"start": "a", "kind": "told", "minutes": 90, "told": {"todoist_id": "colin", "kind": "rest"}}]}
-        rows = assign([told], [], TREE, [mail, {**mail, "by": {"gmail": "2b"}}])
-        self.assertEqual([(r["todoist_id"], r["project_id"], r["minutes"], r["kind"]) for r in rows], [("colin", "home", 90, "rest"), ("matt", "home", 5, "work")])
+        rows = assign([told], [], TREE)
+        self.assertEqual([(r["todoist_id"],r["minutes"]) for r in rows],[("colin",90)])
 
     def test_rest_adds_up_on_its_own_but_keeps_its_project(self):
         told = lambda i: {"day": "2026-12-22", "blocks": [{"start": "a", "kind": "told", "minutes": 90, "told": {"todoist_id": i, "kind": "rest"}}]}

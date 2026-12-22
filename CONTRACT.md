@@ -42,6 +42,10 @@ Someone can pick any day from 15 December and answer the questions above from th
 
 ## Collector handoff
 
+Apply `purpose.sql` after the chat and activities schemas, before `live.sql`. Planner interpretations belong in `session_purpose`. Anchor each to the actual session ID and first and last prompt timestamps on one NZ day. Keep the intended purpose, observed activity, proposed allocation and possible outcome separate. Store short descriptions only. Use an activity ID only after establishing the budget it belongs to. A change of subject needs another row. The coding hooks supply timestamps and IDs only. An unreviewed session has no automatic classification.
+
+`purpose_timeline(day)` estimates between adjacent prompts in the same annotated stretch up to 15 minutes apart. Day building clips estimates to computer blocks. `purpose-DAY.html` includes the proposed allocations, gaps and review topics. Only explicit activity links can allocate that time in the planner. A browser visit, message, place or project label alone does not demonstrate time spent exercising or socialising.
+
 Cloud chat reviews use `chat_reviews.sql` in Neon. The provider and NZ day identify a summary. Native conversation IDs are optional. A missing ID leaves the lead unlinked. These summaries live outside raw event tables and stay off the Mac. See `chat_review.md` for coverage and the morning handoff.
 
 The signed collector opens the shared review prompt in the dedicated Claude Chrome profile at 05:12 NZ. Claude searches its own history and submits summaries to Neon. The collector checks the focused draft, conversation navigation and receipt count. Browser content can be cached by Chrome. No conversation history is exported to the collector. The Mac needs a signed-in GUI session, Accessibility permission, a current Claude login and the Neon connector in Claude.

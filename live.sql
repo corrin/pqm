@@ -45,7 +45,23 @@ l as (   -- a light: the first and last few changes are what getting up and goin
 v as (select distinct on (date_bin('1 min', c.at, '2026-01-01'), c.app) c.* from collector.screen c, t
     where c.source like 'chrome/%' and c.at >= t.a and c.at < t.b order by date_bin('1 min', c.at, '2026-01-01'), c.app, c.at),
 j(k, v) as (
-    select 'things', (select jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'name', name)) from things)
+    select 'purposes', (select jsonb_agg(jsonb_build_object(
+        'session_id', p.session_id, 'first_at', p.first_at, 'purpose', p.purpose, 'activity', p.activity,
+        'allocation', p.allocation, 'outcome', p.outcome, 'todoist_id', a.todoist_id,
+        'start', to_char(lower(span) at time zone 'Pacific/Auckland', f),
+        'end', to_char(upper(span) at time zone 'Pacific/Auckland', f)) order by lower(span))
+        from purpose_spans(d) p join session_purpose n using(session_id,first_at)
+        left join activities a on a.id=n.activity_id cross join lateral unnest(p.spans) span cross join nz)
+    union all select 'review_topics', (select jsonb_agg(jsonb_build_object('provider',r.provider,
+        'source_id',item->>'source_id','topic',item->>'topic','visits',v.hits,
+        'first_visit',v.first_visit,'last_visit',v.last_visit) order by r.provider,ord)
+        from chat_reviews r cross join lateral jsonb_array_elements(r.items) with ordinality q(item,ord)
+        cross join lateral (select count(*) hits,
+          to_char(min(at) at time zone 'Pacific/Auckland','HH24:MI:SS') first_visit,
+          to_char(max(at) at time zone 'Pacific/Auckland','HH24:MI:SS') last_visit
+          from collector.screen,t where at>=t.a and at<t.b and chat_tool=r.provider
+            and chat_uuid::text=item->>'source_id') v where r.day=d)
+    union all select 'things', (select jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'name', name)) from things)
     union all select 'roles', (select jsonb_agg(to_jsonb(x)) from roles x)
     union all select 'place_areas', (select jsonb_agg(to_jsonb(x)) from place_areas x)
     union all select 'sensors', (select jsonb_agg(jsonb_build_object('id', id, 'metric_id', metric_id, 'thing_id', thing_id, 'working_above', working_above)) from home.sensors)

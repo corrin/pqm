@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """Node 3 of the pipeline: whose time was it? Puts each block of the day sheets against one Todoist id.
 
-    python3 assign.py --dir RUN_DIR          reads sheet-*.json, links.json, tree.json and contacts.json, writes assigned.json
+    python3 assign.py --dir RUN_DIR          reads sheet-*.json, links.json, tree.json, writes assigned.json
 
 links.json: [{"thing_id": 13, "todoist_id": "..."}, {"sport": "Ride", "todoist_id": "..."}, {"site": "a.com", "todoist_id": "..."}]
-contacts.json (may be missing): [{"day", "start", "minutes", "todoist_id", "by": {"gmail": "<message id>"}}], each time he was in
-  touch with a friend, which no block can show. Several with one person in a day count once.
 Each row of assigned.json: {day, start, minutes, todoist_id, project_id, branch_ids, kind, status, by}
   branch_ids  the id and everything above it, so any branch can add up its own time. Rest stands apart from the project it sits in
   status  assigned   todoist_id says what it was for
           outside    getting up and dinner: not anyone's to plan
           unknown    nothing links it to anything yet; `by` is what needs a link, or null when nothing shows what he did
   kind    rest or work: rest is anything in the rest branch, or what he said was rest
-  by      the id that decided it: {"thing_id": 13}, {"sport": "Ride"}, {"site": "a.com"}, {"gmail": "..."} or {"told": true}
+  by      the id that decided it: {"thing_id": 13}, {"sport": "Ride"}, {"site": "a.com"}, {"session_id": 12, "first_at": "..."} or {"told": true}
 It matches ids and nothing else, and never decides whether an amount is too much or too little.
 """
 from __future__ import annotations
@@ -20,11 +18,35 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from datetime import datetime
+
+FRIENDS = "6hgGRXcg6QQ6cMw9"
+EXERCISE = "6hgGRXhvm5Hc4XJ9"
 
 OUTSIDE = ("getting up", "dinner")
 
 
-def assign(sheets: list[dict], links: list[dict], tree: dict, contacts=()) -> list[dict]:
+def portions(b, spans):
+    """Clip the single stream of estimated intervals and keep every gap explicit."""
+    begin, finish = (datetime.fromisoformat(b[k]) for k in ('start','end'))
+    cursor = begin
+    for p in spans:
+        a = max(begin, datetime.fromisoformat(p['start']))
+        z = min(finish, datetime.fromisoformat(p['end']))
+        if a >= z:
+            continue
+        if a < cursor:
+            raise ValueError('Overlapping purpose estimates')
+        if a > cursor:
+            yield cursor, a, None
+        yield a, z, p
+        cursor = z
+    if cursor < finish:
+        yield cursor, finish, None
+
+
+
+def assign(sheets: list[dict], links: list[dict], tree: dict) -> list[dict]:
     nodes, to = {n["id"]: n for n in tree["nodes"]}, {}
     for l in links:
         [key] = [(k, l[k]) for k in ("thing_id", "sport", "site") if k in l]
@@ -46,6 +68,8 @@ def assign(sheets: list[dict], links: list[dict], tree: dict, contacts=()) -> li
                     "kind": kind or ("rest" if tree["rest_id"] in up else "work"), "status": status or ("assigned" if got else "unknown"), "by": by})
 
     def row(s, b, minutes, key=None, status=None):
+        if b["kind"] != "exercise" and {FRIENDS, EXERCISE}.intersection(line(to.get(key))):
+            raise ValueError("Location alone cannot establish social or exercise minutes")
         add(s["day"], b["start"], minutes, to.get(key), {key[0]: key[1]} if key else None, status)
 
     for s in sheets:
@@ -55,19 +79,16 @@ def assign(sheets: list[dict], links: list[dict], tree: dict, contacts=()) -> li
             elif b["kind"] == "told":
                 add(s["day"], b["start"], b["minutes"], b["told"]["todoist_id"], {"told": True}, kind=b["told"]["kind"])
             elif b["kind"] == "computer":
-                for w in b["workspaces"]:
-                    row(s, b, w["minutes"], ("thing_id", w["thing_id"]))
-                for w in b["sites"]:
-                    row(s, b, w["minutes"], ("site", w["site"]))
+                for a, z, p in portions(b, s["purposes"]):
+                    got = p["todoist_id"] if p else None
+                    if {FRIENDS, EXERCISE}.intersection(line(got)):
+                        raise ValueError("A computer session cannot establish social or exercise minutes")
+                    by = {"session_id": p["session_id"], "first_at": p["first_at"]} if p else {"screen": True}
+                    add(s["day"], a.isoformat(), (z-a).total_seconds()/60, got, by)
             elif b["kind"] == "exercise":
                 row(s, b, b["minutes"], ("sport", b["sport"]))
             else:
                 row(s, b, b["minutes"], ("thing_id", b["place"]["thing_id"]) if b["place"] else None)
-    seen = set()
-    for c in contacts:
-        if (c["day"], c["todoist_id"]) not in seen:
-            seen.add((c["day"], c["todoist_id"]))
-            add(c["day"], c["start"], c["minutes"], c["todoist_id"], c["by"])
     return out
 
 
@@ -80,7 +101,7 @@ def main():
     ap.add_argument("--dir", required=True)
     d = Path(ap.parse_args().dir)
     sheets = [json.loads(p.read_text()) for p in sorted(d.glob("sheet-????-??-??.json"))]
-    (d / "assigned.json").write_text(json.dumps(assign(sheets, read(d / "links.json"), read(d / "tree.json"), read(d / "contacts.json", [])), indent=1))
+    (d / "assigned.json").write_text(json.dumps(assign(sheets, read(d / "links.json"), read(d / "tree.json")), indent=1))
     print(d / "assigned.json")
 
 

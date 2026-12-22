@@ -90,9 +90,9 @@ class SheetTest(unittest.TestCase):
         for sport in ("Swim", "WeightTraining"):
             self.assertIn(("20:06", "20:51", "exercise"), self.go(TUE, WORK + [c(TUE, "20:06", "20:51", "exercise", sport=sport)])[0])
 
-    def test_out_on_foot_to_nowhere_in_particular_is_a_walk(self):
+    def test_walking_speed_alone_does_not_establish_exercise(self):
         _, bs = self.go(TUE, WORK + trip(TUE, "19:39", "20:03", ("19:45", "20:00", None), on_foot=True))
-        self.assertIn(("exercise", "Walk"), [(b["kind"], b["sport"]) for b in bs])
+        self.assertIn(("away", None), [(b["kind"], b["sport"]) for b in bs])
 
     def test_a_ride_is_the_block_not_somewhere_he_was(self):
         ride = c(SUN, "10:05", "11:30", "exercise", sport="Ride")

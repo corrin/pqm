@@ -4,7 +4,7 @@
     python3 day.py --dir RUN_DIR --day 2026-12-21 [--off]
 
 Reads input.json (`select day_input(day)`, saved as it comes), tasks.tsv and projects.tsv (the planner's own inputs), and, when there
-are any, contacts.json (assign.py) and done.json (clues.py). Writes saved.json, for `select save_day(...)`.
+are any, done.json (clues.py). Writes saved.json, for `select save_day(...)`.
 --off: he isn't at work that day. Weekends are known.
 """
 from __future__ import annotations
@@ -14,7 +14,8 @@ import json
 from pathlib import Path
 
 from daily_report import render
-from assign import assign, read
+from purpose_report import render_purposes
+from assign import assign
 from balance import balance
 from clues import collect, load
 from daysheet import Day, written
@@ -56,9 +57,11 @@ def build(d: Path, day: str, off: bool) -> dict:
     sheet = Day(day, cs, off)
     blocks, ends = sheet.sheet()
     full = written(day, blocks, ends, sheet.questions(blocks), cs, f.things)
+    full["purposes"] = facts["purposes"]
+    render_purposes(day, full["blocks"], full["purposes"], facts["review_topics"], d/f"purpose-{day}.html")
     full["events"] = facts["events"]
     put(f"sheet-{day}.json", full)
-    rows = assign([full], facts["links"], t, [c for c in read(d / "contacts.json", []) if c["day"] == day])
+    rows = assign([full], facts["links"], t)
     put("assigned.json", rows)
     put("balance.json", balance(rows, t))
     # Only what can't be looked up again: names come from the ids, and the evidence from day_input.

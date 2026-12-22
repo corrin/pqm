@@ -92,8 +92,8 @@ class Day:
         ev.update({c["id"]: 0 for c in self.of("chat", "browsing", "exercise") if overlap(o["start"], o["end"], c["start"], c["end"])})
         place = max(at_place, key=at_place.get, default=None)
         sport = [c for c in self.of("exercise") if overlap(o["start"], o["end"], c["start"], c["end"]) * 2 >= o["end"] - o["start"]]
-        if sport or (o.get("on_foot") and place is None):
-            return block(o["start"], o["end"], "exercise", ev, place, sport[0]["sport"] if sport else "Walk")
+        if sport:
+            return block(o["start"], o["end"], "exercise", ev, place, sport[0]["sport"])
         return block(o["start"], o["end"], "away", ev, place)
 
     def sittings(self, a, b, *kinds) -> list[dict]:
