@@ -74,30 +74,34 @@ class SheetTest(unittest.TestCase):
         rows, _ = self.go(SUN, [chat(SUN, "13:00", "17:08"), heat(SUN, "17:30", "18:15"), heat(SUN, "17:30", "19:35", OVEN), chat(SUN, "19:01", "22:00")])
         self.assertIn(("17:30", "19:01", "dinner"), rows)
 
+    def test_browsing_while_it_cooks_is_still_dinner(self):
+        rows, _ = self.go(TUE, WORK + [heat(TUE, "17:50", "19:40"), c(TUE, "18:20", "18:45", "browsing", site="a.com")])
+        self.assertIn(("17:50", "20:15", "dinner"), rows)
+
     def test_no_dinner_without_cooking(self):
         self.assertNotIn("dinner", [r[2] for r in self.go(TUE, WORK)[0]])
 
     def test_a_mail_is_evidence_not_a_block(self):
-        mail = c(TUE, "14:28", "14:28", "did", label="Told the bank")
+        mail = c(TUE, "14:28", "14:28", "did")
         rows, bs = self.go(TUE, WORK + [mail])
         self.assertEqual([b["kind"] for b in bs if mail["id"] in b["evidence"]], ["away"])
 
     def test_exercise_is_a_block_whatever_the_sport(self):
-        for sport in ("swim", "weights"):
-            self.assertIn(("20:06", "20:51", "exercise"), self.go(TUE, WORK + [c(TUE, "20:06", "20:51", "exercise", label=sport)])[0])
+        for sport in ("Swim", "WeightTraining"):
+            self.assertIn(("20:06", "20:51", "exercise"), self.go(TUE, WORK + [c(TUE, "20:06", "20:51", "exercise", sport=sport)])[0])
 
     def test_out_on_foot_to_nowhere_in_particular_is_a_walk(self):
         _, bs = self.go(TUE, WORK + trip(TUE, "19:39", "20:03", ("19:45", "20:00", None), on_foot=True))
-        self.assertIn(("exercise", "walk"), [(b["kind"], b["label"]) for b in bs])
+        self.assertIn(("exercise", "Walk"), [(b["kind"], b["sport"]) for b in bs])
 
     def test_a_ride_is_the_block_not_somewhere_he_was(self):
-        ride = c(SUN, "10:05", "11:30", "exercise", label="bike ride")
+        ride = c(SUN, "10:05", "11:30", "exercise", sport="Ride")
         _, bs = self.go(SUN, trip(SUN, "10:00", "11:40", ("10:10", "11:00", None)) + [ride])
-        self.assertEqual((bs[0]["kind"], bs[0]["label"]), ("exercise", "bike ride"))
+        self.assertEqual((bs[0]["kind"], bs[0]["sport"]), ("exercise", "Ride"))
         self.assertIn(ride["id"], bs[0]["evidence"])
 
     def test_what_he_said_beats_every_clue(self):
-        said = c(SUN, "09:30", "10:00", "told", label="Walked to the shop")
+        said = c(SUN, "09:30", "10:00", "told", REPO)
         self.assertEqual([r[2] for r in self.go(SUN, [chat(SUN, "09:00", "11:00"), said])[0]][:3], ["computer", "told", "computer"])
 
     def test_doubt_is_a_question_and_never_in_the_sheet(self):

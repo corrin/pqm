@@ -4,13 +4,14 @@
     python3 daysheet.py --dir RUN_DIR --day 2026-12-20      reads clues.json, writes sheet-2026-12-20.json
     [--off 2026-12-20]  days he isn't at work, besides weekends
 
-A block: {start, end, kind, place_id, label, evidence}
+A block: {start, end, kind, place_id, sport, evidence}
   kind      away, computer, dinner, exercise, getting up, at home, told
-  label     what to call exercise, or what he said; free text to read
+  place_id  where he was, or on a `told` block the thing he said he was on
+  sport     Strava's code, on exercise only. There is no free text anywhere in a sheet
   evidence  {clue id: minutes of the block it accounts for}; 0 for something that only happened during it
 This node alone decides what he did, so a block is one answer and never carries a doubt. What it can't settle from the clues
 goes in "questions", for the evening message to ask; until he answers, the block says the part that is certain ("at home").
-Time per workspace is evidence joined to its clue's thing_id. Blocks run from getting up to bed, never overlap, and none
+Time per workspace is evidence joined to its clue's thing_id, and per website to its clue's site. Blocks run from getting up to bed, never overlap, and none
 is shorter than SHORT. written() makes the file: names are beside ids for people, and nothing reads them back.
 """
 from __future__ import annotations
@@ -30,8 +31,8 @@ ASK = M(45)              # shorter stretches at home aren't worth a question
 EVENING = ("16:30", "21:00")  # a cooker on between these is dinner
 
 
-def block(a, b, kind, evidence=None, place_id=None, label=None) -> dict:
-    return {"start": a, "end": b, "kind": kind, "place_id": place_id, "label": label, "evidence": dict(evidence or {})}
+def block(a, b, kind, evidence=None, place_id=None, sport=None) -> dict:
+    return {"start": a, "end": b, "kind": kind, "place_id": place_id, "sport": sport, "evidence": dict(evidence or {})}
 
 
 def mins(a, b) -> float:
@@ -62,7 +63,7 @@ class Day:
 
     def bounds(self):
         """Getting up and going to bed, with the clue for each; None when it's only his usual time."""
-        his = self.of("away", "chat", "did", "exercise", "light on", "light off")
+        his = self.of("away", "chat", "browsing", "did", "exercise", "light on", "light off")
         first = min([c for c in his if c["start"] >= self.at("04:00")], key=lambda c: c["start"], default=None)
         last = max(his, key=lambda c: c["end"], default=None)
         on = next((c for c in self.of("light on") if self.at("04:00") <= c["start"] <= self.at("09:30")), None)
@@ -87,17 +88,19 @@ class Day:
             at_place[s["thing_id"]] += mins(s["start"], s["end"])
         ev = {o["id"]: mins(o["start"], o["end"]), **{c["id"]: 0 for c in mine}, 
               **{c["id"]: 0 for c in self.of("did") if o["start"] <= c["start"] < o["end"]}}
-        ev.update({c["id"]: 0 for c in self.of("chat", "exercise") if overlap(o["start"], o["end"], c["start"], c["end"])})
+        ev.update({c["id"]: 0 for c in self.of("chat", "browsing", "exercise") if overlap(o["start"], o["end"], c["start"], c["end"])})
         place = max(at_place, key=at_place.get, default=None)
         sport = [c for c in self.of("exercise") if overlap(o["start"], o["end"], c["start"], c["end"]) * 2 >= o["end"] - o["start"]]
         if sport or (o.get("on_foot") and place is None):
-            return block(o["start"], o["end"], "exercise", ev, place, sport[0]["label"] if sport else "walk")
+            return block(o["start"], o["end"], "exercise", ev, place, sport[0]["sport"] if sport else "Walk")
         return block(o["start"], o["end"], "away", ev, place)
 
-    def sittings(self, a, b) -> list[dict]:
+    def sittings(self, a, b, *kinds) -> list[dict]:
         """Time at the computer between a and b: whole sittings, whichever workspaces they moved between."""
         out = []
-        for c in self.of("chat"):
+        for c in self.of(*(kinds or ("chat", "browsing"))):
+            if c["kind"] == "browsing" and any(overlap(c["start"], c["end"], d[0], d[1]) for d in ([] if kinds else self.dinner())):
+                continue            # reading something while dinner cooks is still dinner
             s, e = max(c["start"], a), min(c["end"], b)
             if e <= s:
                 continue
@@ -133,7 +136,7 @@ class Day:
         if not heat:
             return []
         busy = [(c["start"], c["end"]) for c in self.of("away")]
-        busy = sorted(busy + [(s["start"], s["end"]) for s in self.sittings(self.lo, self.hi) if s["end"] - s["start"] >= SHORT])
+        busy = sorted(busy + [(s["start"], s["end"]) for s in self.sittings(self.lo, self.hi, "chat") if s["end"] - s["start"] >= SHORT])
         gaps, t = [], self.lo
         for s, e in busy + [(self.hi + M(30),) * 2]:
             if s - t >= SHORT:
@@ -153,9 +156,9 @@ class Day:
 
     def gap(self, a, b, dinner) -> list[dict]:
         """A stretch at home with no computer: whatever is known of it, and the rest is time at home."""
-        known = dinner + [(c["start"], c["end"], "exercise", c["label"], [c]) for c in self.of("exercise")]
+        known = dinner + [(c["start"], c["end"], "exercise", c["sport"], [c]) for c in self.of("exercise")]
         out, t = [], a
-        for s, e, kind, label, why in sorted(known, key=lambda k: k[0]):
+        for s, e, kind, sport, why in sorted(known, key=lambda k: k[0]):
             s, e = max(t, s), min(b, e)
             if e - s < SHORT:
                 continue
@@ -163,7 +166,7 @@ class Day:
             e = b if b - e < SHORT else e
             if s > t:
                 out.append(block(t, s, "at home", self.during(t, s)))
-            out.append(block(s, e, kind, {**self.during(s, e), **{c["id"]: mins(s, e) / len(why) for c in why}}, label=label))
+            out.append(block(s, e, kind, {**self.during(s, e), **{c["id"]: mins(s, e) / len(why) for c in why}}, sport=sport))
             t = e
         if b > t:
             out.append(block(t, b, "at home", self.during(t, b)))
@@ -195,7 +198,7 @@ class Day:
             out[0]["kind"] = "getting up"
         for c in self.of("told"):  # his word beats every clue
             out = [p for r in out for p in cut(r, c["start"], c["end"])]
-            out.append(block(c["start"], c["end"], "told", {c["id"]: mins(c["start"], c["end"])}, c["thing_id"], c["label"]))
+            out.append(block(c["start"], c["end"], "told", {c["id"]: mins(c["start"], c["end"])}, c["thing_id"]))
             out.sort(key=lambda r: r["start"])
         return out, {"up": up, "bed": bed, "up_clue": up_clue and up_clue["id"], "bed_clue": bed_clue and bed_clue["id"]}
 
@@ -226,11 +229,11 @@ def cut(r, a, b) -> list[dict]:
 
 
 def minutes_by_thing(b, by_id) -> dict:
-    """A computer block's time per workspace, short pauses shared out, so it adds up to the block."""
+    """A computer block's time per workspace (its id) and website (its domain), short pauses shared out, so it adds up to the block."""
     got = defaultdict(float)
     for i, m in b["evidence"].items():
-        if by_id[i]["kind"] == "chat":
-            got[by_id[i]["thing_id"]] += m
+        if by_id[i]["kind"] in ("chat", "browsing"):
+            got[by_id[i]["thing_id"] or by_id[i]["site"]] += m
     total = sum(got.values())
     return {t: m * mins(b["start"], b["end"]) / total for t, m in sorted(got.items(), key=lambda x: -x[1])} if total else {}
 
@@ -243,16 +246,18 @@ def written(day, bs, ends, qs, clues, things) -> dict:
 
     def because(i, m=None):
         c = by_id[i]
-        return {"clue_id": i, "kind": c["kind"], "thing": thing(c["thing_id"]), "label": c.get("label"), "start": when(c["start"]),
-                "end": when(c["end"]), "source": c["source"], "source_key": c["source_key"]} | ({} if m is None else {"minutes": round(m, 1)})
+        return {"clue_id": i, "kind": c["kind"], "thing": thing(c["thing_id"]), "start": when(c["start"]),
+                "end": when(c["end"]), "source": c["source"], "source_key": c["source_key"]} | {k: c[k] for k in ("sport", "site") if k in c} | ({} if m is None else {"minutes": round(m, 1)})
 
     def edge(k):
         return {"at": when(ends[k]), "measured": bool(ends[k + "_clue"]), "because": because(ends[k + "_clue"]) if ends[k + "_clue"] else None}
 
+    used = lambda b: minutes_by_thing(b, by_id).items() if b["kind"] == "computer" else ()
     return {"day": day, "up": edge("up"), "bed": edge("bed"), "blocks": [
         {"start": when(b["start"]), "end": when(b["end"]), "minutes": round(mins(b["start"], b["end"])), "kind": b["kind"],
-         "place": thing(b["place_id"]), "label": b["label"],
-         "workspaces": [thing(t) | {"minutes": round(m)} for t, m in (minutes_by_thing(b, by_id) if b["kind"] == "computer" else {}).items()],
+         "place": thing(b["place_id"]), "sport": b["sport"],
+         "workspaces": [thing(t) | {"minutes": round(m, 1)} for t, m in used(b) if isinstance(t, int)],
+         "sites": [{"site": t, "minutes": round(m, 1)} for t, m in used(b) if isinstance(t, str)],
          "because": [because(i, m) for i, m in sorted(b["evidence"].items(), key=lambda x: by_id[x[0]]["start"])]} for b in bs],
         "questions": [{k: when(v) if isinstance(v, datetime) else v for k, v in q.items()} for q in qs]}
 
