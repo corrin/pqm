@@ -40,3 +40,39 @@ Tables, feeds, schedules and code are your call. `ids.sql` has tables pqm made f
 Someone can pick any day from 15 December and answer the questions above from the database alone. Write what you built, and anything you couldn't get, below this line.
 
 ---
+
+## Collector handoff
+
+The always-on host is the repurposed MacBook. Its operating system still calls it Kitchen-Macbook-M2. The recipes Mac is a different computer. The signed PQM Collector app continues to upload Messages, Signal and calls. Companion LaunchAgents use the same private Neon writer. Windows uploads its own screen activity only.
+
+### Finding a day
+
+Use Pacific/Auckland midnight boundaries on the original timestamptz columns. For example, to inspect the first day and the observations either side of a gap, change the bounds here.
+
+```sql
+set time zone 'Pacific/Auckland';
+select * from home.history
+where at >= date '2026-12-15' and at < date '2026-12-16'
+order by at, sensor_id;
+select * from collector.screen
+where at < date '2026-12-16' and coalesce(end_at,at) >= date '2026-12-15'
+order by at, machine, source;
+select * from collector.status order by computer, label;
+select * from home.health order by id;
+```
+
+- **Location and household**. All five registered sensors were replayed from 15 December 2026 NZ midnight. Both trackers have coordinates on each date through 22 December. `home.history` joins the raw observations to names and stable IDs. `at` is HA last_updated, including coordinate-only changes. `changed_at` is last_changed. Missing coordinates stay null, including Tesla unknowns. `home.positions` and `home.readings` still work with ids.sql. Use history for double precision accuracy, original state strings, and raw power events. The power events are **not five-minute means**. The five-minute assumption in clues.py needs review. GPS accuracy and sample spacing can prevent distinguishing adjacent shops. There are no inferred stops, meals, sleep or workouts.
+- **Screens**. Join by machine UUID, source, event_id and at. Chrome uses local visit IDs and profile-scoped URL IDs with a domain label. Browser paths, credentials, queries, titles and synced visits of unverified origin are excluded. Domain labels omit subdomains and can be ambiguous. Raw open_us and foreground_us are Chromium microseconds including sentinels. Zero open time can be unfinished. Null is missing. Replays refresh duration fields. Native app samples every 15 seconds use bundle IDs on macOS and volume/file IDs on Windows. A file replacement can change a Windows ID. Samples have no inferred end time and say nothing about attention. The one-time Mac Knowledge import includes actual start and end times. macOS denied the scheduled Knowledge read, so look for foreground samples going forward.
+- **Coverage gaps**. Chrome observations on the repurposed Mac start on 22 December. The Windows history covers only part of the period. Foreground sampling starts on 22 December. No verified local feed from the work computer or the current kitchen Mac mini. The router's separate generic Mac lease was not enrolled. No retroactive desktop reconstruction for missing intervals.
+- **Exercise**. `public.exercise` retains source, activity ID, start, end from elapsed seconds, and sport. The Mac runs [strava-sync](https://github.com/simonsterneder/strava-sync/tree/1f2796bed1e4d24769013c77ce489319eaf4c6b8) through strava_feed.py at 05:05 and 17:05 NZ. It checks the enrolled athlete and replays pages back to the cutoff. The upstream project warns of terms and reliability risks with unofficial website access. The local SQLite store gets only the fields used for exercise. No descriptions, routes, login material or message bodies go to pqm. An English Strava archive named strava.zip in the private collector directory can also be imported.
+- **Health**. `collector.scans` records each window, count and error class. `collector.status` shows the most recent attempt and last success. For foreground sampling also check latest_event. For the existing signed app, until_at comes from its acknowledged source checkpoints. A new received_at alone does not prove that app ran. `home.scans` records completed windows including zero updates. Missing or stale windows mean unknown coverage. An empty successful scan only proves the source returned no events. The Windows HA rows are initial backfill runs. Use the Mac for subsequent HA health.
+
+### Operating the collectors
+
+At verification on 22 December, Neon held 1,199 coordinate pairs, 170 tracker updates without coordinates and 8,526 household events. The first Strava authorization returned SessionExpiredError. No workouts were verified. Check collector.status for a successful Strava scan before treating an empty exercise table as evidence.
+
+Apply collector.sql after ids.sql and the chat_writer setup. The Mac runs local.pqm.collector at login and hourly at :25 including 05:25 NZ. The verified replay takes under two minutes. Each scan reads up to ten days of retained HA detail, never earlier than the cutoff, and all eligible local Chrome history. A longer outage can outlast retention. Windows runs at sign-in, hourly and 05:20 with missed starts enabled. A sleeping or disconnected machine can miss 05:45. Local foreground samples queue until acknowledged. A successful scan cannot prove HA itself stayed online.
+
+Mac files live in ~/.pqm-activity, Windows state in ~/.chatlog-data. Keep config.json, collector-id, collector.json, ha-endpoint and the isolated browser profile private and off Git. Preserve collector-id across machine renames. Each profiles entry maps a Chrome profile directory to the approved Google account ID. The Mac home list binds HA platform and unique_id to a pinned registry entry id. A replacement device requires new enrolment. The Mac uses the existing LAN HA MCP service at a private address because its DNS does not resolve the router hostname. This endpoint uses HTTP on the home LAN.
+
+Use the existing Python environment with httpx and, on macOS, PyObjC. Run install_mac_collector.py from that environment after installing the pinned strava-sync checkout in the Mac state directory with its own .venv, playwright and httpx. The installer matches the unattended browser's keychain settings to interactive Chrome. Run strava-sync/.venv/bin/python strava_feed.py --login from that directory for interactive authorization. Scheduled jobs never prompt for login. Windows uses schedule-collector.ps1 from the checkout with .venv/activity. Check collector.log, foreground.log and strava.log locally on the Mac. The original messaging app writes runs.log.

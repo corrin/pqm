@@ -1,0 +1,74 @@
+import json
+import sqlite3
+import tempfile
+import unittest
+from datetime import timedelta
+from pathlib import Path
+from unittest.mock import Mock
+from zipfile import ZipFile
+
+from collector import START, Writer, micros, visits
+from recorder import Recorder
+from strava_feed import workout
+from workouts import workouts
+
+
+class Collection(unittest.TestCase):
+    def test_chrome(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/'Default'/'History'
+            p.parent.mkdir()
+            (p.parent.parent/'Local State').write_text(json.dumps(
+                {'profile':{'info_cache':{'Default':{'gaia_id':'mine'}}}}))
+            db = sqlite3.connect(p)
+            db.executescript("""
+              create table visits(id,visit_time,url,visit_duration,originator_cache_guid);
+              create table urls(id,url,title);
+              create table context_annotations(visit_id,total_foreground_duration);
+              insert into urls values(1,'https://random.example.co.nz/token?login=secret','private message');
+              insert into context_annotations values(1,1234567);
+            """)
+            db.executemany('insert into visits values(?,?,?,?,?)',
+                           [(1,micros(START),1,0,''),(2,micros(START),1,99,'foreign')])
+            db.commit()
+            db.close()
+            end = START+timedelta(days=1)
+            with self.assertRaises(PermissionError):
+                list(visits(p,end,'other'))
+            row, = visits(p,end,'mine')
+            self.assertEqual(row,['1','2026-12-14T11:00:00+00:00','chrome:1','example.co.nz',None,0,1234567])
+
+    def test_recorder_pages(self):
+        ha = object.__new__(Recorder)
+        entity = 'device_tracker.phone'
+        def page(i):
+            return {'data':{'success':True,'entities':[dict(entity_id=entity,offset=i,total_count=2,
+                has_more=i==0,states=[dict(last_updated=str(i),last_changed='0',state='home',
+                attributes=dict(latitude=-36.123456789,longitude=170,gps_accuracy=1.23456789))])]}}
+        ha.tool = Mock(side_effect=[page(0),page(1)])
+        rows = list(ha.rows(entity,START,START+timedelta(days=1)))
+        self.assertEqual(rows[1],['1','0','home',-36.123456789,170,1.23456789])
+        self.assertFalse(ha.tool.call_args.kwargs['significant_changes_only'])
+
+    def test_partial_failure_and_quiet_scan(self):
+        w = object.__new__(Writer)
+        w.send = Mock()
+        def broken():
+            yield from range(500)
+            raise RuntimeError('sensitive')
+        with self.assertRaises(RuntimeError):
+            w.scan('s','label','ha',broken(),START,START+timedelta(days=1))
+        self.assertEqual(w.send.call_args.args[-1][2:],[500,'RuntimeError'])
+        w.scan('s','label','ha',[],START,START+timedelta(days=1))
+        self.assertEqual(w.send.call_args.args[-1][2:],[0,None])
+
+    def test_exercise(self):
+        row = workout(dict(id=101,sport_type='Ride',elapsed_time_raw=100,name='private'),START)
+        self.assertEqual(row,['101',START.isoformat(),(START+timedelta(seconds=100)).isoformat(),'Ride'])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'strava.zip'
+            with ZipFile(path,'w') as z:
+                z.writestr('activities.csv','Activity ID,Activity Date,Activity Type,Elapsed Time,Elapsed Time\n'
+                           '101,"Dec 15, 2026, 01:00:00 PM",Ride,100,100.0\n')
+            self.assertEqual(list(workouts(path,START+timedelta(days=2)))[0],
+                             ['101','2026-12-15T13:00:00+00:00','2026-12-15T13:01:40+00:00','Ride'])
