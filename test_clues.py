@@ -1,5 +1,5 @@
 """Run: python3 -m unittest test_clues"""
-import csv
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,10 +24,7 @@ hm = lambda t: t.strftime("%H:%M")
 def clues(**files):
     d = Path(tempfile.mkdtemp())
     for name, rs in {**BASE, **files}.items():
-        with open(d / f"{name}.csv", "w", newline="") as f:
-            w = csv.DictWriter(f, rs[0].keys())
-            w.writeheader()
-            w.writerows(rs)
+        (d / f"{name}.json").write_text(json.dumps(rs))
     return collect(d)[0]
 
 
@@ -88,10 +85,18 @@ class CluesTest(unittest.TestCase):
         self.assertEqual((c["kind"], c["thing_id"], hm(c["start"]), hm(c["end"])), ("cooker on", HOB, "17:30", "17:50"))
 
     def test_any_sport_is_the_same_kind_of_clue(self):
-        done = [{"kind": "exercise", "source": "strava", "source_key": str(n), "at": DAY + t, "minutes": m, "thing_id": "", "label": x}
-                for n, (t, m, x) in enumerate((("08:00", 40, "swim"), ("12:00", 90, "bike ride"), ("18:00", 45, "gym")))]
-        self.assertEqual([(c["kind"], hm(c["start"]), c["label"]) for c in clues(done=done)],
-                         [("exercise", "07:20", "swim"), ("exercise", "10:30", "bike ride"), ("exercise", "17:15", "gym")])
+        ex = [{"source": "strava", "source_id": str(n), "start": DAY + a, "end": DAY + b, "sport": s}
+              for n, (a, b, s) in enumerate((("07:20", "08:00", "Swim"), ("10:30", "12:00", "Ride"), ("17:15", "18:00", "WeightTraining")))]
+        self.assertEqual([(c["kind"], hm(c["start"]), c["sport"]) for c in clues(exercise=ex)],
+                         [("exercise", "07:20", "Swim"), ("exercise", "10:30", "Ride"), ("exercise", "17:15", "WeightTraining")])
+        with self.assertRaisesRegex(ValueError, "sport code"):
+            clues(exercise=[{**ex[0], "sport": "went for a swim"}])
+
+    def test_browsing_only_fills_what_no_chat_explains(self):
+        visit = lambda t, site: {"id": t, "at": DAY + t, "site": site}
+        cs = clues(chats=[chat("09:00", REPO), chat("09:10", REPO)], visits=[visit("09:05", "a.com"), visit("09:20", "a.com"), visit("09:25", "b.com")])
+        self.assertEqual([(c["kind"], hm(c["start"]), hm(c["end"])) for c in cs],
+                         [("chat", "09:00", "09:15"), ("browsing", "09:15", "09:25"), ("browsing", "09:25", "09:30")])
 
     def test_an_unregistered_sensor_stops_the_run(self):
         with self.assertRaisesRegex(ValueError, "99"):
@@ -112,7 +117,7 @@ class CluesTest(unittest.TestCase):
         self.assertEqual([c["id"] for c in cs], list(range(1, len(cs) + 1)))
 
     def test_a_time_is_not_an_id(self):
-        row = {"kind": "did", "source": "mail", "source_key": DAY + "T10:00", "at": DAY + "T10:00", "minutes": 0, "thing_id": "", "label": "x"}
+        row = {"kind": "did", "source": "mail", "source_key": DAY + "T10:00", "at": DAY + "T10:00"}
         with self.assertRaises(ValueError):
             clues(done=[row])
 

@@ -1,33 +1,34 @@
 #!/usr/bin/env python3
 """Node 1 of the pipeline: raw facts in, one plain list of clues out. No opinions about what he was doing.
 
-    python3 clues.py --dir RUN_DIR          reads the csv files below, writes clues.json
+    python3 clues.py --dir RUN_DIR          reads the json files below, writes clues.json
 
-Exports of the tables of the same name (ids.sql), one csv each:
+Exports of the tables of the same name (ids.sql), one json list of objects each:
     things      id,kind,name                 roles     role,thing_id           place_areas  thing_id,lat,lon,radius
     sensors     id,metric_id,thing_id,working_above
     readings    sensor_id,at,value,state     positions sensor_id,at,lat,lon,accuracy
     chats       session_id,at,thing_id       messages he typed; thing_id is the session's workspace
-    done        kind,source,source_key,at,minutes,thing_id,label    did (mail, a ticked task), exercise, event, told.
-                                             `at` is when it ended; minutes 0 for a moment. source_key is the source's
-                                             own id (Gmail message, Todoist task, Strava activity), never a time
-Any of the last four may be missing. Times are naive NZ time.
+    visits      id,at,site                   pages he opened; site is the domain
+    done        kind,source,source_key,at    did: a mail he sent, a task he ticked. A moment, so it accounts for no time
+    exercise    source,source_id,start,end,sport     sport is Strava's own code, like Ride or WeightTraining
+    told        id,start,end,thing_id        what he said he was doing, already turned into an id
+Any of the last seven may be missing. Times are naive NZ time.
 
-Everything is matched on ids. A name or a label is only ever printed: if you find yourself testing one, the register is
-missing a kind, a metric or an id. A reading from a sensor that isn't registered stops the run.
+No free text goes in or comes out: ids, times, numbers and fixed codes only. A name appears solely beside its id, for people.
+source_key is always the source's own id. A row without one, a sensor that isn't registered or a sport that isn't a code stops the run.
 
 What gets in is what a PA would need to know: where he was, what he was working on, who he was in touch with, exercise
-(when, how long, what to call it), dinner, getting up and going to bed. Detail that only backs up one of those stays out.
+(when, how long, which sport), dinner, getting up and going to bed. Detail that only backs up one of those stays out.
 
-A clue: {id, kind, thing_id, start, end, source, source_key}, plus on_foot on an outing, parent (the outing a stop belongs to), lat and lon on a
-stop, label on something he did.
+A clue: {id, kind, thing_id, start, end, source, source_key}, plus on_foot on an outing, parent (the outing a stop belongs to),
+lat and lon on a stop, sport on exercise, site on browsing.
 """
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
+import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -55,13 +56,13 @@ class Facts:
 
     def __init__(self, d: Path):
         def rows(name):
-            p = d / f"{name}.csv"
-            return list(csv.DictReader(open(p, encoding="utf-8"))) if p.exists() else []
+            p = d / f"{name}.json"
+            return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
         self.things = {int(r["id"]): r for r in rows("things")}
         self.roles = {r["role"]: int(r["thing_id"]) for r in rows("roles")}
         self.areas = [(int(r["thing_id"]), (float(r["lat"]), float(r["lon"])), float(r["radius"])) for r in rows("place_areas")]
         self.sensors = {int(r["id"]): r for r in rows("sensors")}
-        self.chats, self.done = rows("chats"), rows("done")
+        self.chats, self.done, self.visits, self.exercise, self.told = map(rows, ("chats", "done", "visits", "exercise", "told"))
         self.readings, self.positions = defaultdict(list), defaultdict(list)
         for name, into in (("readings", self.readings), ("positions", self.positions)):
             for r in rows(name):
@@ -70,8 +71,11 @@ class Facts:
                 into[int(r["sensor_id"])].append(r)
         for r in self.done:
             if not r["source_key"] or r["at"][:10] in r["source_key"]:
-                raise ValueError(f"done: '{r['label']}' has no id from {r['source']}, only {r['source_key']!r}")
-        used = {int(s["thing_id"]) for s in self.sensors.values()} | {int(c["thing_id"]) for c in self.chats} | set(self.roles.values())
+                raise ValueError(f"done: a row at {r['at']} has no id from {r['source']}, only {r['source_key']!r}")
+        for r in self.exercise:
+            if not re.fullmatch(r"[A-Z][A-Za-z]+", r["sport"]):
+                raise ValueError(f"exercise {r['source_id']}: {r['sport']!r} isn't a sport code")
+        used = {int(s["thing_id"]) for s in self.sensors.values()} | {int(c["thing_id"]) for c in self.chats} | set(self.roles.values()) | {int(t["thing_id"]) for t in self.told}
         if used - set(self.things):
             raise ValueError(f"no such thing: {sorted(used - set(self.things))}")
         if self.positions and self.roles.get("home") not in [a[0] for a in self.areas]:
@@ -147,6 +151,27 @@ def chat_spells(f: Facts) -> list[dict]:
     return out
 
 
+def browsing(f: Facts, chats) -> list[dict]:
+    """Pages he opened, on the same clock as the chats, wherever no chat already accounts for the time."""
+    out = []
+    vs = sorted(f.visits, key=lambda v: v["at"])
+    for v, nxt in zip(vs, vs[1:] + [None]):
+        a = ts(v["at"])
+        b = ts(nxt["at"]) if nxt and ts(nxt["at"]) - a <= CHAT_GAP else a + CHAT_TAIL
+        for c in chats:
+            if c["start"] <= a < c["end"]:
+                a = c["end"]
+            elif a < c["start"] < b:
+                b = c["start"]
+        if b <= a:
+            continue
+        if out and out[-1]["end"] == a and out[-1]["site"] == v["site"]:
+            out[-1]["end"] = b
+        else:
+            out.append(clue("browsing", None, a, b, "collector.screen", v["id"], site=v["site"]))
+    return out
+
+
 def house(f: Facts) -> list[dict]:
     out = []
     for i, thing, rs in f.by_metric("watts"):
@@ -170,9 +195,11 @@ def house(f: Facts) -> list[dict]:
 
 def collect(d: Path) -> tuple[list[dict], Facts]:
     f = Facts(d)
-    out = outings(f) + chat_spells(f) + house(f)
-    out += [clue(r["kind"], int(r["thing_id"]) if r["thing_id"] else None, ts(r["at"]) - M(float(r["minutes"] or 0)), ts(r["at"]),
-                 r["source"], r["source_key"], label=r["label"]) for r in f.done]
+    chats = chat_spells(f)
+    out = outings(f) + chats + browsing(f, chats) + house(f)
+    out += [clue(r["kind"], None, ts(r["at"]), ts(r["at"]), r["source"], r["source_key"]) for r in f.done]
+    out += [clue("exercise", None, ts(r["start"]), ts(r["end"]), r["source"], r["source_id"], sport=r["sport"]) for r in f.exercise]
+    out += [clue("told", int(r["thing_id"]), ts(r["start"]), ts(r["end"]), "told", str(r["id"])) for r in f.told]
     out.sort(key=lambda c: (c["start"], c["source"], c["source_key"], c["kind"]))
     for n, c in enumerate(out, 1):
         c["id"] = n
@@ -191,10 +218,7 @@ def main():
     d = Path(ap.parse_args().dir)
     cs, f = collect(d)
     (d / "clues.json").write_text(json.dumps(cs, indent=1, default=lambda x: x.isoformat()))
-    for c in cs:
-        name = f.things[c["thing_id"]]["name"] if c["thing_id"] else "a new place"
-        print(f"{c['id']:>5} {c['start']:%a %d %H:%M}-{c['end']:%H:%M} {c['kind']:9} {c.get('label') or name}"
-              f"   <- {c['source']} {c['source_key']}")
+    print(d / "clues.json")
 
 
 if __name__ == "__main__":
