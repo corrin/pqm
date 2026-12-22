@@ -243,7 +243,7 @@ def written(day, bs, ends, qs, clues, things) -> dict:
     """The sheet as saved: every id with its name beside it, and every clue with the raw row it came from."""
     by_id = {c["id"]: c for c in clues}
     thing = lambda i: {"thing_id": i, "name": things[i]["name"]} if i else None
-    when = lambda x: x.isoformat(timespec="minutes")
+    when = lambda x: x.isoformat(timespec="microseconds")
 
     def because(i, m=None):
         c = by_id[i]
@@ -255,7 +255,7 @@ def written(day, bs, ends, qs, clues, things) -> dict:
 
     used = lambda b: minutes_by_thing(b, by_id).items() if b["kind"] == "computer" else ()
     return {"day": day, "up": edge("up"), "bed": edge("bed"), "blocks": [
-        {"start": when(b["start"]), "end": when(b["end"]), "minutes": round(mins(b["start"], b["end"])), "kind": b["kind"],
+        {"start": when(b["start"]), "end": when(b["end"]), "minutes": mins(b["start"], b["end"]), "kind": b["kind"],
          "place": thing(b["place_id"]), "sport": b["sport"], "told": b.get("told"),
          "workspaces": [thing(t) | {"minutes": round(m, 1)} for t, m in used(b) if isinstance(t, int)],
          "sites": [{"site": t, "minutes": round(m, 1)} for t, m in used(b) if isinstance(t, str)],

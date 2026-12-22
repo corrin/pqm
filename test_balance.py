@@ -47,7 +47,7 @@ class BalanceTest(unittest.TestCase):
 
     def test_only_linked_purposes_get_time(self):
         start = "2026-12-22T10:"
-        p = {"session_id": 23, "first_at": start+"10", "start": start+"10", "end": start+"30", "todoist_id": "ha"}
+        p = {"decision":"single","ref":"task:ha","evidence":[["codex","23","task:ha"]],"session_id": 23, "first_at": start+"10", "start": start+"10", "end": start+"30", "todoist_id": "ha"}
         sheet = {"day": "2026-12-22", "purposes": [p], "blocks": [
             {"start": start+"00", "end": start+"50", "kind": "computer", "minutes": 50,
              "workspaces": [{"thing_id": 1, "minutes": 50}], "sites": []},
@@ -55,7 +55,7 @@ class BalanceTest(unittest.TestCase):
         rows = assign([sheet], [{"thing_id": 1, "todoist_id": "matt"}, {"sport": "Ride", "todoist_id": "exercise"}], TREE)
         self.assertEqual([(r["minutes"],r["todoist_id"]) for r in rows],
                          [(10,None),(20,"ha"),(20,None),(30,"exercise")])
-        self.assertEqual(rows[1]["by"]["session_id"],23)
+        self.assertEqual(rows[1]["by"]["evidence"],p["evidence"])
         sheet["purposes"] = [p,p]
         with self.assertRaises(ValueError):
             assign([sheet], [], TREE)

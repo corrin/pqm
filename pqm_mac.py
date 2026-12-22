@@ -72,9 +72,6 @@ def serve():
 def main():
     os.umask(0o077)
     args = sys.argv[1:]
-    if len(args)==2 and args[0]=='--classify-claude':
-        from claude_web import run
-        return run(args[1], classify=True)
     if len(args)==2 and args[0]=='--claude-review':
         from claude_web import collect
         return collect(args[1])

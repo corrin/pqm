@@ -73,19 +73,37 @@ select t,z,case when cardinality(all_refs)=1 then all_refs[1]
 from active order by t
 $$;
 
-create function public.replay_rows(d date) returns jsonb language sql stable as $$
-select coalesce(jsonb_agg(x order by x.a),'[]'::jsonb) from (
-select to_char(r.started at time zone 'Pacific/Auckland','HH24:MI:SS.MS') as a,
-       to_char(r.finished at time zone 'Pacific/Auckland','HH24:MI:SS.MS') as b,
-       extract(epoch from finished-started) as seconds,
-       decision, r.ref, c.label, r.sources, r.refs, session.activity
-from public.reconciled_review(d) r
-left join public.review_context c on c.day=d and c.ref=r.ref
-left join lateral (
-    select p.activity from jsonb_array_elements(r.evidence) j
-    join session_purpose p on jsonb_build_array(p.session_id,extract(epoch from p.first_at))::text=j->>1
-    where j->>0 in ('codex','claude-code') limit 1
-) session on true
-order by r.started
-) x
+create function public.reconciliation(d date) returns jsonb language sql stable as $$
+with r as materialized (select * from public.reconciled_review(d)),
+spans as (
+  select r.started, jsonb_build_object(
+    'start',to_char(r.started at time zone 'Pacific/Auckland','YYYY-MM-DD"T"HH24:MI:SS.US'),
+    'end',to_char(r.finished at time zone 'Pacific/Auckland','YYYY-MM-DD"T"HH24:MI:SS.US'),
+    'ref',r.ref,'decision',r.decision,'sources',r.sources,'evidence',r.evidence,
+    'allocation',case when r.ref is null then 'Conflicting purposes' else c.label end,
+    'activity',case when r.ref is null then 'Unresolved overlap'
+                    when local.session_id is not null then local.activity else c.label end,
+    'purpose',local.purpose,'outcome',local.outcome,
+    'todoist_id',a.todoist_id) val
+  from r left join public.review_context c on c.day=d and c.ref=r.ref
+  left join lateral (
+    select p.* from jsonb_array_elements(r.evidence) j
+    join public.session_purpose p on jsonb_build_array(p.session_id,extract(epoch from p.first_at))::text=j->>1
+    where j->>0 in ('codex','claude-code') and j->>2=r.ref
+    order by p.session_id,p.first_at limit 1
+  ) local on true
+  left join public.activities a on a.id=local.activity_id and 'task:'||a.todoist_id=r.ref
+)
+select jsonb_build_object(
+  'intervals',coalesce((select jsonb_agg(val order by started) from spans),'[]'::jsonb),
+  'unclassified_sessions',(select count(distinct m.session_id) from ai_chats.messages m
+     where m.at>=d::timestamp at time zone 'Pacific/Auckland'
+       and m.at<(d+1)::timestamp at time zone 'Pacific/Auckland'
+       and m.origin !~ '^(sdk|exec|subagent)' and m.origin not like '%:%'
+       and not exists (select from public.session_purpose p join public.session_proposals sp using(session_id,first_at)
+                       where m.session_id=p.session_id and m.at between p.first_at and p.last_at)),
+  'reviewed_topics',(select count(*) from public.current_proposals where day=d),
+  'received_topics',(select coalesce(sum(jsonb_array_length(items)),0) from public.chat_reviews where day=d),
+  'providers',(select count(*) from public.chat_reviews where day=d and coverage<>'unavailable'),
+  'conflicts',(select count(*) from r where decision='unresolved'))
 $$;

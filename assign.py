@@ -6,7 +6,8 @@
 links.json: [{"thing_id": 13, "todoist_id": "..."}, {"sport": "Ride", "todoist_id": "..."}, {"site": "a.com", "todoist_id": "..."}]
 Each row of assigned.json: {day, start, minutes, todoist_id, project_id, branch_ids, kind, status, by}
   branch_ids  the id and everything above it, so any branch can add up its own time. Rest stands apart from the project it sits in
-  status  assigned   todoist_id says what it was for
+  status  classified  known purpose without a verified budget link
+          assigned   todoist_id says what it was for
           outside    getting up and dinner: not anyone's to plan
           unknown    nothing links it to anything yet; `by` is what needs a link, or null when nothing shows what he did
   kind    rest or work: rest is anything in the rest branch, or what he said was rest
@@ -31,6 +32,10 @@ def portions(b, spans):
     begin, finish = (datetime.fromisoformat(b[k]) for k in ('start','end'))
     cursor = begin
     for p in spans:
+        if not p["evidence"] or p["decision"] not in {"single", "shared", "foreground", "unresolved"}:
+            raise ValueError("Invalid reconciliation evidence")
+        if (p["ref"] is None) != (p["decision"] == "unresolved") or p["start"] >= p["end"]:
+            raise ValueError("Invalid reconciliation interval")
         a = max(begin, datetime.fromisoformat(p['start']))
         z = min(finish, datetime.fromisoformat(p['end']))
         if a >= z:
@@ -83,8 +88,9 @@ def assign(sheets: list[dict], links: list[dict], tree: dict) -> list[dict]:
                     got = p["todoist_id"] if p else None
                     if {FRIENDS, EXERCISE}.intersection(line(got)):
                         raise ValueError("A computer session cannot establish social or exercise minutes")
-                    by = {"session_id": p["session_id"], "first_at": p["first_at"]} if p else {"screen": True}
-                    add(s["day"], a.isoformat(), (z-a).total_seconds()/60, got, by)
+                    by = {k:p[k] for k in ("ref","decision","evidence")} if p else {"screen": True}
+                    add(s["day"], a.isoformat(), (z-a).total_seconds()/60, got, by,
+                        status="classified" if p and p["ref"] and not got else None)
             elif b["kind"] == "exercise":
                 row(s, b, b["minutes"], ("sport", b["sport"]))
             else:

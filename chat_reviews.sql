@@ -26,7 +26,7 @@ declare item jsonb; receipt timestamptz; disposition text := 'stored'; attempt_t
 begin
   for item in select value from jsonb_array_elements(a) loop
     if jsonb_typeof(item) <> 'object'
-       or item - array['topic','basis','source_id','possible_done','possible_new'] <> '{}'
+       or item - array['topic','basis','source_id','possible_done','possible_new','ref'] <> '{}'
        or not (item ?& array['topic','basis'])
        or item->>'basis' not in ('title','excerpt','conversation')
        or exists (select from jsonb_each(item) f where jsonb_typeof(f.value)<>'string'
@@ -42,6 +42,11 @@ begin
       and (c <> 'unavailable' or r.coverage='unavailable')
       and (a <> '[]' or r.items='[]')
     returning submitted_at into receipt;
+  if receipt is not null then
+    insert into public.review_proposals(day,provider,revision,position,ref)
+    select d,p,receipt,n,item_value->>'ref'
+    from jsonb_array_elements(a) with ordinality i(item_value,n);
+  end if;
   if receipt is null then
     select submitted_at into receipt from public.chat_reviews
       where day=d and provider=p and coverage=c and scope=s and items=a;

@@ -47,7 +47,7 @@ def balance(rows: list[dict], tree: dict) -> dict:
         if i not in (rest, job):
             kids[n["parent_id"]].append(i)
     blank = sum(r["minutes"] for r in rows if r["status"] == "unknown" and not r["by"])
-    screen = sum(r["minutes"] for r in rows if r["status"] == "unknown" and r["by"])
+    screen = sum(r["minutes"] for r in rows if r["status"] in ("unknown","classified") and r["by"])
 
     def offline(i):
         while i:
@@ -99,7 +99,7 @@ def balance(rows: list[dict], tree: dict) -> dict:
         layer(rest, nodes[rest]["name"], kids[rest], r)
     needs = defaultdict(float)
     for x in rows:
-        if x["status"] == "unknown":
+        if x["status"] in ("unknown","classified"):
             needs[json.dumps(x["by"])] += x["minutes"]
     return {"days": sorted({x["day"] for x in rows}), "day_job_minutes": round(own[job]), "blank_minutes": round(blank), "unlinked_minutes": round(screen),
             "needs_a_link": [{"by": json.loads(k), "minutes": round(m)} for k, m in sorted(needs.items(), key=lambda x: -x[1])], "layers": layers}

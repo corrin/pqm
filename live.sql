@@ -17,7 +17,7 @@ create table day_time (                   -- the same day as minutes against Tod
     todoist_id  text,
     project_id  text,
     kind        text not null check (kind in ('work', 'rest')),
-    status      text not null check (status in ('assigned', 'outside', 'unknown')),
+    status      text not null check (status in ('assigned', 'classified', 'outside', 'unknown')),
     by_id       jsonb,                    -- the id that decided it, or that still needs a link
     branch_ids  text[],                   -- todoist_id and every branch above it, so any branch can add up its own time
     foreign key (day, version) references day_sheets,
@@ -45,13 +45,7 @@ l as (   -- a light: the first and last few changes are what getting up and goin
 v as (select distinct on (date_bin('1 min', c.at, '2026-01-01'), c.app) c.* from collector.screen c, t
     where c.source like 'chrome/%' and c.at >= t.a and c.at < t.b order by date_bin('1 min', c.at, '2026-01-01'), c.app, c.at),
 j(k, v) as (
-    select 'purposes', (select jsonb_agg(jsonb_build_object(
-        'session_id', p.session_id, 'first_at', p.first_at, 'purpose', p.purpose, 'activity', p.activity,
-        'allocation', p.allocation, 'outcome', p.outcome, 'todoist_id', a.todoist_id,
-        'start', to_char(lower(span) at time zone 'Pacific/Auckland', f),
-        'end', to_char(upper(span) at time zone 'Pacific/Auckland', f)) order by lower(span))
-        from purpose_spans(d) p join session_purpose n using(session_id,first_at)
-        left join activities a on a.id=n.activity_id cross join lateral unnest(p.spans) span cross join nz)
+    select 'reconciliation', public.reconciliation(d)
     union all select 'review_topics', (select jsonb_agg(jsonb_build_object('provider',r.provider,
         'source_id',item->>'source_id','topic',item->>'topic','visits',v.hits,
         'first_visit',v.first_visit,'last_visit',v.last_visit) order by r.provider,ord)
@@ -94,6 +88,10 @@ $$;
 create function save_day(j jsonb) returns int language plpgsql as $$
 declare v int;
 begin
+    perform pg_advisory_xact_lock(76120,(j->>'day')::date - date '2000-01-01');
+    if j->'reconciliation' is distinct from public.reconciliation((j->>'day')::date) then
+        raise exception 'Missing or stale reconciliation. Rebuild this day.';
+    end if;
     select coalesce(max(version), 0) + 1 into v from day_sheets where day = (j->>'day')::date;
     insert into day_sheets(day, version, sheet) values ((j->>'day')::date, v, j->'sheet');
     insert into day_time(day, version, start_at, minutes, todoist_id, project_id, kind, status, by_id, branch_ids)

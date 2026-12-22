@@ -1,4 +1,3 @@
--- This trial reads existing provider summaries. No task or calendar writes.
 create table public.review_context (
     day date not null,
     ref text not null,
@@ -7,19 +6,28 @@ create table public.review_context (
     primary key(day,ref)
 );
 
-create function public.review_packet(d date, provider_name text)
-returns jsonb language sql stable as $$
-select jsonb_build_object(
-    'context', (select jsonb_agg(jsonb_build_array(ref,label,parent_ref) order by ref)
-                from public.review_context where day=d),
-    'revision', submitted_at::text,
-    'topics', (select jsonb_agg(jsonb_build_array(n,item->>'topic') order by n)
-               from jsonb_array_elements(items) with ordinality t(item,n))
-)
-from public.chat_reviews where day=d and provider=provider_name
-$$;
+-- Publish compact context once per NZ day. The catalog contains reviewed IDs only.
+create table public.review_catalog (
+    ref text primary key,
+    parent_ref text,
+    label text not null
+);
 
-revoke all on function public.review_packet(date,text) from public;
+create function public.review_options(d date) returns jsonb language plpgsql as $$
+declare opts jsonb;
+begin
+  perform pg_advisory_xact_lock(76121,d-date '2000-01-01');
+  if not exists(select from public.review_context where day=d) then
+    insert into public.review_context(day,ref,parent_ref,label)
+    select d,ref,parent_ref,label from public.review_catalog;
+  end if;
+  select jsonb_agg(jsonb_build_array(ref,label,parent_ref) order by ref)
+    into opts from public.review_context where day=d;
+  if opts is null then raise exception 'No reviewed purpose catalog'; end if;
+  return opts;
+end $$;
+
+revoke all on function public.review_options(date) from public;
 
 create table public.review_proposals (
     day date not null,

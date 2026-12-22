@@ -1,12 +1,22 @@
 do $test$
 declare
   d date := date '1900-01-01';
-  a jsonb := '[{"topic":"test","basis":"title"}]';
+  a jsonb := '[{"topic":"test","basis":"title","ref":"purpose:test"}]';
   stamp timestamptz;
 begin
   if exists (select from public.chat_reviews where day=d) then raise exception 'Fixture day occupied'; end if;
   begin
+    insert into public.review_context(day,ref,label) values(d,'purpose:test','test');
     stamp := public.submit_chat_review(d,'claude','partial','test',a);
+    if not exists(select from public.current_proposals where day=d and provider='claude'
+                  and ref='purpose:test' and revision=stamp and position=1)
+    then raise exception 'Missing proposal'; end if;
+    begin
+      perform public.submit_chat_review(d,'claude','partial','test',
+          '[{"topic":"test","basis":"title","ref":"purpose:unlisted"}]');
+      raise exception 'Accepted unknown purpose';
+    exception when foreign_key_violation then null;
+    end;
     update public.chat_reviews set reviewed_at=now() where day=d;
     if public.submit_chat_review(d,'claude','partial','test',a) is distinct from stamp
        or not exists (select from public.chat_reviews where day=d and reviewed_at is not null)

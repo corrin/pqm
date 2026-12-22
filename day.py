@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from datetime import datetime, timedelta
 
 from daily_report import render
 from purpose_report import render_purposes
@@ -57,17 +58,27 @@ def build(d: Path, day: str, off: bool) -> dict:
     sheet = Day(day, cs, off)
     blocks, ends = sheet.sheet()
     full = written(day, blocks, ends, sheet.questions(blocks), cs, f.things)
-    full["purposes"] = facts["purposes"]
-    render_purposes(day, full["blocks"], full["purposes"], facts["review_topics"], d/f"purpose-{day}.html")
+    reconciliation = facts["reconciliation"]
+    full["purposes"] = reconciliation["intervals"]
+    full["coverage"] = {k:v for k,v in reconciliation.items() if k != "intervals"}
+    print("Reconciliation", day, len(full["purposes"]), full["coverage"])
     full["events"] = facts["events"]
     put(f"sheet-{day}.json", full)
     rows = assign([full], facts["links"], t)
+    cursor = datetime.fromisoformat(full["blocks"][0]["start"])
+    for row in rows:
+        if datetime.fromisoformat(row["start"]) != cursor or row["minutes"] <= 0:
+            raise ValueError("Gap, overlap or invalid duration in day allocations")
+        cursor += timedelta(minutes=row["minutes"])
+    if cursor != datetime.fromisoformat(full["blocks"][-1]["end"]):
+        raise ValueError("Allocations do not cover the full day")
+    render_purposes(day, full["blocks"], full["purposes"], facts["review_topics"], rows, d/f"purpose-{day}.html")
     put("assigned.json", rows)
     put("balance.json", balance(rows, t))
     # Only what can't be looked up again: names come from the ids, and the evidence from day_input.
     lean = lambda x: {k: v for k, v in x.items() if v not in (None, [])}
     edge = lambda e: {"at": e["at"], "measured": e["measured"]}
-    saved = {"day": day, "sheet": {"up": edge(full["up"]), "bed": edge(full["bed"]), "questions": [lean(q) for q in full["questions"]], "blocks": [
+    saved = {"day": day, "reconciliation": reconciliation, "sheet": {"coverage": full["coverage"], "up": edge(full["up"]), "bed": edge(full["bed"]), "questions": [lean(q) for q in full["questions"]], "blocks": [
         lean({"start": b["start"], "end": b["end"], "kind": b["kind"], "place_id": b["place"] and b["place"]["thing_id"], "sport": b["sport"]}) for b in full["blocks"]]},
         "time": [lean({k: v for k, v in r.items() if k != "day"}) for r in rows]}
     (d / "saved.json").write_text(json.dumps(saved, ensure_ascii=False, separators=(",", ":")))

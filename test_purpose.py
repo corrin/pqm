@@ -9,7 +9,7 @@ from purpose_report import render_purposes
 class PurposeTest(unittest.TestCase):
     def test_clip_and_leave_gaps(self):
         b = dict(start="2026-12-22T10:00", end="2026-12-22T10:45", kind="computer")
-        p = dict(start="2026-12-22T09:58", end="2026-12-22T10:09", session_id=12,
+        p = dict(ref="purpose:plan", decision="single", sources=["codex"], evidence=[["codex","12","purpose:plan"]], start="2026-12-22T09:58", end="2026-12-22T10:09", session_id=12,
                  first_at="2026-12-22T09:58", purpose="Choose equipment", activity="Compare bikes",
                  allocation="Planning", outcome="Shortlist ready")
         clips = list(portions(b,[p]))
@@ -17,7 +17,8 @@ class PurposeTest(unittest.TestCase):
         with TemporaryDirectory() as d:
             target = Path(d)/"purpose.html"
             topics = [dict(provider="claude",source_id=None,visits=0,topic="<exercise>")]
-            self.assertEqual(render_purposes("2026-12-22",[b],[p],topics,target),{"Planning":9})
+            rows = [{"minutes":9,"status":"classified"},{"minutes":36,"status":"unknown"}]
+            self.assertEqual(render_purposes("2026-12-22",[b],[p],topics,rows,target),{"Planning":9})
             html = target.read_text(encoding="utf8")
             self.assertIn("&lt;exercise&gt;",html)
             self.assertIn("20.0%",html)
