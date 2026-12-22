@@ -60,6 +60,11 @@ class BalanceTest(unittest.TestCase):
         rows = assign([told], [], TREE, [mail, {**mail, "by": {"gmail": "2b"}}])
         self.assertEqual([(r["todoist_id"], r["project_id"], r["minutes"], r["kind"]) for r in rows], [("colin", "home", 90, "rest"), ("matt", "home", 5, "work")])
 
+    def test_rest_adds_up_on_its_own_but_keeps_its_project(self):
+        told = lambda i: {"day": "2026-12-22", "blocks": [{"start": "a", "kind": "told", "minutes": 90, "told": {"todoist_id": i, "kind": "rest"}}]}
+        self.assertEqual([(r["project_id"], r["branch_ids"]) for r in assign([told("rest"), told("matt")], [], TREE)],
+                         [("home", ["rest"]), ("home", ["matt", "friends", "home"])])
+
 
 if __name__ == "__main__":
     unittest.main()
