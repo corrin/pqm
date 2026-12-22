@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Node 3 of the pipeline: whose time was it? Puts each block of the day sheets against one Todoist id.
 
-    python3 assign.py --dir RUN_DIR          reads sheet-*.json and links.json, writes assigned.json
+    python3 assign.py --dir RUN_DIR          reads sheet-*.json, links.json, tree.json and contacts.json, writes assigned.json
 
 links.json: [{"thing_id": 13, "todoist_id": "..."}, {"sport": "Ride", "todoist_id": "..."}, {"site": "a.com", "todoist_id": "..."}]
-Each row of assigned.json: {day, start, minutes, todoist_id, status, by}
+contacts.json (may be missing): [{"day", "start", "minutes", "todoist_id", "by": {"gmail": "<message id>"}}], each time he was in
+  touch with a friend, which no block can show. Several with one person in a day count once.
+Each row of assigned.json: {day, start, minutes, todoist_id, project_id, kind, status, by}
   status  assigned   todoist_id says what it was for
           outside    getting up and dinner: not anyone's to plan
           unknown    nothing links it to anything yet; `by` is what needs a link, or null when nothing shows what he did
-  by      the id that decided it: {"thing_id": 13}, {"sport": "Ride"} or {"site": "a.com"}
+  kind    rest or work: rest is anything in the rest branch, or what he said was rest
+  by      the id that decided it: {"thing_id": 13}, {"sport": "Ride"}, {"site": "a.com"}, {"gmail": "..."} or {"told": true}
 It matches ids and nothing else, and never decides whether an amount is too much or too little.
 """
 from __future__ import annotations
@@ -20,8 +23,8 @@ from pathlib import Path
 OUTSIDE = ("getting up", "dinner")
 
 
-def assign(sheets: list[dict], links: list[dict]) -> list[dict]:
-    to = {}
+def assign(sheets: list[dict], links: list[dict], tree: dict, contacts=()) -> list[dict]:
+    nodes, to = {n["id"]: n for n in tree["nodes"]}, {}
     for l in links:
         [key] = [(k, l[k]) for k in ("thing_id", "sport", "site") if k in l]
         if key in to:
@@ -29,15 +32,27 @@ def assign(sheets: list[dict], links: list[dict]) -> list[dict]:
         to[key] = l["todoist_id"]
     out = []
 
+    def line(i):
+        while i in nodes:
+            yield i
+            i = nodes[i]["parent_id"]
+
+    def add(day, start, minutes, got, by, status=None, kind=None):
+        if got and got not in nodes:
+            raise ValueError(f"{got} isn't in Todoist's tree: fix the link that names it")
+        up = list(line(got))
+        out.append({"day": day, "start": start, "minutes": minutes, "todoist_id": got, "project_id": up[-1] if up else None,
+                    "kind": kind or ("rest" if tree["rest_id"] in up else "work"), "status": status or ("assigned" if got else "unknown"), "by": by})
+
     def row(s, b, minutes, key=None, status=None):
-        got = to.get(key)
-        out.append({"day": s["day"], "start": b["start"], "minutes": minutes, "todoist_id": got,
-                    "status": status or ("assigned" if got else "unknown"), "by": {key[0]: key[1]} if key else None})
+        add(s["day"], b["start"], minutes, to.get(key), {key[0]: key[1]} if key else None, status)
 
     for s in sheets:
         for b in s["blocks"]:
             if b["kind"] in OUTSIDE:
                 row(s, b, b["minutes"], status="outside")
+            elif b["kind"] == "told":
+                add(s["day"], b["start"], b["minutes"], b["told"]["todoist_id"], {"told": True}, kind=b["told"]["kind"])
             elif b["kind"] == "computer":
                 for w in b["workspaces"]:
                     row(s, b, w["minutes"], ("thing_id", w["thing_id"]))
@@ -47,7 +62,16 @@ def assign(sheets: list[dict], links: list[dict]) -> list[dict]:
                 row(s, b, b["minutes"], ("sport", b["sport"]))
             else:
                 row(s, b, b["minutes"], ("thing_id", b["place"]["thing_id"]) if b["place"] else None)
+    seen = set()
+    for c in contacts:
+        if (c["day"], c["todoist_id"]) not in seen:
+            seen.add((c["day"], c["todoist_id"]))
+            add(c["day"], c["start"], c["minutes"], c["todoist_id"], c["by"])
     return out
+
+
+def read(p: Path, missing=None):
+    return json.loads(p.read_text()) if missing is None or p.exists() else missing
 
 
 def main():
@@ -55,7 +79,7 @@ def main():
     ap.add_argument("--dir", required=True)
     d = Path(ap.parse_args().dir)
     sheets = [json.loads(p.read_text()) for p in sorted(d.glob("sheet-????-??-??.json"))]
-    (d / "assigned.json").write_text(json.dumps(assign(sheets, json.loads((d / "links.json").read_text())), indent=1))
+    (d / "assigned.json").write_text(json.dumps(assign(sheets, read(d / "links.json"), read(d / "tree.json"), read(d / "contacts.json", [])), indent=1))
     print(d / "assigned.json")
 
 

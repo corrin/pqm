@@ -101,7 +101,7 @@ class SheetTest(unittest.TestCase):
         self.assertIn(ride["id"], bs[0]["evidence"])
 
     def test_what_he_said_beats_every_clue(self):
-        said = c(SUN, "09:30", "10:00", "told", REPO)
+        said = c(SUN, "09:30", "10:00", "told", todoist_id="x", time_kind="work")
         self.assertEqual([r[2] for r in self.go(SUN, [chat(SUN, "09:00", "11:00"), said])[0]][:3], ["computer", "told", "computer"])
 
     def test_doubt_is_a_question_and_never_in_the_sheet(self):

@@ -202,3 +202,14 @@ create table places (
     project_id  text,
     counts_as   text not null default 'work' check (counts_as in ('work', 'rest'))
 );
+
+-- What each day is measured against: for every Todoist branch with a target, the minutes its target comes to that day and the
+-- minutes the plan booked for it. The 06:00 run writes it from plan.json's day_targets; the chat tasks compare it with what happened.
+create table if not exists day_targets (
+    day         date not null,
+    todoist_id  text not null,
+    name        text not null,            -- for people; join on the id
+    target_min  int not null,
+    booked_min  int not null,
+    primary key (day, todoist_id)
+);
