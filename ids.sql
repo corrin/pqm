@@ -111,3 +111,26 @@ create table block_evidence (             -- the only join made by time; made on
     minutes   real not null default 0,    -- how much of the block this clue accounts for; 0: it only happened during it
     primary key (block_id, clue_id)
 );
+
+-- For people: the same rows with names beside the ids, NZ times, a map link, and why each block says what it says.
+-- Look here first when something seems wrong. No program reads these.
+create view home.readable as
+select x.at at time zone 'Pacific/Auckland' as nz_time, t.name as thing, s.metric_id as metric, x.value, x.state, x.lat, x.lon, x.accuracy,
+       case when x.lat is not null then 'https://www.google.com/maps?q=' || x.lat || ',' || x.lon end as map, s.entity_id, x.sensor_id
+from (select sensor_id, at, value, state, null::float8 as lat, null::float8 as lon, null::real as accuracy from home.readings
+      union all select sensor_id, at, null, null, lat, lon, accuracy from home.positions) x
+join home.sensors s on s.id = x.sensor_id join things t on t.id = s.thing_id;
+create view clues_readable as
+select c.day, to_char(c.start_at at time zone 'Pacific/Auckland', 'HH24:MI') as start, to_char(c.end_at at time zone 'Pacific/Auckland', 'HH24:MI') as end,
+       c.kind, t.name as thing, a.name as activity, c.label, c.source, c.source_key, c.id as clue_id, c.thing_id, a.todoist_id
+from clues c left join things t on t.id = c.thing_id left join activities a on a.id = t.activity_id;
+create view blocks_readable as
+select b.day, b.version, to_char(b.start_at at time zone 'Pacific/Auckland', 'HH24:MI') as start, to_char(b.end_at at time zone 'Pacific/Auckland', 'HH24:MI') as end,
+       b.kind, p.name as place, b.label,
+       (select string_agg(c.start || '-' || c.end || ' ' || c.kind || coalesce(' ' || coalesce(c.label, c.thing), '') || ' [' || c.clue_id || ']', '; ' order by c.start)
+        from block_evidence e join clues_readable c on c.clue_id = e.clue_id where e.block_id = b.id) as because, b.id as block_id
+from blocks b left join things p on p.id = b.place_id;
+create view things_readable as
+select t.id as thing_id, t.kind, t.name, a.name as activity, a.todoist_id,
+       (select string_agg(i.source || ': ' || i.source_id, '; ') from thing_ids i where i.thing_id = t.id) as known_as
+from things t left join activities a on a.id = t.activity_id;

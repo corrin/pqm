@@ -38,9 +38,10 @@ Strava's API: its activity id, start, end, and the name or sport as `label`. Eve
 `activity.status` shows the newest row, which can't tell "nothing happened" from "the collector stopped". Add `activity.runs(computer, feed, ran_at, ok, newest, rows_added, error)` with a row for every run, even an empty one.
 
 ## Needed: ids in browsing
-Add `ref_kind` and `ref_id` to `browsing.visits` for claude.ai and ChatGPT chats, GitHub repos, Todoist tasks and Google files, taken from the address. Still never store the address.
+Add `ref_kind` and `ref_id` to `browsing.visits` for claude.ai and ChatGPT chats, GitHub repos, Todoist tasks and Google files, taken from the address. Also store the address itself up to the `?` or `#`: that keeps it readable, and drops the part that carries login tokens.
 
 ## Rules for every feed
+- This is one person's private database, so it has to be easy to read. Keep the human name beside every id: person, chat, page title, folder. Ids are for joining, never instead of names.
 - The source's own permanent id on every row. Times with their time zone.
 - Hourly, and at 05:45 NZ before the 06:00 job. Re-read the last 48 hours so late data and gaps heal.
 - Only Corrin's own accounts and devices.
