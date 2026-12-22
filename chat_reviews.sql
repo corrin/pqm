@@ -1,0 +1,41 @@
+create table public.chat_reviews (
+  day date not null,
+  provider text not null check (provider in ('chatgpt','claude')),
+  coverage text not null check (coverage in ('complete','partial','unavailable')),
+  scope text not null check (length(trim(scope)) between 1 and 400),
+  items jsonb not null check (jsonb_typeof(items)='array' and jsonb_array_length(items)<=100),
+  submitted_at timestamptz not null default clock_timestamp(),
+  reviewed_at timestamptz,
+  primary key(day,provider),
+  check (coverage <> 'unavailable' or items='[]')
+);
+
+create function public.submit_chat_review(d date, p text, c text, s text, a jsonb)
+returns timestamptz language plpgsql as $$
+declare item jsonb; receipt timestamptz;
+begin
+  for item in select value from jsonb_array_elements(a) loop
+    if jsonb_typeof(item) <> 'object'
+       or item - array['topic','basis','source_id','possible_done','possible_new'] <> '{}'
+       or not (item ?& array['topic','basis'])
+       or item->>'basis' not in ('title','excerpt','conversation')
+       or exists (select from jsonb_each(item) f where jsonb_typeof(f.value)<>'string'
+                  or length(trim(item->>f.key)) not between 1 and 240)
+       or (item ? 'source_id' and (item->>'source_id') !~ '^[A-Za-z0-9_-]{1,128}$')
+    then raise exception 'Invalid review item'; end if;
+  end loop;
+  insert into public.chat_reviews as r(day,provider,coverage,scope,items)
+    values(d,p,c,s,a)
+    on conflict(day,provider) do update
+    set coverage=c,scope=s,items=a,submitted_at=clock_timestamp(),reviewed_at=null
+    where (r.coverage,r.scope,r.items) is distinct from (c,s,a)
+      and (c <> 'unavailable' or r.coverage='unavailable')
+      and (a <> '[]' or r.items='[]')
+    returning submitted_at into receipt;
+  if receipt is null then
+    select submitted_at into strict receipt from public.chat_reviews
+      where day=d and provider=p and coverage=c and scope=s and items=a;
+  end if;
+  return receipt;
+end $$;
+revoke all on function public.submit_chat_review(date,text,text,text,jsonb) from public;

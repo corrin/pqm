@@ -42,6 +42,8 @@ Someone can pick any day from 15 December and answer the questions above from th
 
 ## Collector handoff
 
+Cloud chat reviews use `chat_reviews.sql` in Neon. The provider and NZ day identify a summary. Native conversation IDs are optional. A missing ID leaves the lead unlinked. These summaries live outside raw event tables and stay off the Mac. See `chat_review.md` for coverage and the morning handoff.
+
 The always-on host is the repurposed MacBook. Its operating system still calls it Kitchen-Macbook-M2. The recipes Mac is a different computer. The signed PQM Collector app continues to upload Messages, Signal and calls. One LaunchAgent runs the signed app. Windows uploads its own screen activity only.
 
 ### Finding a day

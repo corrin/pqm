@@ -12,7 +12,7 @@ Use Pacific/Auckland for all schedules. Only one routine owns each reminder.
 
 Keep Cowork's "pqm chat morning" and "pqm watch" paused while Duet handles these slots. Leave Duet's generic morning brief and check-ins off. Keep the 06:00 planner and evening check-in enabled.
 
-The 05:05 reviews stay in their provider chats. Check that a review has actually reached PQM before using it as evidence. See `chat_review.md`.
+The 05:05 tasks submit short reviews to Neon. Check receipt and coverage in `public.chat_reviews` before using a review. See `chat_review.md`.
 
 The instructions below apply to the evening check-in, morning suggestion and daytime checks.
 
