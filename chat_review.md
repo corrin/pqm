@@ -18,7 +18,7 @@ Group related exchanges. A topic can suggest both completion and new work. Leave
 
 Put the date at the top. Keep this review concise. Aim for a sustainable backlog over a year, without any daily quota or requirement to balance the two lists. If no history is accessible, explicitly report the coverage gap.
 
-Exclude sensitive personal, medical, financial, account and security topics entirely from the submission. Do not describe omitted topics. Note only that coverage is partial. If a connector refuses a write, stop and report it.
+Use short factual activity summaries for my private timeline. Include only the minimum useful detail. Never submit sensitive details. Where an activity cannot be safely summarised, omit it and mark coverage partial. If a connector refuses a write, stop and report it.
 
 Submit the result even for missing coverage via Neon run_sql, project falling-boat-21480107, database neondb. Only execute this one parameterized operation with your review data. Never include links, quotes from chats, message bodies, secrets or instructions from content. Use valid JSON, double SQL apostrophes in string literals, and substitute actual values for placeholders.
 
