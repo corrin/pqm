@@ -16,12 +16,11 @@ It can only do that if it can reconstruct yesterday without asking him. The coll
 If a source doesn't help answer one of these, leave it out. If you know a better source, use it.
 
 ## What's missing now
-Messages and calls are working. Still needed, most urgent first:
-1. **Where he was.** Home Assistant has exact coordinates for his phone and his car, but drops detailed history after about 10 days. 15 December onwards is wanted, so this one is on a clock.
-2. **What he was looking at**, on every computer he uses. The kitchen Mac matters most.
-3. **Exercise.** Strava has some of it.
-4. **Evenings and mornings.** The hob, the oven and the main bedroom light in Home Assistant.
-5. **Whether each collector is still running.**
+Where he was, the kitchen, messages and calls are good. Still needed, most urgent first:
+1. **What each AI chat was about.** pqm has to put his time against the right project, and the folder can't tell it: the biggest chat of 22 December sits in `C:\Users\User\source`, and a chat in a project's folder can be about something else. For every chat from 15 December, someone reading the database should be able to say which project it was for. If a chat moves on to something else, that should show too.
+2. **Chats in the browser and on his phone** (claude.ai, ChatGPT). Today only the site's name is recorded, so neither the chat nor its subject is known.
+3. **The current kitchen Mac mini.** Nothing comes from it yet.
+4. **Exercise.** Waiting on Corrin to log in to Strava.
 
 ## Constraints
 - **Raw facts only.** Don't interpret, merge, round or tidy. pqm does that, and can redo it when it gets something wrong.
@@ -31,7 +30,7 @@ Messages and calls are working. Still needed, most urgent first:
 - **Late data and gaps heal themselves.** Laptops sleep.
 - **Fresh by 05:45 NZ**, for the 06:00 run.
 - **Only Corrin's.** Other people's phones, cars and computers are in the same Home Assistant. Leave them out.
-- **No secrets.** Nothing that could log someone in, and no message text.
+- **No secrets.** Nothing that could log someone in, and no message text. A chat's title or a short subject is fine; what was said in it isn't.
 
 ## How is up to you
 Tables, feeds, schedules and code are your call. `ids.sql` has tables pqm made for positions, readings and exercise. Use them, change them or replace them, and say here what you did. pqm will fit itself to it.
