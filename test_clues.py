@@ -111,6 +111,11 @@ class CluesTest(unittest.TestCase):
         self.assertEqual(len({(c["kind"], c["source"], c["source_key"]) for c in cs}), len(cs))
         self.assertEqual([c["id"] for c in cs], list(range(1, len(cs) + 1)))
 
+    def test_a_time_is_not_an_id(self):
+        row = {"kind": "did", "source": "mail", "source_key": DAY + "T10:00", "at": DAY + "T10:00", "minutes": 0, "thing_id": "", "label": "x"}
+        with self.assertRaises(ValueError):
+            clues(done=[row])
+
 
 if __name__ == "__main__":
     unittest.main()
