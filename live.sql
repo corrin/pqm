@@ -96,7 +96,8 @@ where certainty <> 'unknown' and project_id is not null and not exists (select f
 union all
 select t.id, t.day, t.minutes, case when t.todoist_id = t.project_id then 'project:' else 'task:' end || t.todoist_id, t.kind, 'day', 'day_time/' || t.id,
        null::text, s.built_at, t.project_id
-from day_time_now t join day_sheets s using (day, version) where t.status = 'assigned' and t.project_id is not null;
+from day_time_now t join day_sheets s using (day, version) where t.status = 'assigned' and t.project_id is not null
+  and t.todoist_id <> '6hgGX55pVjmH6Vh8';     -- the day job isn't free time: counted, it would make rest look tiny
 
 create or replace view coverage as
 select least(1, coalesce(sum(minutes), 0) / (28 * 930)::numeric) as share from (
