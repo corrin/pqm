@@ -1099,7 +1099,13 @@ def plan(run: Path, now: datetime, days: int):
             others = "; ".join(SCORE_RE.sub("", nodes[x].title) for x in b["or"])
             return (f"https://app.todoist.com/app/task/{b['task_id']}" + (f"\nOr: {others}" if others else "") + f"\nWhy: {b['why']}.\npqm")
         return f"https://app.todoist.com/app/task/{b['task_id']}\nWhy: {b['why']}.\nEstimate: {b['est']} min\npqm"
-    want = [{"summary": b["summary"], "start": iso(b["start"]), "end": iso(b["end"]), "description": desc(b),
+    def title(b):
+        """An ongoing task is only an example of what its branch is for, so the block names the branch first."""
+        n = nodes.get(b["task_id"])
+        if not n or "ongoing" not in n.labels or b.get("options") or n.parent not in nodes:
+            return b["summary"]
+        return f"{nodes[n.parent].title.lstrip('* ')}, such as: {SCORE_RE.sub('', n.title)}"
+    want = [{"summary": title(b), "start": iso(b["start"]), "end": iso(b["end"]), "description": desc(b),
              "task_id": b["task_id"]} for b in desired]
     have = [{"id": e["id"], "summary": e.get("summary", ""), "start": iso(local_dt(e["start"])),
              "end": iso(local_dt(e["end"])), "transparent": e.get("transparency") == "transparent"}

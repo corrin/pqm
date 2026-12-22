@@ -186,6 +186,10 @@ class RestTest(unittest.TestCase):
         self.assertEqual((day["EX"]["booked_min"], day["EX"]["name"]), (0, "Exercise"))
         self.assertEqual(sum(r["booked_min"] for r in out["day_targets"] if r["todoist_id"] == "OT"), 60)
 
+    def test_a_block_names_the_goal_and_gives_an_example(self):
+        titles = {b["summary"] for b in self.fun_blocks(self.go(FUN))}
+        self.assertTrue(titles and all(x.startswith("Rest & family, such as: ") for x in titles), titles)
+
     def test_leave_and_holidays_are_planned_as_days_off(self):
         out = self.go(FUN + JOBS, days_off=[["2026-12-01", "2026-12-01"]], holidays=["2026-12-02"])
         first = lambda d: min(b["start"][11:] for b in out["desired"] if b["start"].startswith(d))
@@ -364,7 +368,7 @@ class PickOneTest(unittest.TestCase):
 
     def test_a_single_ongoing_task_is_just_itself(self):
         out = run(LOUD + [FRIENDS, ongoing("Kevin", 40)])
-        self.assertIn("[40] Kevin", [b["summary"] for b in out["desired"]])
+        self.assertIn("Friends, such as: Kevin", [b["summary"] for b in out["desired"]])
 
 
 class ScoreOnlySortsTest(unittest.TestCase):
