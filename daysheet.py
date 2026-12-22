@@ -6,7 +6,8 @@
 
 A block: {start, end, kind, place_id, sport, evidence}
   kind      away, computer, dinner, exercise, getting up, at home, told
-  place_id  where he was, or on a `told` block the thing he said he was on
+  place_id  where he was
+  told      on a `told` block, the Todoist id he named and whether it was work or rest
   sport     Strava's code, on exercise only. There is no free text anywhere in a sheet
   evidence  {clue id: minutes of the block it accounts for}; 0 for something that only happened during it
 This node alone decides what he did, so a block is one answer and never carries a doubt. What it can't settle from the clues
@@ -198,7 +199,7 @@ class Day:
             out[0]["kind"] = "getting up"
         for c in self.of("told"):  # his word beats every clue
             out = [p for r in out for p in cut(r, c["start"], c["end"])]
-            out.append(block(c["start"], c["end"], "told", {c["id"]: mins(c["start"], c["end"])}, c["thing_id"]))
+            out.append(block(c["start"], c["end"], "told", {c["id"]: mins(c["start"], c["end"])}) | {"told": {"todoist_id": c["todoist_id"], "kind": c["time_kind"]}})
             out.sort(key=lambda r: r["start"])
         return out, {"up": up, "bed": bed, "up_clue": up_clue and up_clue["id"], "bed_clue": bed_clue and bed_clue["id"]}
 
@@ -255,7 +256,7 @@ def written(day, bs, ends, qs, clues, things) -> dict:
     used = lambda b: minutes_by_thing(b, by_id).items() if b["kind"] == "computer" else ()
     return {"day": day, "up": edge("up"), "bed": edge("bed"), "blocks": [
         {"start": when(b["start"]), "end": when(b["end"]), "minutes": round(mins(b["start"], b["end"])), "kind": b["kind"],
-         "place": thing(b["place_id"]), "sport": b["sport"],
+         "place": thing(b["place_id"]), "sport": b["sport"], "told": b.get("told"),
          "workspaces": [thing(t) | {"minutes": round(m, 1)} for t, m in used(b) if isinstance(t, int)],
          "sites": [{"site": t, "minutes": round(m, 1)} for t, m in used(b) if isinstance(t, str)],
          "because": [because(i, m) for i, m in sorted(b["evidence"].items(), key=lambda x: by_id[x[0]]["start"])]} for b in bs],

@@ -453,6 +453,30 @@ def split(nodes, nid, minutes: float, budgets: dict[str, float], node_log, cfg):
         budgets["pool:" + nid] = budgets.get("pool:" + nid, 0) + share
 
 
+def day_targets(nodes, rest_node, rest_share, free: dict, blocks) -> list[dict]:
+    """Each day, for every branch with a target: the minutes its target comes to and the minutes booked for it.
+    Straight from his targets, with no nudging: this is what the day is measured against."""
+    share = {rest_node: rest_share} if rest_node in nodes else {}
+
+    def down(kids, part):
+        aimed = sum(nodes[k].target or 0 for k in kids)
+        for k in kids:
+            if nodes[k].target:
+                share[k] = part * nodes[k].target / aimed
+                down([c for c in nodes[k].children if c != rest_node], share[k])
+
+    down([p for p in nodes if p.startswith("p:") and p != rest_node], 1 - share.get(rest_node, 0))
+    booked = {}
+    for b in blocks:
+        x = b["task_id"]
+        while x in nodes:
+            key = (b["start"].date(), x)
+            booked[key] = booked.get(key, 0) + mins(b["start"], b["end"])
+            x = nodes[x].parent
+    return [{"day": d.isoformat(), "todoist_id": i.removeprefix("p:"), "name": SCORE_RE.sub("", nodes[i].title).lstrip("* "),
+             "target_min": round(free[d] * s), "booked_min": round(booked.get((d, i), 0))} for d in free for i, s in share.items()]
+
+
 def owner(nodes, budgets, leaf):
     """The budget a leaf draws from: nearest ancestor with its own budget line, or that ancestor's pool."""
     x = leaf
@@ -1022,6 +1046,10 @@ def plan(run: Path, now: datetime, days: int):
         if b["task_id"] == "rest":
             problems.append(f"NOTHING TO SUGGEST: {b['start']:%a %d %b %H:%M}. Add something to the rest branch")
 
+    midnight = {d: datetime.combine(d, time.min) for d in day_list}   # the whole day, even when the run is a late one
+    whole_day = {d: sum(mins(p, q) for p, q in free_spans(d, midnight[d], busy, [
+        f for f in meals_and_commute(d, cfg) if not any(s < f.end and e > f.start for s, e, _ in busy)], cfg)) for d in day_list}
+
     # ---- report: the top-down numbers
     routine_by_project = {}
     for b in blocks:
@@ -1112,6 +1140,7 @@ def plan(run: Path, now: datetime, days: int):
            "rejected": [{"id": t, "title": nodes[t].title if t in nodes else t, "verdict": review[t][0],
                          "evidence": review[t][1]} for t in sorted(rejected)],
            "report": report, "problems": problems, "info": info, "desired": want,
+           "day_targets": day_targets(nodes, rest_node, rest_target, whole_day, desired),
            "keep": keep, "update": update, "create": create, "delete": delete}
     (run / "plan.json").write_text(json.dumps(out, indent=1, default=str))
     return out

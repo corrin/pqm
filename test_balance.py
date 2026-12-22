@@ -49,10 +49,16 @@ class BalanceTest(unittest.TestCase):
             {"start": "a", "kind": "computer", "minutes": 60, "place": None, "sport": None, "workspaces": [{"thing_id": 1, "name": "x", "minutes": 40}], "sites": [{"site": "a.com", "minutes": 20}]},
             {"start": "b", "kind": "exercise", "minutes": 30, "place": None, "sport": "Ride", "workspaces": [], "sites": []},
             {"start": "c", "kind": "dinner", "minutes": 50, "place": None, "sport": None, "workspaces": [], "sites": []}]}
-        rows = assign([sheet], [{"thing_id": 1, "todoist_id": "ha"}, {"sport": "Ride", "todoist_id": "exercise"}])
+        rows = assign([sheet], [{"thing_id": 1, "todoist_id": "ha"}, {"sport": "Ride", "todoist_id": "exercise"}], TREE)
         self.assertEqual([(r["minutes"], r["status"], r["todoist_id"]) for r in rows],
                          [(40, "assigned", "ha"), (20, "unknown", None), (30, "assigned", "exercise"), (50, "outside", None)])
         self.assertEqual(balance(rows, TREE)["needs_a_link"], [{"by": {"site": "a.com"}, "minutes": 20}])
+
+    def test_a_friend_he_wrote_to_counts_once_a_day_and_what_he_said_counts_as_he_said(self):
+        mail = {"day": "2026-12-22", "start": "x", "minutes": 5, "todoist_id": "matt", "by": {"gmail": "1a"}}
+        told = {"day": "2026-12-22", "blocks": [{"start": "a", "kind": "told", "minutes": 90, "told": {"todoist_id": "colin", "kind": "rest"}}]}
+        rows = assign([told], [], TREE, [mail, {**mail, "by": {"gmail": "2b"}}])
+        self.assertEqual([(r["todoist_id"], r["project_id"], r["minutes"], r["kind"]) for r in rows], [("colin", "home", 90, "rest"), ("matt", "home", 5, "work")])
 
 
 if __name__ == "__main__":

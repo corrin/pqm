@@ -11,7 +11,7 @@ Exports of the tables of the same name (ids.sql), one json list of objects each:
     visits      id,at,site                   pages he opened; site is the domain
     done        kind,source,source_key,at    did: a mail he sent, a task he ticked. A moment, so it accounts for no time
     exercise    source,source_id,start,end,sport     sport is Strava's own code, like Ride or WeightTraining
-    told        id,start,end,thing_id        what he said he was doing, already turned into an id
+    told        id,start,end,todoist_id,kind what he said he was doing, already turned into a Todoist id; kind work or rest
 Any of the last seven may be missing. Times are naive NZ time.
 
 No free text goes in or comes out: ids, times, numbers and fixed codes only. A name appears solely beside its id, for people.
@@ -75,7 +75,7 @@ class Facts:
         for r in self.exercise:
             if not re.fullmatch(r"[A-Z][A-Za-z]+", r["sport"]):
                 raise ValueError(f"exercise {r['source_id']}: {r['sport']!r} isn't a sport code")
-        used = {int(s["thing_id"]) for s in self.sensors.values()} | {int(c["thing_id"]) for c in self.chats} | set(self.roles.values()) | {int(t["thing_id"]) for t in self.told}
+        used = {int(s["thing_id"]) for s in self.sensors.values()} | {int(c["thing_id"]) for c in self.chats} | set(self.roles.values())
         if used - set(self.things):
             raise ValueError(f"no such thing: {sorted(used - set(self.things))}")
         if self.positions and self.roles.get("home") not in [a[0] for a in self.areas]:
@@ -199,7 +199,7 @@ def collect(d: Path) -> tuple[list[dict], Facts]:
     out = outings(f) + chats + browsing(f, chats) + house(f)
     out += [clue(r["kind"], None, ts(r["at"]), ts(r["at"]), r["source"], r["source_key"]) for r in f.done]
     out += [clue("exercise", None, ts(r["start"]), ts(r["end"]), r["source"], r["source_id"], sport=r["sport"]) for r in f.exercise]
-    out += [clue("told", int(r["thing_id"]), ts(r["start"]), ts(r["end"]), "told", str(r["id"])) for r in f.told]
+    out += [clue("told", None, ts(r["start"]), ts(r["end"]), "told", str(r["id"]), todoist_id=r["todoist_id"], time_kind=r["kind"]) for r in f.told]
     out.sort(key=lambda c: (c["start"], c["source"], c["source_key"], c["kind"]))
     for n, c in enumerate(out, 1):
         c["id"] = n

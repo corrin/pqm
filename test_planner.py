@@ -175,6 +175,17 @@ class RestTest(unittest.TestCase):
         out = self.go(FUN + [{"id": "E", "proj": "A", "title": "* Empty", "est": "", "target": 20}] + JOBS)
         self.assertIn("* Empty", out["report"]["no_suggestions"])
 
+    def test_each_day_says_what_every_target_comes_to_and_what_is_booked(self):
+        ex = {"id": "EX", "proj": "A", "title": "* Exercise", "est": "", "target": 25}
+        other = {"id": "OT", "proj": "A", "title": "* Other", "est": "", "target": 75}
+        out = self.go(FUN + [ex, other, {"id": "o1", "parent": "OT", "proj": "A", "title": "[50] A job", "est": 60}], days_off=[["2026-11-30", "2026-12-06"]])
+        day = {r["todoist_id"]: r for r in out["day_targets"] if r["day"] == "2026-12-01"}
+        whole = day["A"]["target_min"] + day["B"]["target_min"] + day[REST]["target_min"]
+        self.assertAlmostEqual(day[REST]["target_min"] / whole, 0.3, places=1)
+        self.assertAlmostEqual(day["EX"]["target_min"], day["A"]["target_min"] / 4, delta=1)
+        self.assertEqual((day["EX"]["booked_min"], day["EX"]["name"]), (0, "Exercise"))
+        self.assertEqual(sum(r["booked_min"] for r in out["day_targets"] if r["todoist_id"] == "OT"), 60)
+
     def test_leave_and_holidays_are_planned_as_days_off(self):
         out = self.go(FUN + JOBS, days_off=[["2026-12-01", "2026-12-01"]], holidays=["2026-12-02"])
         first = lambda d: min(b["start"][11:] for b in out["desired"] if b["start"].startswith(d))
