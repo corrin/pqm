@@ -26,7 +26,11 @@ declare item jsonb; receipt timestamptz; disposition text := 'stored'; attempt_t
 begin
   for item in select value from jsonb_array_elements(a) loop
     if jsonb_typeof(item) <> 'object'
-       or item - array['topic','basis','source_id','possible_done','possible_new','ref'] <> '{}'
+       or item - array['topic','basis','source_id','possible_done','possible_new','ref','sent_at','message_id'] <> '{}'
+       or (item ? 'message_id' and (not item ? 'source_id' or item->>'message_id' !~ '^[A-Za-z0-9_-]{1,128}$'))
+       or (item ? 'sent_at' and (not item ? 'source_id' or item->>'basis'='title'
+           or item->>'sent_at' !~ '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$'
+           or ((item->>'sent_at')::timestamptz at time zone 'Pacific/Auckland')::date <> d))
        or not (item ?& array['topic','basis'])
        or item->>'basis' not in ('title','excerpt','conversation')
        or exists (select from jsonb_each(item) f where jsonb_typeof(f.value)<>'string'
@@ -34,6 +38,9 @@ begin
        or (item ? 'source_id' and (item->>'source_id') !~ '^[A-Za-z0-9_-]{1,128}$')
     then raise exception 'Invalid review item'; end if;
   end loop;
+  if exists (select from jsonb_array_elements(a) i where i ? 'message_id'
+             group by i->>'source_id', i->>'message_id' having count(*)>1)
+  then raise exception 'Duplicate message ID'; end if;
   insert into public.chat_reviews as r(day,provider,coverage,scope,items)
     values(d,p,c,s,a)
     on conflict(day,provider) do update

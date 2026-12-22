@@ -13,6 +13,7 @@ prints nothing, and any failure goes to ~/.chatlog-data/errors.log.
 from __future__ import annotations
 
 import getpass
+import hashlib
 import json
 import os
 import platform
@@ -79,6 +80,12 @@ def hook(tool: str):
         f.write(json.dumps(row) + "\n")
     if take_lock():
         start_sender()
+    # A hook timestamp differs from the transcript timestamp. Resolve the exact
+    # user input locally within its session without writing text into the spool.
+    index = DATA / "turn-index.jsonl"
+    fd = os.open(index, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        f.write(json.dumps([tool, row["session"], row["at"], hashlib.sha256(text.encode()).hexdigest()]) + "\n")
 
 
 # ---------------------------------------------------------------- sending

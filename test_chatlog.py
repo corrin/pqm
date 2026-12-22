@@ -119,6 +119,7 @@ class ChatlogTest(unittest.TestCase):
 
     def test_no_prompt_text_even_if_requested_by_server(self):
         self.run_("install"); self.say("password: hunter2")
+        self.assertNotIn("hunter2", (self.data / "turn-index.jsonl").read_text())
         self.assertNotIn("text", self.spool()[0])
         if os.environ.get("CHATLOG_TEST_DB"):
             return

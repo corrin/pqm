@@ -35,7 +35,7 @@ create table links (                      -- a sport or a website that always me
 insert into links select 'sport', k, id from activities, unnest(array['Walk', 'Ride', 'WeightTraining', 'Swim', 'Run', 'Workout']) k
 where todoist_id = '6hgGRXhvm5Hc4XJ9';
 
-create function day_input(d date) returns jsonb language sql stable as $$
+create or replace function day_input(d date) returns jsonb language sql stable as $$
 with t as (select (d::timestamp at time zone 'Pacific/Auckland') a, ((d + 1)::timestamp at time zone 'Pacific/Auckland') b),
 nz as (select 'YYYY-MM-DD"T"HH24:MI:SS.US' f),
 l as (   -- a light: the first and last few changes are what getting up and going to bed need
@@ -46,7 +46,8 @@ v as (select distinct on (date_bin('1 min', c.at, '2026-01-01'), c.app) c.* from
     where c.source like 'chrome/%' and c.at >= t.a and c.at < t.b order by date_bin('1 min', c.at, '2026-01-01'), c.app, c.at),
 j(k, v) as (
     select 'reconciliation', public.reconciliation(d)
-    union all select 'review_topics', (select jsonb_agg(jsonb_build_object('provider',r.provider,
+    union all select 'review_topics', (select jsonb_agg(item || jsonb_build_object('provider',r.provider,
+        'id',jsonb_build_array('review',r.provider,r.day,extract(epoch from r.submitted_at),ord),
         'source_id',item->>'source_id','topic',item->>'topic','visits',v.hits,
         'first_visit',v.first_visit,'last_visit',v.last_visit) order by r.provider,ord)
         from chat_reviews r cross join lateral jsonb_array_elements(r.items) with ordinality q(item,ord)

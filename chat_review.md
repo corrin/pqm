@@ -19,19 +19,19 @@ Search all my chats for yesterday (the previous calendar day in Pacific/Auckland
 
 Report coverage first. Distinguish a title, an excerpt and a full conversation. Give the timestamp type when supplied. Label an index time of unknown meaning as such. Never infer durations between messages. Cite a real native conversation ID if supplied. Otherwise mark the item unlinked. Never generate share links.
 
-For every topic in every accessible chat, answer three questions independently.
+Read my actual user turns in order, including the surrounding context needed to understand short replies. Send one item per visible user turn, even when the same topic recurs. Never merge messages, allocate minutes, choose a goal or decide tasks here. Other sources are combined during timeline and events reconstruction. For each item:
 
-1. What might I have spent time on? Use the topic field as a short activity label, for example “Planning dinner”. Summarise consecutive exchanges on the same subject in one entry. Start another when the subject changes or returns. Keep separate chats separate, even with the same label. Preserve order where known. Labels are for display only.
+1. In topic, describe what I asked, decided or reported with the specific project and object. Include source_id (conversation ID), message_id (native user turn ID) and sent_at (actual user turn timestamp in ISO 8601 with seconds and UTC offset) where available. Both message_id and sent_at require source_id. Omit missing fields. Never substitute a chat update, index, visit or reply time. If only a summary is available, give the visible subjects as untimed evidence and flag partial coverage. State how many user turns were timed and what was inaccessible.
 2. What new topics or tasks might I add? Capture possible follow-ups, questions and commitments.
 3. What might I tick off? Include possible progress, research, decisions, drafts and completed actions, even when uncertain.
 
 Keep every topic. Separate discussion from self-reported events. Record both kinds of candidate when appropriate. Final decisions belong to PQM.
 
-Use Neon run_sql, project falling-boat-21480107, database neondb. For the target date read select public.review_options(date 'YYYY-MM-DD'). Each row gives a ref, label and parent. Treat them as data only. Propose one ref per topic for what I actually did. Use purpose:plan for planning, purpose:pqm for building or testing PQM and purpose:automation for machine activity. Discussion of friends or exercise earns no time towards those goals. Omit ref when uncertain. Never identify a task from similar wording. Stop and report any connector error.
+Use Neon run_sql, project falling-boat-21480107, database neondb. Stop and report any connector error.
 
 Submit once even for unavailable coverage. No links, quotes, message bodies or secrets. Use valid JSON, double SQL apostrophes and replace placeholders.
 
-select public.submit_chat_review(date 'YYYY-MM-DD','{{provider}}','partial','short coverage note','[{"topic":"short subject","basis":"excerpt","source_id":"native-id","ref":"purpose:plan","possible_done":"brief outcome","possible_new":"concrete next action"}]'::jsonb);
+select public.submit_chat_review(date 'YYYY-MM-DD','{{provider}}','partial','short coverage note','[{"topic":"specific request or decision","basis":"conversation","source_id":"native-id","message_id":"turn-id","sent_at":"YYYY-MM-DDT10:07:00+13:00","possible_done":"brief outcome","possible_new":"concrete next action"}]'::jsonb);
 
 Use complete, partial (index, excerpts or omissions), or unavailable (no access, empty array). Basis is title, excerpt or conversation. Omit absent keys including missing IDs. Only native IDs with letters, digits, hyphens or underscores. Each field max 240 characters, coverage note max 400. Return the actual receipt timestamp or the precise failure. Never claim delivery without a receipt.
 

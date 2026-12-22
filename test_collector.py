@@ -66,6 +66,11 @@ class Collection(unittest.TestCase):
                 list(visits(p,end,'other'))
             row, = visits(p,end,'mine')
             self.assertEqual(row,['1','2026-12-14T11:00:00+00:00','chrome:1','example.co.nz',None,0,1234567])
+            self.assertEqual(list(visits(p,end,'mine',local_review=True)),[(row,'private message')])
+
+    def test_brush_sends_only_state_changes(self):
+        rows = [[i,i,state] for i,state in enumerate(['idle','running','running','idle','charging'])]
+        self.assertEqual(list(changes(rows,'brushing',None,None)),[rows[i] for i in (0,1,3,4)])
 
     def test_recorder_unreachable(self):
         writer = Mock()

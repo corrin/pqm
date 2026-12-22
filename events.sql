@@ -100,6 +100,34 @@ with power as (
 select sensor_id,min(at) as started,max(finish) as finished
 from runs group by sensor_id,run having max(finish)-min(at)>=interval '3 minutes';
 
+create table if not exists activity.event_subjects (
+ id jsonb primary key check(id->>0 in ('prompt','visit')),
+ subject text not null check(length(trim(subject)) between 1 and 240),
+ reviewed_at timestamptz not null default clock_timestamp()
+);
+
+create or replace view home.brushing as
+with transitions as (
+ select sensor_id,at,state,lead(at) over w stopped,lead(state) over w next_state,
+        count(*) filter(where state not in ('running','idle')) over w dock
+ from home.readings r join home.sensors s on r.sensor_id=s.id
+ where s.metric_id='brushing'
+ window w as (partition by sensor_id order by at)
+), runs as (
+ select *, at-lag(stopped) over(partition by sensor_id,dock order by at) pause
+ from transitions where state='running'
+), batches as (
+ select *,count(*) filter(where pause is null or pause>interval '2 minutes')
+   over(partition by sensor_id,dock order by at) batch
+ from runs
+)
+select sensor_id,min(at) started,count(*) bursts,
+ case when bool_and(stopped is not null and next_state in ('idle','charging')
+                    and stopped-at<=interval '10 minutes') then max(stopped) end finished,
+ case when bool_and(stopped is not null and next_state in ('idle','charging')
+                    and stopped-at<=interval '10 minutes') then sum(extract(epoch from stopped-at)) end seconds
+from batches group by sensor_id,dock,batch;
+
 create or replace view activity.timeline_events as
 with readings as (
  select r.at,r.sensor_id,s.thing_id,t.name,r.state as reading
@@ -108,7 +136,15 @@ with readings as (
 ), changes as (
  select *,lag(reading) over(partition by sensor_id order by at) as prior from readings
 )
-select e.at,e.id,jsonb_strip_nulls(to_jsonb(e)) as detail from activity.events e
+select e.at,e.id,jsonb_strip_nulls(to_jsonb(e)||jsonb_build_object('subject',s.subject)) as detail
+from activity.events e left join activity.event_subjects s on e.id=s.id
+union all
+select (item->>'sent_at')::timestamptz,k.id,jsonb_strip_nulls(jsonb_build_object(
+ 'id',k.id,'at',item->>'sent_at','app',r.provider,'event','prompt','subject',item->>'topic',
+ 'conversation_id',jsonb_build_array(r.provider,item->>'source_id'),'message_id',item->>'message_id'))
+from public.chat_reviews r cross join lateral jsonb_array_elements(r.items) with ordinality q(item,n)
+cross join lateral (select jsonb_build_array('review',r.provider,r.day,extract(epoch from r.submitted_at),n) id) k
+where item ? 'sent_at'
 union all
 select c.at,k.id,jsonb_strip_nulls(jsonb_build_object('id',k.id,'at',c.at,'app','home',
  'event',case when prior is null then 'initial reading' else 'state change' end,
@@ -116,6 +152,10 @@ select c.at,k.id,jsonb_strip_nulls(jsonb_build_object('id',k.id,'at',c.at,'app',
  'previous',prior))
 from changes c cross join lateral (select jsonb_build_array('reading',c.sensor_id,extract(epoch from c.at)) id) k
 where prior is distinct from reading
+union all
+select b.started,k.id,jsonb_strip_nulls(jsonb_build_object('id',k.id,'at',b.started,'end_at',b.finished,
+ 'app','home','event','brushing','sensor_id',b.sensor_id,'seconds',b.seconds,'bursts',b.bursts))
+from home.brushing b cross join lateral (select jsonb_build_array('brushing',b.sensor_id,extract(epoch from b.started)) id) k
 union all
 select c.started,k.id,jsonb_build_object('id',k.id,'at',c.started,'end_at',c.finished,'app','home',
  'event','cooking','sensor_id',c.sensor_id,'device',t.name,'thing_id',t.id,

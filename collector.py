@@ -106,16 +106,16 @@ def conversation(url):
     return None
 
 
-def visits(path, end, owner):
+def visits(path, end, owner, *, local_review=False):
     info = read(path.parent.parent/'Local State')['profile']['info_cache'][path.parent.name]
     if not owner or info.get('gaia_id') != owner:
         raise PermissionError('profile owner mismatch')
     query = """select v.id, v.visit_time, u.id, u.url, v.visit_duration,
-               a.total_foreground_duration, v.originator_cache_guid
+               a.total_foreground_duration, v.originator_cache_guid, u.title
                from visits v join urls u on u.id=v.url
                left join context_annotations a on a.visit_id=v.id
                where v.visit_time>=? and v.visit_time<?"""
-    for key, when, uid, url, opened, front, origin in snapshot(path, query, (micros(START), micros(end))):
+    for key, when, uid, url, opened, front, origin, title in snapshot(path, query, (micros(START), micros(end))):
         if origin:
             continue
         try:
@@ -136,7 +136,7 @@ def visits(path, end, owner):
         chat = conversation(u)
         if chat:
             row.extend(chat)
-        yield row
+        yield (row, title) if local_review else row
 
 
 def apps(end):

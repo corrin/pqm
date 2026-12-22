@@ -57,6 +57,7 @@ function draw(){
   }
   if(e.event==='position' && e.place_id!=null){stream='place'+e.sensor_id;identity=e.place_id;gap=1800000}
   if(e.event==='position' && e.place_id==null)last.delete('place'+e.sensor_id);
+  if(e.subject)stream=null;
   const prev=last.get(stream);
   if(!raw && stream && prev && prev.identity===identity && Date.parse(e.at)-Date.parse(prev.end)<gap){
    prev.items.push(e);prev.end=e.at;prev.until=time;continue;
@@ -70,7 +71,7 @@ function draw(){
   const row=add(main,'details',''), summary=add(row,'summary','');
   const computerGroup=items.length>1 && (app==='foreground'||app==='chrome');
   add(summary,'time',time);add(summary,'b',computerGroup?'Computer':names[app]);
-  const parts=[];
+  const parts=e.subject?[e.subject]:[];
   if(computerGroup){
    const labels=[...new Set(items.map(x=>x.event==='visit'?x.site:x.application))];
    parts.push(labels.slice(0,5).join(', '));
@@ -85,7 +86,8 @@ function draw(){
   else if(e.event==='workout')parts.push(e.sport);
   else if(e.event==='cooking')parts.push(e.device,'Cooking until '+fmt.format(new Date(e.end_at)).slice(-8));
   else if(app==='home'){
-   parts.push(e.device,e.state);
+   if(e.event==='brushing')parts.push('Brushing teeth');
+   else parts.push(e.device,e.state);
    if(e.watts!=null)parts.push(e.watts+' W');
   }
   else if(e.event==='sample')parts.push(e.application);
@@ -119,7 +121,7 @@ function draw(){
     add(label,'time',fmt.format(new Date(x.at)).slice(-8));
     add(label,'b',names[x.app]);
     const info=[x.event];
-    for(const field of ['site','application','device','contact','conversation','sender','origin']){
+    for(const field of ['subject','site','application','device','contact','conversation','sender','origin']){
      if(x[field])info.push(x[field]);
     }
     if(x.conversation_id)info.push('Thread '+threads.get(JSON.stringify(x.conversation_id)));

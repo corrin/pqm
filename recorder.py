@@ -93,7 +93,7 @@ def changes(rows, metric, threshold, end):
         return
     previous = None
     for row in rows:
-        if metric == "light":
+        if metric in ("light", "brushing"):
             key = (row[2],)
         elif metric == "position":
             key = tuple(row[2:])

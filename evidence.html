@@ -64,9 +64,9 @@ function showEvents(offset=0){
   const title=add(row,'summary','');
   add(title,'time',time);
   add(title,'b',e.app+' · '+e.event);
-  const fields=[e.site,e.application,e.contact,e.conversation,e.event==='received' && e.sender,e.device,e.place,e.state,
+  const fields=[e.subject,e.site,e.application,e.contact,e.conversation,e.event==='received' && e.sender,e.device,e.place,e.state,
     e.chars!=null && e.chars+' chars',e.answered===false && 'unanswered',
-    e.answered===true && e.seconds!=null && Math.round(e.seconds)+'s'];
+    (e.answered===true || e.event==='brushing') && e.seconds!=null && Math.round(e.seconds)+'s'];
   const info=[...new Set(fields.filter(Boolean))];
   if(info.length) title.append(' · '+info.join(' · '));
   row.ontoggle=()=>{if(row.open && !row.querySelector('pre')) add(row,'pre',JSON.stringify(e,null,2))};
@@ -95,7 +95,7 @@ function choose(p){
  get('counts').textContent=[...counts].sort((a,b)=>b[1]-a[1]).slice(0,7).map(([k,n])=>n+' × '+k).join('  ·  ');
  const threads=get('threads');
  threads.replaceChildren();
- const linked=topics.filter(t=>t.source_id && ids.has(JSON.stringify([t.provider,t.source_id])));
+ const linked=topics.filter(t=>!t.sent_at && t.source_id && ids.has(JSON.stringify([t.provider,t.source_id])));
  if(linked.length){
   const box=add(threads,'details','');
   add(box,'summary',linked.length+' topics in matching chats · individual topic times unknown');

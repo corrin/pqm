@@ -7,7 +7,7 @@ create table activities (                 -- what time is spent on; one per Todo
 create table things (                     -- a person, place, folder or appliance
     id           serial primary key,
     kind         text not null check (kind in ('person', 'place', 'workspace', 'web chat', 'phone', 'vehicle',
-                                               'cooker', 'bedroom light')),
+                                               'cooker', 'bedroom light', 'toothbrush')),
     name         text not null,
     activity_id  int references activities    -- null: not assigned yet, or it doesn't have one
 );

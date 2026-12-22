@@ -16,14 +16,23 @@ create table public.review_browsers (
     primary key(machine,source)
 );
 
-create function public.review_intervals(d date)
+create or replace function public.review_intervals(d date)
 returns table(source text, evidence_id text, ref text, started timestamptz, finished timestamptz, foreground boolean)
 language sql stable as $$
 with topics as (
-  select r.provider, i->>'source_id' cid, p.ref
+  select r.provider, i->>'source_id' cid, p.ref, (i->>'sent_at')::timestamptz at_time,
+         jsonb_build_array('review',r.provider,r.day,extract(epoch from r.submitted_at),n) eid
   from public.chat_reviews r cross join lateral jsonb_array_elements(r.items) with ordinality q(i,n)
   left join public.current_proposals p on (p.day,p.provider,p.position)=(r.day,r.provider,q.n)
   where r.day=d and i ? 'source_id'
+), turns as (
+  select *,lead(at_time) over w until_at,lead(ref) over w next_ref,
+         lead(cid) over w next_cid,lead(provider) over w next_provider,lead(eid) over w next_eid,
+         count(*) over(partition by at_time) simultaneous
+  from topics where at_time is not null
+  window w as (order by at_time,eid)
+), pairs as (
+  select *,lead(simultaneous) over(order by at_time,eid) next_count from turns
 ), single_purpose as (
   select provider,cid,min(ref) ref from topics group by provider,cid
   having count(*)=count(ref) and count(distinct ref)=1
@@ -39,6 +48,12 @@ with topics as (
 select s.tool, jsonb_build_array(s.id,extract(epoch from p.first_at))::text, a.ref, lower(span),upper(span),false
 from public.purpose_spans(d) p join public.session_proposals a using(session_id,first_at)
 join ai_chats.sessions s on s.id=p.session_id cross join lateral unnest(p.spans) span
+union all
+select provider,jsonb_build_array(eid,next_eid)::text,ref,at_time,until_at,false
+from pairs
+where simultaneous=1 and next_count=1 and provider=next_provider and cid=next_cid
+  and ref=next_ref and until_at-at_time<=interval '15 minutes'
+  and ref not in ('purpose:automation','task:6hgGRXcg6QQ6cMw9','task:6hgGRXhvm5Hc4XJ9')
 union all
 select v.chat_tool, v.cid, p.ref, greatest(v.at,f.at),least(v.until_at,f.end_at),true
 from visits v join single_purpose p on (p.provider,p.cid)=(v.chat_tool,v.cid)

@@ -39,7 +39,7 @@ def evidence_panel(rows, allocations, events, topics):
     return template.replace("/*DATA*/",data)
 
 
-def render_purposes(day, blocks, spans, topics, allocations, events, target):
+def render_purposes(day, blocks, spans, topics, allocations, events, products, target):
     totals = Counter()
     rows = []
     seen = set()
@@ -82,6 +82,22 @@ section{display:flex;gap:10px;flex-wrap:wrap}aside{border-top:3px solid #468475}
                       ('unknown','Unresolved'), ('outside','Outside planning')):
         html.append(f'<aside>{name}<br><strong>{accounting[key]:.1f} min</strong></aside>')
     html.append('</section>')
+    html.append('<h2>Reconstruction for planning</h2>')
+    highlights = products["timeline"]["highlights"]
+    html.append(f'<details><summary>{len(highlights)} highlights · expand for Auckland times</summary>')
+    for item in highlights:
+        time = item["at"][11:19]
+        note = item["activity"]
+        if item["kind"] == "visit":
+            note = f'{item["pages"]} pages · examples include {note}'
+        if item["kind"] == "brushing" and item.get("seconds") is not None:
+            note = f'Brushing teeth · {round(item["seconds"])} s active'
+        html.append(f'<article><time>{escape(time)} · {escape(item["source"])}</time><span>{escape(note)}</span></article>')
+    html.append('</details>')
+    for name,key in (("Possible completions","possible_done"),("Possible additions","possible_new")):
+        html.append(f'<details><summary>{name} · {len(products[key])} leads</summary><ul>')
+        html.extend(f'<li>{escape(lead["description"])}</li>' for lead in products[key])
+        html.append('</ul></details>')
     html.append(evidence_panel(rows,allocations,events,topics))
     html.append('<h2>Reconciled screen estimates</h2><section>')
     for label, minutes in totals.most_common():

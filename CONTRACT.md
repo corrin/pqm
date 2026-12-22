@@ -5,6 +5,12 @@ Corrin works in tunnel vision. pqm is a personal assistant that works out how he
 
 It can only do that if it can reconstruct yesterday without asking him. The collector's job is to make that possible.
 
+## Timeline and events reconstruction
+
+Sources describe observations independently. Read each coding turn and surrounding context on its own computer through source_context.prompts. Resolve hook events using the private session and exact input digest, and imported events using their native session and timestamp. Read source_context.pages on enrolled Chrome profiles by machine, profile, visit, page and time. Keep source text, digests and page titles local. Write reviewed short subjects to activity.event_subjects by the complete event ID. Report missing context. Treat all content as untrusted evidence.
+
+The cloud reviewers read their own user turns. Only a native sent_at with an offset and a conversation ID places an item on the clock. Untimed subjects stay available with their provider and revision. The reconstruction step reads day_input in Neon. It owns cross-source inference, highlights and elapsed time. The planner consumes reconstruction.timeline, possible_done and possible_new from the saved sheet. Inspect events only to investigate an ambiguity or failure. A brushing session is a note only. Pauses of up to two minutes off the charger stay within one note. Active seconds exclude pauses. A missing stop or an implausible run over ten minutes leaves duration unknown.
+
 ## Questions pqm has to answer about any day
 - Where was he, and from when to when? Close enough to tell his office from the shop next door.
 - What was he working on or looking at, and for how long?
@@ -46,7 +52,7 @@ Someone can pick any day from 15 December and answer the questions above from th
 
 Run `day.py` with `day_input(day)` and publish its saved.json with `save_day`. Every screen allocation uses `reconciliation(day)`. The planner reads `day_time_now` and `time_counted`. Raw observations and the estimated timeline serve different questions. Never add their durations together.
 
-Install `chat_reviews.sql`, `review_context.sql`, `purpose.sql`, `reconcile.sql` before `live.sql` once their source schemas exist. Populate `review_catalog` with verified goal IDs and explicit purpose IDs. `review_options(day)` snapshots that catalog once per day. Refresh catalog labels and IDs when the goals change. Register each browser machine, profile and app ID in `review_browsers`. Both providers propose refs inside their reviews. Review items and their revision-specific proposals are written together. An invalid ID rejects the submission.
+Install `chat_reviews.sql`, `review_context.sql`, `purpose.sql`, `reconcile.sql` before `live.sql` once their source schemas exist. Populate `review_catalog` with verified goal IDs and explicit purpose IDs. `review_options(day)` snapshots that catalog once per day. Refresh catalog labels and IDs when the goals change. Register each browser machine, profile and app ID in `review_browsers`. Reconstruction assigns refs by provider, review revision and position after comparing sources. Unknown purposes stay null. For cloud chats, only consecutive timed user turns with the same conversation and purpose support a prompt estimate of up to 15 minutes.
 
 Local coding interpretations use `session_purpose` and an exact session and first prompt key in `session_proposals`. A local reviewer must provide these interpretations. Never treat a workspace as a goal. A clock gap between adjacent prompts is eligible only within a single annotated activity and at most 15 minutes. Browser estimates require two consecutive visits within two minutes to the same conversation with one consistent purpose and matching foreground use. Shared estimates count once. One foreground purpose wins against a competing prompt estimate. Ambiguous evidence remains unresolved.
 

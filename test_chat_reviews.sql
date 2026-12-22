@@ -38,6 +38,25 @@ begin
     perform public.submit_chat_review(d,'chatgpt','unavailable','gap','[]');
     if (select count(*) from public.chat_reviews where day=d and reviewed_at is null) <> 2
     then raise exception 'Replacement or separate provider failed'; end if;
+    perform public.submit_chat_review(d,'claude','partial','test',
+      '[{"basis":"conversation","topic":"test","sent_at":"1900-01-01T10:00:00+12:00","source_id":"x","message_id":"m"}]');
+    if (select count(*) from activity.timeline_events where id->>0='review' and id->>2=d::text)<>1
+    then raise exception 'Missing individual turn'; end if;
+    perform public.submit_chat_review(d,'claude','partial','test',
+      '[{"basis":"conversation","topic":"one","sent_at":"1900-01-01T10:00:00+12:00","source_id":"x"},
+        {"basis":"conversation","topic":"two","sent_at":"1900-01-01T10:15:00+12:00","source_id":"x"},
+        {"basis":"conversation","topic":"three","source_id":"x"}]');
+    update public.review_proposals p set ref='purpose:test'
+    from public.chat_reviews r where p.day=d and r.day=d and p.provider='claude' and r.provider=p.provider
+      and p.revision=r.submitted_at and p.position<=2;
+    if (select sum(finished-started) from public.review_intervals(d)) is distinct from interval '15 minutes'
+    then raise exception 'Timed pair missing in mixed topic chat'; end if;
+    begin
+      perform public.submit_chat_review(d,'claude','partial','test',
+        '[{"basis":"conversation","topic":"test","sent_at":"1900-01-02T10:00:00+12:00","source_id":"x"}]');
+      raise exception 'Accepted wrong date' using errcode='Z0002';
+    exception when raise_exception then null;
+    end;
     raise exception 'Discard fixtures' using errcode='Z0001';
   exception when sqlstate 'Z0001' then null;
   end;

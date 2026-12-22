@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 
 from daily_report import render
 from purpose_report import render_purposes
+from reconstruct import reconstruct
 from assign import assign
 from balance import balance
 from clues import collect, load
@@ -36,8 +37,8 @@ def tree(d: Path) -> dict:
 
 
 def build(d: Path, day: str, off: bool) -> dict:
-    put = lambda name, x: (d / name).write_text(json.dumps(x, indent=1, ensure_ascii=False, default=lambda t: t.isoformat()))
-    facts = json.loads((d / "input.json").read_text())
+    put = lambda name, x: (d / name).write_text(json.dumps(x, indent=1, ensure_ascii=False, default=lambda t: t.isoformat()), encoding="utf8")
+    facts = json.loads((d / "input.json").read_text(encoding="utf8"))
     if facts.pop("day") != day:
         raise ValueError("input.json is for another day")
     render(facts["events"],d/f"timeline-{day}.html")
@@ -72,7 +73,10 @@ def build(d: Path, day: str, off: bool) -> dict:
         cursor += timedelta(minutes=row["minutes"])
     if cursor != datetime.fromisoformat(full["blocks"][-1]["end"]):
         raise ValueError("Allocations do not cover the full day")
-    render_purposes(day, full["blocks"], full["purposes"], facts["review_topics"], rows, facts["events"], d/f"purpose-{day}.html")
+    products = reconstruct(facts, rows, full["blocks"])
+    render_purposes(day, full["blocks"], full["purposes"], facts["review_topics"], rows, facts["events"],
+                    products, d/f"purpose-{day}.html")
+    put("reconstruction.json", products)
     put("assigned.json", rows)
     put("balance.json", balance(rows, t))
     # Only what can't be looked up again: names come from the ids, and the evidence from day_input.
@@ -81,7 +85,8 @@ def build(d: Path, day: str, off: bool) -> dict:
     saved = {"day": day, "reconciliation": reconciliation, "sheet": {"coverage": full["coverage"], "up": edge(full["up"]), "bed": edge(full["bed"]), "questions": [lean(q) for q in full["questions"]], "blocks": [
         lean({"start": b["start"], "end": b["end"], "kind": b["kind"], "place_id": b["place"] and b["place"]["thing_id"], "sport": b["sport"]}) for b in full["blocks"]]},
         "time": [lean({k: v for k, v in r.items() if k != "day"}) for r in rows]}
-    (d / "saved.json").write_text(json.dumps(saved, ensure_ascii=False, separators=(",", ":")))
+    saved["sheet"]["reconstruction"] = products
+    (d / "saved.json").write_text(json.dumps(saved, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
     return saved
 
 
