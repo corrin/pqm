@@ -72,7 +72,14 @@ j(k, v) as (
         join thing_ids i on i.source = 'folder' and i.source_id = s.computer || '|' || s.folder, t, nz
         where m.at >= t.a and m.at < t.b and m.origin !~ '^(sdk|exec|subagent)' and m.origin not like '%:%')
     union all select 'events', (select jsonb_agg(e.detail order by e.at,e.id)
-        from activity.timeline_events e,t where e.at>=t.a and e.at<t.b)
+        from (
+          select at,id,detail from activity.timeline_events
+          union all
+          select m.email_ts,k.id,jsonb_build_object('id',k.id,'at',m.email_ts,'app','gmail',
+              'event',case when m.sent then 'email sent' else 'email received' end,
+              'sender',m.from_,'recipients',m."to",'conversation_id',jsonb_build_array('gmail',m.account,m.thread_id))
+          from activity.email m cross join lateral (select jsonb_build_array('email',m.account,m.id) id) k
+        ) e,t where e.at>=t.a and e.at<t.b)
     union all select 'visits', (select jsonb_agg(jsonb_build_object('id', v.machine || '|' || v.source || '|' || v.event_id || '|' || extract(epoch from v.at), 'at', to_char(v.at at time zone 'Pacific/Auckland', f), 'site', v.app)) from v, nz)
     union all select 'exercise', (select jsonb_agg(jsonb_build_object('source', e.source, 'source_id', e.source_id, 'start', to_char(e.start_at at time zone 'Pacific/Auckland', f), 'end', to_char(e.end_at at time zone 'Pacific/Auckland', f), 'sport', e.label))
         from exercise e, t, nz where e.start_at >= t.a and e.start_at < t.b)

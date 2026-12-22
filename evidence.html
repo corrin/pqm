@@ -64,7 +64,7 @@ function showEvents(offset=0){
   const title=add(row,'summary','');
   add(title,'time',time);
   add(title,'b',e.app+' · '+e.event);
-  const fields=[e.subject,e.site,e.application,e.contact,e.conversation,e.event==='received' && e.sender,e.device,e.place,e.state,
+  const fields=[e.automated && 'Automated',e.subject,e.context,e.site,e.application,e.contact,e.conversation,e.event==='received' && e.sender,e.device,e.place,e.state,
     e.chars!=null && e.chars+' chars',e.answered===false && 'unanswered',
     (e.answered===true || e.event==='brushing') && e.seconds!=null && Math.round(e.seconds)+'s'];
   const info=[...new Set(fields.filter(Boolean))];

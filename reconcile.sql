@@ -16,6 +16,12 @@ create table public.review_browsers (
     primary key(machine,source)
 );
 
+create table public.reconstruction_notes (
+    day date primary key,
+    items jsonb not null check(jsonb_typeof(items)='array'),
+    reviewed_at timestamptz not null default clock_timestamp()
+);
+
 create or replace function public.review_intervals(d date)
 returns table(source text, evidence_id text, ref text, started timestamptz, finished timestamptz, foreground boolean)
 language sql stable as $$
@@ -48,6 +54,12 @@ with topics as (
 select s.tool, jsonb_build_array(s.id,extract(epoch from p.first_at))::text, a.ref, lower(span),upper(span),false
 from public.purpose_spans(d) p join public.session_proposals a using(session_id,first_at)
 join ai_chats.sessions s on s.id=p.session_id cross join lateral unnest(p.spans) span
+union all
+select 'confirmed', (i->'evidence'->0)::text, c.ref, (i->>'at')::timestamptz,
+       (i->>'confirmed_end')::timestamptz,false
+from public.reconstruction_notes n cross join lateral jsonb_array_elements(n.items) i
+join public.review_context c on c.day=d and c.ref=i->>'ref'
+where n.day=d and i ? 'confirmed_end'
 union all
 select provider,jsonb_build_array(eid,next_eid)::text,ref,at_time,until_at,false
 from pairs
@@ -88,7 +100,7 @@ select t,z,case when cardinality(all_refs)=1 then all_refs[1]
 from active order by t
 $$;
 
-create function public.reconciliation(d date) returns jsonb language sql stable as $$
+create or replace function public.reconciliation(d date) returns jsonb language sql stable as $$
 with r as materialized (select * from public.reconciled_review(d)),
 spans as (
   select r.started, jsonb_build_object(
@@ -97,6 +109,10 @@ spans as (
     'ref',r.ref,'decision',r.decision,'sources',r.sources,'evidence',r.evidence,
     'allocation',case when r.ref is null then 'Conflicting purposes' else c.label end,
     'activity',case when r.ref is null then 'Unresolved overlap'
+                    when 'confirmed'=any(r.sources) then (
+                      select i->>'activity' from public.reconstruction_notes n,jsonb_array_elements(n.items) i
+                      where n.day=d and i ? 'confirmed_end' and r.started>=(i->>'at')::timestamptz
+                        and r.finished<=(i->>'confirmed_end')::timestamptz)
                     when local.session_id is not null then local.activity else c.label end,
     'purpose',local.purpose,'outcome',local.outcome,
     'todoist_id',a.todoist_id) val
@@ -110,6 +126,11 @@ spans as (
   left join public.activities a on a.id=local.activity_id and 'task:'||a.todoist_id=r.ref
 )
 select jsonb_build_object(
+  'findings',(select items from public.reconstruction_notes where day=d),
+  'sessions',coalesce((select jsonb_agg(jsonb_build_object('id',p.session_id,'first_at',p.first_at,
+      'last_at',p.last_at,'activity',p.activity,'ref',s.ref) order by p.first_at,p.session_id)
+      from public.session_purpose p join public.session_proposals s using(session_id,first_at)
+      where s.day=d),'[]'),
   'intervals',coalesce((select jsonb_agg(val order by started) from spans),'[]'::jsonb),
   'unclassified_sessions',(select count(distinct m.session_id) from ai_chats.messages m
      where m.at>=d::timestamp at time zone 'Pacific/Auckland'

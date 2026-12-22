@@ -71,7 +71,7 @@ function draw(){
   const row=add(main,'details',''), summary=add(row,'summary','');
   const computerGroup=items.length>1 && (app==='foreground'||app==='chrome');
   add(summary,'time',time);add(summary,'b',computerGroup?'Computer':names[app]);
-  const parts=e.subject?[e.subject]:[];
+  const parts=[e.subject,e.context,e.automated && 'Automated'].filter(Boolean);
   if(computerGroup){
    const labels=[...new Set(items.map(x=>x.event==='visit'?x.site:x.application))];
    parts.push(labels.slice(0,5).join(', '));

@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 
 from daily_report import render
 from purpose_report import render_purposes
-from reconstruct import reconstruct
+from reconstruct import contextualize, reconstruct
 from assign import assign
 from balance import balance
 from clues import collect, load
@@ -41,6 +41,7 @@ def build(d: Path, day: str, off: bool) -> dict:
     facts = json.loads((d / "input.json").read_text(encoding="utf8"))
     if facts.pop("day") != day:
         raise ValueError("input.json is for another day")
+    contextualize(facts["events"],facts["reconciliation"])
     render(facts["events"],d/f"timeline-{day}.html")
     if facts["unregistered_folders"]:
         raise ValueError(f"add these folders to things and thing_ids first: {facts['unregistered_folders']}")
@@ -61,7 +62,7 @@ def build(d: Path, day: str, off: bool) -> dict:
     full = written(day, blocks, ends, sheet.questions(blocks), cs, f.things)
     reconciliation = facts["reconciliation"]
     full["purposes"] = reconciliation["intervals"]
-    full["coverage"] = {k:v for k,v in reconciliation.items() if k != "intervals"}
+    full["coverage"] = {k:v for k,v in reconciliation.items() if k not in ("intervals","findings","sessions")}
     print("Reconciliation", day, len(full["purposes"]), full["coverage"])
     full["events"] = facts["events"]
     put(f"sheet-{day}.json", full)

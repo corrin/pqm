@@ -5,10 +5,29 @@ import unittest
 
 from assign import portions
 from purpose_report import render_purposes
-from reconstruct import describe_events, reconstruct
+from reconstruct import contextualize, describe_events, reconstruct
 
 
 class PurposeTest(unittest.TestCase):
+    def test_review_covers_exact_events_once(self):
+        messages = [dict(id=["message", i], at=f"2026-12-22T01:00:0{i}Z",
+                         app="signal", event="sent", contact="A") for i in range(4)]
+        notes = [dict(activity="Requested access", sources=["signal"], at=messages[0]["at"],
+                      evidence=[m["id"] for m in messages[:2]], possible_new="Verify access"),
+                 dict(activity="Health check", automated=True, evidence=[messages[2]["id"]])]
+        review = dict(intervals=[], sessions=[], findings=notes)
+        contextualize(messages, review)
+        topic = dict(id=["review", 1], provider="claude", topic="Other subject", possible_done="Reminder")
+        result = reconstruct(dict(events=messages, review_topics=[topic], reconciliation=review), [], [])
+        first, last = result["timeline"]["highlights"]
+        self.assertEqual(first["at"], "2026-12-22T14:00:00")
+        self.assertEqual(last["evidence"], messages[3]["id"])
+        self.assertEqual(len(result["timeline"]["untimed"]), 1)
+        self.assertEqual(result["possible_done"], [])
+        self.assertEqual(result["possible_new"][0]["evidence"], notes[0]["evidence"])
+        with self.assertRaises(ValueError):
+            contextualize(messages, dict(findings=None))
+
     def test_unresolved_evidence(self):
         self.assertEqual(describe_events([]),"No events recorded")
         sample = dict(event="sample",app="foreground",application="Browser")
@@ -19,7 +38,7 @@ class PurposeTest(unittest.TestCase):
     def test_visits_are_examples_without_minutes(self):
         visits = [dict(event="visit",app="chrome",id=["visit",i],page_id=["m","p",i],
                        at=f"2026-12-22T09:{i:02}:00Z",subject=str(i)) for i in (0,1,4,16)]
-        facts = dict(events=visits,review_topics=[],reconciliation=dict(intervals=[]))
+        facts = dict(events=visits,review_topics=[],reconciliation=dict(intervals=[],findings=[]))
         first, second = reconstruct(facts,[],[])["timeline"]["highlights"]
         self.assertEqual((first["pages"],second["pages"]),(3,1))
         self.assertEqual([x["activity"] for x in first["examples"]],["0","4"])
@@ -31,7 +50,8 @@ class PurposeTest(unittest.TestCase):
         topic = dict(provider="claude",id=["review",1],source_id="a",topic="Research",
                      possible_done="Tested",possible_new="Check status")
         result = reconstruct(dict(events=[event],review_topics=[topic],
-                                  reconciliation=dict(intervals=[])),[],[])
+                                  reconciliation=dict(intervals=[],findings=[dict(activity="Research",at=None,
+                                      sources=["claude"],evidence=[topic["id"]],possible_done="Tested",possible_new="Check status")])),[],[])
         self.assertEqual(result["timeline"]["clock"],[])
         note, = result["timeline"]["highlights"]
         self.assertEqual(note["end_at"],"2026-12-22T22:07:45")
@@ -52,9 +72,9 @@ class PurposeTest(unittest.TestCase):
             topics = [dict(provider="claude",source_id=None,visits=0,topic="<exercise>")]
             rows = [{"start":b["start"],"minutes":9,"status":"classified"},
                     {"start":p["end"],"minutes":36,"status":"unknown"}]
-            events = [dict(at="2026-12-21T21:09:00+00:00",app="chrome",event="visit",site="</script>"),
-                      dict(at="2026-12-21T21:08:59+00:00",app="chrome",event="visit",site="before")]
-            products = reconstruct(dict(events=events,review_topics=[],reconciliation=dict(intervals=[p])),rows,[b])
+            events = [dict(id=["visit",1],at="2026-12-21T21:09:00+00:00",app="chrome",event="visit",site="</script>"),
+                      dict(id=["visit",2],at="2026-12-21T21:08:59+00:00",app="chrome",event="visit",site="before")]
+            products = reconstruct(dict(events=events,review_topics=[],reconciliation=dict(intervals=[p],findings=[])),rows,[b])
             self.assertEqual(products["timeline"]["clock"][1]["observed"],"</script>")
             self.assertEqual(render_purposes("2026-12-22",[b],[p],topics,rows,events,products,target),{"Planning":9})
             html = target.read_text(encoding="utf8")

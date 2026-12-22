@@ -14,6 +14,8 @@ def describe_events(events):
     examples = {}
     priority = {}
     for e in events:
+        if e.get("automated"):
+            continue
         app, kind = e["app"], e["event"]
         app = {"signal":"Signal","imessage":"iMessage","sms":"SMS","codex":"Codex",
                "claude-code":"Claude Code","facebook":"Messenger"}.get(app,app)
@@ -33,6 +35,8 @@ def describe_events(events):
             label = " ".join(filter(None,[app,kind,e.get("device"),e.get("place"),e.get("state")]))
         counts[label] += 1
         priority[label] = 2 if kind in ("position","sample") else int(kind=="visit")
+        if e.get("context"):
+            examples[label] = e["context"]
         if e.get("subject"):
             examples[label] = e["subject"]
     parts = []
@@ -43,7 +47,26 @@ def describe_events(events):
             prefix = "e.g. " if n>1 else ""
             part += f" ({prefix}{examples[label]})"
         parts.append(part)
-    return " · ".join(parts)
+    return " · ".join(parts) if parts else "Only automated events recorded"
+
+
+def contextualize(events, reconciliation):
+    if reconciliation["findings"] is None:
+        raise ValueError("Review Neon evidence with public.review_day before building the day")
+    indexed = {tuple(event["id"]):event for event in events}
+    for event in events:
+        if event["id"][0] == "prompt":
+            stamp = datetime.fromisoformat(event["at"])
+            for session in reconciliation["sessions"]:
+                if session["id"]==event["id"][1] and datetime.fromisoformat(session["first_at"])<=stamp<=datetime.fromisoformat(session["last_at"]):
+                    event["context"] = session["activity"]
+    for note in reconciliation["findings"]:
+        if note.get("automated"):
+            for key in note["evidence"]:
+                if tuple(key) in indexed:
+                    indexed[tuple(key)]["automated"] = True
+        elif tuple(note["evidence"][0]) in indexed:
+            indexed[tuple(note["evidence"][0])]["subject"] = note["activity"]
 
 
 def reconstruct(facts, allocations, blocks):
@@ -74,17 +97,31 @@ def reconstruct(facts, allocations, blocks):
                     item["activity"] = span["activity"]
                     break
         clock.append(item)
-    for span in estimates:
-        if span.get("outcome"):
-            lead = dict(description=span["outcome"], evidence=span["evidence"])
-            if lead not in done:
-                done.append(lead)
+    untimed, linked = [], set()
+    for note in facts["reconciliation"]["findings"]:
+        linked.update(tuple(key) for key in note["evidence"])
+        if note.get("automated"):
+            continue
+        link = dict(evidence=note["evidence"], source=" + ".join(note["sources"]))
+        if note["at"] is None:
+            untimed.append(dict(activity=note["activity"], **link))
+        else:
+            at = datetime.fromisoformat(note["at"]).astimezone(NZ).replace(tzinfo=None).isoformat()
+            highlights.append(dict(at=at,activity=note["activity"],kind="finding",**link))
+        for field, leads in (("possible_done", done), ("possible_new", new)):
+            if field in note:
+                leads.append(dict(description=note[field], **link))
+    for topic in facts["review_topics"]:
+        if not topic.get("sent_at") and topic.get("topic") and tuple(topic["id"]) not in linked:
+            untimed.append(dict(activity=topic["topic"], source=topic["provider"], evidence=[topic["id"]]))
     for event in events:
+        if event.get("automated") or tuple(event["id"]) in linked:
+            continue
         kind = event["event"]
         stamp = datetime.fromisoformat(event["at"])
         at = stamp.astimezone(NZ).replace(tzinfo=None).isoformat()
         label = event.get("subject")
-        if kind in ("prompt", "visit") and not label:
+        if kind in ("prompt", "visit") and not label and not event.get("context"):
             missing[event["app"]] += 1
         if kind in ("sent", "received", "incoming call", "outgoing call", "cooking", "workout", "brushing"):
             label = " · ".join(str(event[k]) for k in ("event", "contact", "conversation", "device", "sport")
@@ -129,14 +166,7 @@ def reconstruct(facts, allocations, blocks):
                 examples.setdefault(int(offset.total_seconds()//180),subject)
             item["examples"] = list(examples.values())
             item["activity"] = " · ".join(x["activity"] for x in examples.values())
-    untimed = []
-    for item in facts["review_topics"]:
-        link = dict(evidence=item["id"], source=item["provider"], conversation=item["source_id"])
-        if "sent_at" not in item:
-            untimed.append(dict(activity=item["topic"], **link))
-        for field, leads in (("possible_done", done), ("possible_new", new)):
-            if field in item:
-                leads.append(dict(description=item[field], **link))
+    highlights.sort(key=lambda item:item["at"])
     return dict(timeline=dict(clock=clock, highlights=highlights,
                               untimed=untimed, missing_subjects=dict(missing)),
                 possible_done=done, possible_new=new)

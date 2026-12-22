@@ -17,12 +17,13 @@ create table public.session_purpose (
 );
 
 -- Reading all sessions on one clock prevents parallel threads earning the same minutes.
-create function public.purpose_spans(d date)
+create or replace function public.purpose_spans(d date)
 returns table(session_id integer, first_at timestamptz, last_at timestamptz,
   purpose text, activity text, allocation text, outcome text, prompts bigint, spans tstzmultirange)
 language sql stable as $$
 with prompts as (
   select m.session_id,m.at,lead(m.session_id) over w next_id,lead(m.at) over w next_at,
+         lead(m.at) over (partition by m.session_id order by m.at) resumed,
          count(*) over (partition by m.at) simultaneous
   from ai_chats.messages m
   where m.at >= (d::timestamp at time zone 'Pacific/Auckland')
@@ -36,8 +37,8 @@ with prompts as (
 )
 select e.session_id,e.first_at,e.last_at,e.purpose,e.activity,e.allocation,e.outcome,
        count(*),range_agg(tstzrange(e.at,e.next_at,'[)')) filter (
-           where e.simultaneous=1 and e.next_id=e.session_id
-             and e.next_at<=e.last_at and e.next_at-e.at<=interval '15 minutes')
+           where e.simultaneous=1 and e.resumed<=e.last_at and e.resumed-e.at<=interval '15 minutes'
+             and (e.next_id=e.session_id or e.next_at-e.at<=interval '2 minutes'))
 from evidence e
 group by e.session_id,e.first_at,e.last_at,e.purpose,e.activity,e.allocation,e.outcome
 order by min(e.at)

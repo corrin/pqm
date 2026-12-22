@@ -76,7 +76,8 @@ summary{cursor:pointer}strong{color:#116553}.gap{background:transparent;color:#6
 section{display:flex;gap:10px;flex-wrap:wrap}aside{border-top:3px solid #468475}
 @media(max-width:580px){article{display:block}}</style>""",
         f'<small>PQM &nbsp; / &nbsp; PACIFIC AUCKLAND</small><h1>{escape(day)} · What the day was for</h1>',
-        '<p>Estimates use gaps of up to 15 minutes between consecutive prompts in the same activity. '
+        '<p>Estimates use prompts in the same activity up to 15 minutes apart. '
+        'At a session switch, at most two minutes leading up to the switch count if the original activity resumes within that window of 15 minutes. '
         'For browser estimates two visits to one chat must overlap foreground browser use. Shared time counts once. '
         'Only verified goal links count towards targets. Outcomes are leads for review.</p>',
         f'<p><strong>{estimated:.1f} of {available:.1f} minutes</strong> identified across the day, excluding getting up and dinner.</p>',
@@ -97,6 +98,9 @@ section{display:flex;gap:10px;flex-wrap:wrap}aside{border-top:3px solid #468475}
             note = f'Brushing teeth · {round(item["seconds"])} s active'
         html.append(f'<article><time>{escape(time)} · {escape(item["source"])}</time><span>{escape(note)}</span></article>')
     html.append('</details>')
+    html.append('<details><summary>Findings without a verified time</summary><ul>')
+    html.extend(f'<li>{escape(note["activity"])}</li>' for note in products["timeline"]["untimed"])
+    html.append('</ul></details>')
     for name,key in (("Possible completions","possible_done"),("Possible additions","possible_new")):
         html.append(f'<details><summary>{name} · {len(products[key])} leads</summary><ul>')
         html.extend(f'<li>{escape(lead["description"])}</li>' for lead in products[key])
@@ -124,8 +128,12 @@ section{display:flex;gap:10px;flex-wrap:wrap}aside{border-top:3px solid #468475}
         line = f'<time>{a:%H:%M:%S} – {z:%H:%M:%S}</time>'
         if slot["status"] == "unknown":
             title = "Unresolved" if label=="Unresolved" else "Unresolved · " + label
+            findings = "".join(
+                f'<br><strong>{item["at"][11:19]}</strong> {escape(item["activity"])}'
+                for item in highlights if item["kind"] == "finding" and a <= datetime.fromisoformat(item["at"]) < z
+            )
             html.append(f'<article class="gap">{line}<div><b>{escape(title)}</b><br>'
-                        f'{escape(slot["observed"])}</div></article>')
+                        f'{escape(slot["observed"])}{findings}</div></article>')
             continue
         if not p:
             html.append(f'<article class="gap">{line}<span>{escape(label)}</span></article>')
