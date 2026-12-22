@@ -24,3 +24,4 @@ It asks for the key: `select key from ai_chats.install_key;` in Neon's SQL edito
 and trust it. `python3 ~/.chatlog/chatlog.py status` shows whether it's working.
 
 To keep message text as well, on every machine at once: `update ai_chats.settings set save_text = true;`
+- `CONTRACT.md`: what the collector app and pqm each own, and what's still needed from each.
