@@ -12,6 +12,36 @@ Every block you book claims the task is his, still needed and not already done. 
 - Actual Budget: the `actualBudget` MCP server, read only. The first call can take minutes.
 - Heartbeat: `$PQM_HEARTBEAT_URL` (secret; never print it).
 
+## Run checkpoints
+
+After reading facts, start a fresh attempt with yesterday's NZ date. Keep the returned UUID for this entire run, including backfills.
+
+```sql
+insert into public.morning_log(evidence_day,stage,outcome)
+values (date 'DAY','start','ok') returning attempt;
+```
+
+Record each checkpoint as soon as it finishes. Use the actual day being rebuilt for inputs, build and save. Use yesterday for run-wide steps. Use only counts and IDs. Never copy prompts, errors, credentials or calendar text to the log.
+
+```sql
+insert into public.morning_log(attempt,evidence_day,stage,outcome,item_count,run_id)
+values ($1,$2,$3,$4,$5,$6);
+```
+
+| Stage | What to verify | Count |
+|---|---|---|
+| reviews | Both provider reviews assessed and acknowledged for yesterday | Yesterday's topics read |
+| inputs | day_input saved and parsed | Events |
+| build | day.py wrote saved.json | Blocks |
+| save | save_day succeeded and the new day_sheets version exists | Open questions |
+| tasks | Section A finished | Tasks checked |
+| plan | Planner returned ok | Proposed calendar changes |
+| calendar | Re-listed calendar matches the plan | Verified PQM blocks |
+| report | runs insert succeeded, use RETURNING id for run_id | Leave null |
+| heartbeat | Heartbeat accepted the report | Leave null |
+
+Use ok for verified completion, partial for incomplete coverage and skipped for work deliberately skipped. Use null for unknown counts and for run_id except on report success. On failure write failed against the affected stage immediately if Neon is reachable. Report the stage and safe error category in the cloud run and follow the heartbeat failure instruction. If checkpoint logging itself fails, report the gap in the cloud run. Never repeat external actions to repair logging.
+
 ## The day itself
 Before anything else, work out what kind of day today and the next six are. Is he at work or off? Who is home or visiting (Family calendar)? What is shut, or odd to do now: a teacher in the school holidays, a business in the week of Christmas, a sales email on a public holiday?
 - Leave comes from `constraint` facts. Write each leave period into the run's config.json as `"days_off": [["first", "last"]]`: he is then free 07:00 to 22:00 and there is no commute. A trip or outing that really fills a day goes in `"away_dates"`; every other all-day event is only a reminder. No return date known: treat the next 7 days as leave and put "When is he back at work?" under "Asked".
