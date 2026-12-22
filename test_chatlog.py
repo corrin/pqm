@@ -97,8 +97,8 @@ class ChatlogTest(unittest.TestCase):
         self.run_("install")
         for i in range(4):
             self.say(f"m{i}")
-        n = subprocess.run(["pgrep", "-fc", f"{ME} send-later"], capture_output=True, text=True).stdout.strip()
-        self.assertEqual(n, "1")
+        pids = subprocess.run(["pgrep", "-f", f"{ME} send-later"], capture_output=True, text=True, check=True)
+        self.assertEqual(len(pids.stdout.splitlines()), 1)
 
     def test_offline_lines_are_kept(self):
         self.run_("install"); self.say(); FakeNeon.down = True

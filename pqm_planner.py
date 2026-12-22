@@ -656,7 +656,7 @@ def plan(run: Path, now: datetime, days: int):
             name = SCORE_RE.sub("", n.title)
             arranged.append({"task_id": nid, "summary": f"{name} (if arranged)", "start": s_, "end": e_, "est": n.est,
                              "why": f"score {score[nid]:.0f}; needs arranging first", "options": options[:cfg["top_n"]]})
-            asks.append({"task_id": nid, "summary": f"Arrange for {d:%a %-d %b}: {name}", "est": 15, "options": options[:cfg["top_n"]],
+            asks.append({"task_id": nid, "summary": f"Arrange for {d:%a} {d.day} {d:%b}: {name}", "est": 15, "options": options[:cfg["top_n"]],
                          "why": f"so that {d:%A} happens"})
             break
     # Reserve each day's rest now, as one block at the end of the day's working time,
@@ -793,7 +793,7 @@ def plan(run: Path, now: datetime, days: int):
         for i, (s, e, note) in enumerate(spots):
             why = f"score {score[nid]:.0f}; {nodes[top].title} budget{why_extra}"
             if "ongoing" in n.labels and nid in done_on:
-                why += f"; strength {n.score}, last {done_on[nid]:%-d %b}"
+                why += f"; strength {n.score}, last {done_on[nid].day} {done_on[nid]:%b}"
             if occ is not None and not n.recurring:
                 why += f"; due {occ.isoformat()}"
             if note:
@@ -1093,7 +1093,7 @@ def plan(run: Path, now: datetime, days: int):
             return f"Why: {b['why']}.\npqm"
         if b.get("options"):
             lines = [f"- {SCORE_RE.sub('', nodes[x].title)} "
-                     + (f"(last {done_on[x]:%-d %b %Y})" if x in done_on else "(none logged)") for x in b["options"]]
+                     + (f"(last {done_on[x].day} {done_on[x]:%b %Y})" if x in done_on else "(none logged)") for x in b["options"]]
             return "Any of these, whoever or whatever suits:\n" + "\n".join(lines) + f"\nEstimate: {b['est']} min\npqm"
         if b.get("rest"):
             others = "; ".join(SCORE_RE.sub("", nodes[x].title) for x in b["or"])

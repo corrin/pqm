@@ -58,5 +58,19 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual((got[1][0], got[-2][1]), ("09:00", "09:11"))
 
 
+class DesktopEvents(unittest.TestCase):
+    def test_one_message_is_not_five_minutes(self):
+        rows = draft(t("09:00"), t("10:00"), activity=[chat("09:10"), chat("09:18")])
+        self.assertEqual([r["certainty"] for r in rows], ["unknown"])
+
+    def test_conversation_is_only_an_estimate_inside_a_gap(self):
+        messages = [dict(chat(h, "signal/abc"), tool="signal") for h in ["09:10", "09:14"]]
+        events = [dict(start="2026-12-21T09:12", end="2026-12-21T09:30", title="Call")]
+        rows = draft(t("09:00"), t("10:00"), activity=messages, events=events)
+        self.assertEqual((rows[1]["start"], rows[1]["end"], rows[1]["certainty"]),
+                         (t("09:10"), t("09:12"), "likely"))
+        self.assertEqual(rows[2]["what"], "Call")
+
+
 if __name__ == "__main__":
     unittest.main()

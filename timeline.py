@@ -5,6 +5,7 @@
 
 RUN_DIR holds what was collected, all in naive NZ time:
     chats.csv    at,tool,folder,session         messages he typed (ai_chats, minus those no person typed)
+    activity.csv at,tool,folder,session         outgoing messages and optional site visits; may be missing
     seen.csv     at,address,zone                his phone's reports; zone is home, a zone's name, or not_home
     car.csv      at,km                          km his car drove in the few minutes from `at`
     events.csv   start,end,title,node_id,project_id    calendar events that really happened (never pqm blocks); may be missing
@@ -151,7 +152,19 @@ def tidy(rs):
     return out
 
 
-def draft(wake, bed, chats=(), seen=(), car=(), events=(), known=(), told=()):
+def activity_rows(activity, known):
+    """Two neighbouring actions in one conversation or site bound a possible session."""
+    ordered = sorted(activity, key=lambda a: ts(a["at"]))
+    for a, b in zip(ordered, ordered[1:]):
+        start, end = ts(a["at"]), ts(b["at"])
+        if (a["tool"], a["session"]) != (b["tool"], b["session"]) or not start < end <= start + timedelta(minutes=5):
+            continue
+        k = lookup(known, "folder", a["folder"])
+        label = k["name"] if k else a["folder"]
+        yield row(start, end, label, a["tool"] + " activity", "likely", k)
+
+
+def draft(wake, bed, chats=(), seen=(), car=(), events=(), known=(), told=(), activity=()):
     clip = lambda rs: [{**r, "start": max(r["start"], wake), "end": min(r["end"], bed)} for r in rs
                        if r["end"] > wake and r["start"] < bed]
     where = whereabouts(list(seen), list(car), list(known))
@@ -164,7 +177,7 @@ def draft(wake, bed, chats=(), seen=(), car=(), events=(), known=(), told=()):
             if s:
                 c.update(what=s["what"], node_id=s["node_id"], project_id=s["project_id"], counts_as=s["counts_as"])
     said = [row(ts(r["start"]), ts(r["end"]), r["what"], "he said", "told", r) for r in told]
-    for layer in (where, ev, talk, *([s] for s in said)):
+    for layer in (activity_rows(activity, known), where, ev, talk, *([s] for s in said)):
         base = overlay(base, clip(layer))
     return tidy(base)
 
@@ -180,7 +193,7 @@ def main():
     at = lambda hm: ts(f"{a.day}T{hm}")
     on = lambda n, col="at": [r for r in rows(d / n) if r[col].startswith(a.day)]
     out = draft(at(a.wake), at(a.bed), on("chats.csv"), on("seen.csv"), on("car.csv"), on("events.csv", "start"), rows(d / "known.csv"),
-                on("told.csv", "start"))
+                on("told.csv", "start"), on("activity.csv"))
     (d / "timeline.json").write_text(json.dumps(out, indent=1, default=lambda x: x.isoformat()))
     for r in out:
         print(f"{r['start']:%H:%M}-{r['end']:%H:%M} {(r['end'] - r['start']).seconds // 60:>4}  {r['certainty']:7} {r['what']}"
