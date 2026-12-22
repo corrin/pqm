@@ -2,11 +2,44 @@
 from collections import Counter, defaultdict
 from datetime import datetime
 from html import escape
+import json
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from assign import portions
 
 
-def render_purposes(day, blocks, spans, topics, allocations, target):
+def evidence_panel(rows, allocations, events, topics):
+    nz = ZoneInfo("Pacific/Auckland")
+    periods = []
+    for (a, z, label, p), r in zip(rows, allocations, strict=True):
+        status = r["status"]
+        if status == "unknown" and periods and periods[-1]["status"] == status and periods[-1]["end"] == a:
+            periods[-1]["end"] = z
+            periods[-1]["label"] = "Unresolved"
+        else:
+            periods.append(dict(start=a, end=z, status=status, label=p["activity"] if p else label,
+                                category=label if p else None, events=[]))
+    periods.insert(0,dict(start=None,end=periods[0]["start"],status="outside",label="Before waking",events=[]))
+    periods.append(dict(start=periods[-1]["end"],end=None,status="outside",label="After bedtime",events=[]))
+    index = 0
+    for event in sorted(events, key=lambda e:datetime.fromisoformat(e["at"])):
+        stamp = datetime.fromisoformat(event["at"]).astimezone(nz).replace(tzinfo=None)
+        while periods[index]["end"] is not None and stamp >= periods[index]["end"]:
+            index += 1
+        periods[index]["events"].append([stamp.strftime("%H:%M:%S"),event])
+    for period in periods:
+        a,z = period["start"],period["end"]
+        period["seconds"] = (z-a).total_seconds() if a and z else 0
+        period["start"] = a.strftime("%H:%M:%S") if a else "00:00:00"
+        period["end"] = z.strftime("%H:%M:%S") if z else "24:00:00"
+    data = json.dumps(dict(periods=periods,topics=topics),ensure_ascii=True,separators=(",",":"),
+                      allow_nan=False).replace("<","\\u003c")
+    template = Path(__file__).with_name("evidence.html").read_text(encoding="utf8")
+    return template.replace("/*DATA*/",data)
+
+
+def render_purposes(day, blocks, spans, topics, allocations, events, target):
     totals = Counter()
     rows = []
     seen = set()
@@ -31,7 +64,7 @@ def render_purposes(day, blocks, spans, topics, allocations, target):
     estimated = accounting["assigned"] + accounting["classified"]
     html = ["""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline'">
 <title>PQM · Purpose review</title><style>
 body{max-width:960px;margin:3rem auto;padding:0 1rem;background:#f7f7f0;color:#193d3c;font:16px/1.5 system-ui}
 h1{font:38px Georgia}h2{font-size:18px}article,aside{padding:12px;background:white;border-bottom:1px solid #dde2db}
@@ -48,7 +81,9 @@ section{display:flex;gap:10px;flex-wrap:wrap}aside{border-top:3px solid #468475}
     for key, name in (('assigned','Credited to goals'), ('classified','Purpose known, unlinked'),
                       ('unknown','Unresolved'), ('outside','Outside planning')):
         html.append(f'<aside>{name}<br><strong>{accounting[key]:.1f} min</strong></aside>')
-    html.append('</section><h2>Reconciled screen estimates</h2><section>')
+    html.append('</section>')
+    html.append(evidence_panel(rows,allocations,events,topics))
+    html.append('<h2>Reconciled screen estimates</h2><section>')
     for label, minutes in totals.most_common():
         html.append(f'<aside>{escape(label)}<br><strong>{minutes:.1f} min · {minutes/available:.1%}</strong></aside>')
     html.append('</section><h2>Chat evidence</h2>'

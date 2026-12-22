@@ -72,7 +72,7 @@ def build(d: Path, day: str, off: bool) -> dict:
         cursor += timedelta(minutes=row["minutes"])
     if cursor != datetime.fromisoformat(full["blocks"][-1]["end"]):
         raise ValueError("Allocations do not cover the full day")
-    render_purposes(day, full["blocks"], full["purposes"], facts["review_topics"], rows, d/f"purpose-{day}.html")
+    render_purposes(day, full["blocks"], full["purposes"], facts["review_topics"], rows, facts["events"], d/f"purpose-{day}.html")
     put("assigned.json", rows)
     put("balance.json", balance(rows, t))
     # Only what can't be looked up again: names come from the ids, and the evidence from day_input.
