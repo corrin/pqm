@@ -19,6 +19,7 @@ create table day_time (                   -- the same day as minutes against Tod
     kind        text not null check (kind in ('work', 'rest')),
     status      text not null check (status in ('assigned', 'outside', 'unknown')),
     by_id       jsonb,                    -- the id that decided it, or that still needs a link
+    branch_ids  text[],                   -- todoist_id and every branch above it, so any branch can add up its own time
     foreign key (day, version) references day_sheets,
     check ((status = 'assigned') = (todoist_id is not null))
 );
@@ -79,9 +80,9 @@ declare v int;
 begin
     select coalesce(max(version), 0) + 1 into v from day_sheets where day = (j->>'day')::date;
     insert into day_sheets(day, version, sheet) values ((j->>'day')::date, v, j->'sheet');
-    insert into day_time(day, version, start_at, minutes, todoist_id, project_id, kind, status, by_id)
+    insert into day_time(day, version, start_at, minutes, todoist_id, project_id, kind, status, by_id, branch_ids)
     select (j->>'day')::date, v, (r->>'start')::timestamp at time zone 'Pacific/Auckland', (r->>'minutes')::numeric, r->>'todoist_id', r->>'project_id',
-           r->>'kind', r->>'status', nullif(r->'by', 'null'::jsonb) from jsonb_array_elements(j->'time') r;
+           r->>'kind', r->>'status', nullif(r->'by', 'null'::jsonb), (select array_agg(x) from jsonb_array_elements_text(r->'branch_ids') x) from jsonb_array_elements(j->'time') r;
     return v;
 end $$;
 
@@ -108,3 +109,17 @@ select least(1, coalesce(sum(minutes), 0) / (28 * 930)::numeric) as share from (
     union all
     select t.minutes from time_log t where t.day >= (now() at time zone 'Pacific/Auckland')::date - 28
       and not exists (select from timeline l where l.day = t.day) and not exists (select from day_sheets s where s.day = t.day)) x;
+
+-- The week, Monday to Sunday, is what counts: a day with none of something is fine if the week still gets there.
+-- short_min: what neither the days so far nor the bookings to come will cover. Below zero: more than the target.
+-- Today isn't in done_min until it is built tomorrow. days_not_built: past days this week with no sheet, so done_min is too low.
+create view week_now as
+with n as (select (now() at time zone 'Pacific/Auckland')::date as today),
+w as (select today, date_trunc('week', today)::date as mon from n),
+t as (select g.todoist_id, max(g.name) as name, sum(g.target_min) as target_min, sum(g.booked_min) filter (where g.day >= w.today) as to_come_min
+      from day_targets g, w where g.day between w.mon and w.mon + 6 group by 1)
+select t.todoist_id, t.name, t.target_min, coalesce(d.m, 0) as done_min, coalesce(t.to_come_min, 0) as to_come_min,
+       t.target_min - coalesce(d.m, 0) - coalesce(t.to_come_min, 0) as short_min,
+       (select count(*) from w, generate_series(w.mon, w.today - 1, interval '1 day') g where not exists (select from day_sheets s where s.day = g::date)) as days_not_built
+from t left join lateral (select round(sum(x.minutes)) as m from day_time_now x, w
+    where x.day between w.mon and w.today - 1 and t.todoist_id = any(x.branch_ids)) d on true;

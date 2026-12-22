@@ -6,7 +6,8 @@
 links.json: [{"thing_id": 13, "todoist_id": "..."}, {"sport": "Ride", "todoist_id": "..."}, {"site": "a.com", "todoist_id": "..."}]
 contacts.json (may be missing): [{"day", "start", "minutes", "todoist_id", "by": {"gmail": "<message id>"}}], each time he was in
   touch with a friend, which no block can show. Several with one person in a day count once.
-Each row of assigned.json: {day, start, minutes, todoist_id, project_id, kind, status, by}
+Each row of assigned.json: {day, start, minutes, todoist_id, project_id, branch_ids, kind, status, by}
+  branch_ids  the id and everything above it, so any branch can add up its own time. Rest stands apart from the project it sits in
   status  assigned   todoist_id says what it was for
           outside    getting up and dinner: not anyone's to plan
           unknown    nothing links it to anything yet; `by` is what needs a link, or null when nothing shows what he did
@@ -32,16 +33,16 @@ def assign(sheets: list[dict], links: list[dict], tree: dict, contacts=()) -> li
         to[key] = l["todoist_id"]
     out = []
 
-    def line(i):
+    def line(i, stop=None):
         while i in nodes:
             yield i
-            i = nodes[i]["parent_id"]
+            i = None if i == stop else nodes[i]["parent_id"]
 
     def add(day, start, minutes, got, by, status=None, kind=None):
         if got and got not in nodes:
             raise ValueError(f"{got} isn't in Todoist's tree: fix the link that names it")
         up = list(line(got))
-        out.append({"day": day, "start": start, "minutes": minutes, "todoist_id": got, "project_id": up[-1] if up else None,
+        out.append({"day": day, "start": start, "minutes": minutes, "todoist_id": got, "project_id": up[-1] if up else None, "branch_ids": list(line(got, tree["rest_id"])),
                     "kind": kind or ("rest" if tree["rest_id"] in up else "work"), "status": status or ("assigned" if got else "unknown"), "by": by})
 
     def row(s, b, minutes, key=None, status=None):
