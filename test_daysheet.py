@@ -2,11 +2,11 @@
 import unittest
 from datetime import datetime, timedelta
 
-from daysheet import SHORT, Day, minutes_by_thing, show
+from daysheet import SHORT, Day, minutes_by_thing, written
 
 SUN, TUE = "2026-12-20", "2026-12-15"
 OFFICE, REPO, OTHER, HOB, OVEN = 10, 20, 21, 30, 31
-THINGS = {i: {"name": f"thing {i}"} for i in (OFFICE, REPO, OTHER, HOB, OVEN)}
+THINGS = {i: {"name": f"thing {i}"} for i in (1, OFFICE, REPO, OTHER, HOB, OVEN)}
 n = iter(range(1, 10**6))
 
 
@@ -39,7 +39,9 @@ class SheetTest(unittest.TestCase):
             self.assertTrue(b["end"] - b["start"] >= SHORT or b["kind"] in ("told", "away", "exercise"), b)
             self.assertFalse({"sure", "maybe"} & set(b), "a block is one answer")
             self.assertLessEqual(set(b["evidence"]), ids)
-        show(day, bs, ends, cs, THINGS)
+        for b in written(day, bs, ends, [], cs, THINGS)["blocks"]:
+            for why in b["because"]:
+                self.assertTrue(why["source"] and why["source_key"], "a reason with no raw row behind it")
         return [(f"{b['start']:%H:%M}", f"{b['end']:%H:%M}", b["kind"]) for b in bs], bs
 
     def test_flicking_between_workspaces_is_one_sitting(self):

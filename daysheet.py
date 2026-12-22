@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Node 2 of the pipeline: one day's clues in, one readable day out. Says what he did, never which project it's for.
+"""Node 2 of the pipeline: one day's clues in, one day out as JSON, ids and names together. Says what he did, never which project it's for.
 
     python3 daysheet.py --dir RUN_DIR --day 2026-12-20      reads clues.json, writes sheet-2026-12-20.json
     [--off 2026-12-20]  days he isn't at work, besides weekends
@@ -11,7 +11,7 @@ A block: {start, end, kind, place_id, label, evidence}
 This node alone decides what he did, so a block is one answer and never carries a doubt. What it can't settle from the clues
 goes in "questions", for the evening message to ask; until he answers, the block says the part that is certain ("at home").
 Time per workspace is evidence joined to its clue's thing_id. Blocks run from getting up to bed, never overlap, and none
-is shorter than SHORT. Words are made in show(), from ids, and nothing reads them back.
+is shorter than SHORT. written() makes the file: names are beside ids for people, and nothing reads them back.
 """
 from __future__ import annotations
 
@@ -235,28 +235,26 @@ def minutes_by_thing(b, by_id) -> dict:
     return {t: m * mins(b["start"], b["end"]) / total for t, m in sorted(got.items(), key=lambda x: -x[1])} if total else {}
 
 
-WORDS = {"computer": "At the computer", "dinner": "Dinner", "getting up": "Getting up, breakfast", "at home": "At home"}
+def written(day, bs, ends, qs, clues, things) -> dict:
+    """The sheet as saved: every id with its name beside it, and every clue with the raw row it came from."""
+    by_id = {c["id"]: c for c in clues}
+    thing = lambda i: {"thing_id": i, "name": things[i]["name"]} if i else None
+    when = lambda x: x.isoformat(timespec="minutes")
 
+    def because(i, m=None):
+        c = by_id[i]
+        return {"clue_id": i, "kind": c["kind"], "thing": thing(c["thing_id"]), "label": c.get("label"), "start": when(c["start"]),
+                "end": when(c["end"]), "source": c["source"], "source_key": c["source_key"]} | ({} if m is None else {"minutes": round(m, 1)})
 
-def show(day, bs, ends, clues, things) -> str:
-    by_id, name = {c["id"]: c for c in clues}, lambda i: things[i]["name"]
-    span = lambda c: f"{c['start']:%H:%M}" + (f"-{c['end']:%H:%M}" if c["end"] > c["start"] else "")
-    how = lambda i, t: f"{t:%H:%M}, " + (f"clue {i}, {by_id[i]['kind']}" if i else "his usual time, not measured")
-    lines = [f"== {datetime.fromisoformat(day):%A %-d %B}   up {how(ends['up_clue'], ends['up'])}; bed {how(ends['bed_clue'], ends['bed'])}"]
-    for b in bs:
-        ev = [by_id[i] for i in sorted(b["evidence"], key=lambda i: by_id[i]["start"])]
-        shares = minutes_by_thing(b, by_id) if b["kind"] == "computer" else {}
-        what = WORDS.get(b["kind"]) or (b["label"] or "").capitalize()
-        if b["kind"] == "away":
-            what = "Out: " + name(b["place_id"]) if b["place_id"] else "Out"
-        lines.append(f"{b['start']:%H:%M}-{b['end']:%H:%M} {mins(b['start'], b['end']):>4.0f}  {what}"
-                     + (": " + ", ".join(f"{name(t)} {m:.0f} min" for t, m in shares.items() if m >= 1) if shares else ""))
-        notes = [f"{name(c['thing_id'])} {span(c)}" for c in ev if c["kind"] == "stop" and c["thing_id"]]
-        notes += [f"{name(c['thing_id'])} {span(c)}" for c in ev if c["kind"] == "cooker on"]
-        notes += [f"{span(c)} {c['label']}" for c in ev if c["kind"] in ("did", "exercise") and c["kind"] != b["kind"]]
-        if notes:
-            lines.append(f"{'':19}{'; '.join(notes)}")
-    return "\n".join(lines)
+    def edge(k):
+        return {"at": when(ends[k]), "measured": bool(ends[k + "_clue"]), "because": because(ends[k + "_clue"]) if ends[k + "_clue"] else None}
+
+    return {"day": day, "up": edge("up"), "bed": edge("bed"), "blocks": [
+        {"start": when(b["start"]), "end": when(b["end"]), "minutes": round(mins(b["start"], b["end"])), "kind": b["kind"],
+         "place": thing(b["place_id"]), "label": b["label"],
+         "workspaces": [thing(t) | {"minutes": round(m)} for t, m in (minutes_by_thing(b, by_id) if b["kind"] == "computer" else {}).items()],
+         "because": [because(i, m) for i, m in sorted(b["evidence"].items(), key=lambda x: by_id[x[0]]["start"])]} for b in bs],
+        "questions": [{k: when(v) if isinstance(v, datetime) else v for k, v in q.items()} for q in qs]}
 
 
 def main():
@@ -274,9 +272,8 @@ def main():
         sheet = Day(day, cs, day in a.off)
         bs, ends = sheet.sheet()
         qs = sheet.questions(bs)
-        (d / f"sheet-{day}.json").write_text(json.dumps({"blocks": bs, "ends": ends, "questions": qs}, indent=1, default=lambda x: x.isoformat()))
-        print(show(day, bs, ends, cs, things))
-        print("   to ask him:", "; ".join(f"{q['kind']} {q['start']:%H:%M}-{q['end']:%H:%M}" for q in qs) or "nothing", "\n")
+        (d / f"sheet-{day}.json").write_text(json.dumps(written(day, bs, ends, qs, cs, things), indent=1, ensure_ascii=False))
+        print(d / f"sheet-{day}.json")
 
 
 if __name__ == "__main__":

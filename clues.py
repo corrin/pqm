@@ -9,7 +9,8 @@ Exports of the tables of the same name (ids.sql), one csv each:
     readings    sensor_id,at,value,state     positions sensor_id,at,lat,lon,accuracy
     chats       session_id,at,thing_id       messages he typed; thing_id is the session's workspace
     done        kind,source,source_key,at,minutes,thing_id,label    did (mail, a ticked task), exercise, event, told.
-                                             `at` is when it ended; minutes 0 for a moment
+                                             `at` is when it ended; minutes 0 for a moment. source_key is the source's
+                                             own id (Gmail message, Todoist task, Strava activity), never a time
 Any of the last four may be missing. Times are naive NZ time.
 
 Everything is matched on ids. A name or a label is only ever printed: if you find yourself testing one, the register is
@@ -67,6 +68,9 @@ class Facts:
                 if int(r["sensor_id"]) not in self.sensors:
                     raise ValueError(f"{name}: sensor {r['sensor_id']} isn't registered")
                 into[int(r["sensor_id"])].append(r)
+        for r in self.done:
+            if not r["source_key"] or r["at"][:10] in r["source_key"]:
+                raise ValueError(f"done: '{r['label']}' has no id from {r['source']}, only {r['source_key']!r}")
         used = {int(s["thing_id"]) for s in self.sensors.values()} | {int(c["thing_id"]) for c in self.chats} | set(self.roles.values())
         if used - set(self.things):
             raise ValueError(f"no such thing: {sorted(used - set(self.things))}")
