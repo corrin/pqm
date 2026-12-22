@@ -1,13 +1,54 @@
 """Timeline and events reconstruction. The planner consumes the three returned products."""
+from bisect import bisect_left
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 NZ = ZoneInfo("Pacific/Auckland")
 
 
+def describe_events(events):
+    if not events:
+        return "No events recorded"
+    counts = Counter()
+    examples = {}
+    priority = {}
+    for e in events:
+        app, kind = e["app"], e["event"]
+        app = {"signal":"Signal","imessage":"iMessage","sms":"SMS","codex":"Codex",
+               "claude-code":"Claude Code","facebook":"Messenger"}.get(app,app)
+        name = e.get("conversation") or e.get("contact")
+        if kind == "visit":
+            label = e["site"]
+        elif kind == "sample":
+            label = f'{e["application"]} foreground sample'
+        elif kind in ("sent","received"):
+            direction = "to" if kind=="sent" else "from"
+            label = f"{app} {kind}" + (f" {direction} {name}" if name else "")
+        elif kind in ("incoming call","outgoing call"):
+            duration = f' ({round(e["seconds"])}s)' if e.get("answered") and e.get("seconds") else ""
+            direction = "from" if kind=="incoming call" else "to"
+            label = kind + (f" {direction} {name}" if name else "") + duration
+        else:
+            label = " ".join(filter(None,[app,kind,e.get("device"),e.get("place"),e.get("state")]))
+        counts[label] += 1
+        priority[label] = 2 if kind in ("position","sample") else int(kind=="visit")
+        if e.get("subject"):
+            examples[label] = e["subject"]
+    parts = []
+    for label in sorted(counts,key=lambda k:(priority[k],-counts[k])):
+        n = counts[label]
+        part = f"{n} × {label}" if n>1 else label
+        if label in examples:
+            prefix = "e.g. " if n>1 else ""
+            part += f" ({prefix}{examples[label]})"
+        parts.append(part)
+    return " · ".join(parts)
+
+
 def reconstruct(facts, allocations, blocks):
     events = sorted(facts["events"], key=lambda e: datetime.fromisoformat(e["at"]))
+    stamps = [datetime.fromisoformat(e["at"]).astimezone(NZ).replace(tzinfo=None) for e in events]
     clock = []
     highlights = []
     done, new = [], []
@@ -19,6 +60,11 @@ def reconstruct(facts, allocations, blocks):
         block = next(b for b in blocks if datetime.fromisoformat(b["start"]) <= start < datetime.fromisoformat(b["end"]))
         item = {k: row[k] for k in ("start", "minutes", "status", "todoist_id", "by") if row.get(k) is not None}
         item["activity"] = block["kind"]
+        if row["status"] == "unknown":
+            end = start + timedelta(minutes=row["minutes"])
+            observed = events[bisect_left(stamps,start):bisect_left(stamps,end)]
+            item["event_count"] = len(observed)
+            item["observed"] = describe_events(observed)
         if block.get("place"):
             item["place"] = block["place"]["name"]
         if block["kind"] == "computer":

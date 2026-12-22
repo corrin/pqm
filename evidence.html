@@ -117,6 +117,7 @@ function intervals(onlyGaps){
   b.period=p;
   b.className=p.status;
   add(b,'div',p.label+(p.seconds?' · '+(p.seconds/60).toFixed(1)+' min':''));
+  if(p.status==='unknown') add(b,'div',p.observed).style.cssText='font-size:13px;overflow-wrap:anywhere';
   b.onclick=()=>choose(p);
  }
  choose(onlyGaps && current.status!=='unknown' ? longest : current);

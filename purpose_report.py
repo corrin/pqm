@@ -7,6 +7,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from assign import portions
+from reconstruct import describe_events
 
 
 def evidence_panel(rows, allocations, events, topics):
@@ -29,6 +30,8 @@ def evidence_panel(rows, allocations, events, topics):
             index += 1
         periods[index]["events"].append([stamp.strftime("%H:%M:%S"),event])
     for period in periods:
+        if period["status"] == "unknown":
+            period["observed"] = describe_events([e for _,e in period["events"]])
         a,z = period["start"],period["end"]
         period["seconds"] = (z-a).total_seconds() if a and z else 0
         period["start"] = a.strftime("%H:%M:%S") if a else "00:00:00"
@@ -117,8 +120,13 @@ section{display:flex;gap:10px;flex-wrap:wrap}aside{border-top:3px solid #468475}
         html.extend(f'<li>{escape(item["topic"])}</li>' for item in group)
         html.append('</ul></details></aside>')
     html.append('<h2>Timeline</h2>')
-    for a,z,label,p in rows:
+    for (a,z,label,p),slot in zip(rows, products["timeline"]["clock"], strict=True):
         line = f'<time>{a:%H:%M:%S} – {z:%H:%M:%S}</time>'
+        if slot["status"] == "unknown":
+            title = "Unresolved" if label=="Unresolved" else "Unresolved · " + label
+            html.append(f'<article class="gap">{line}<div><b>{escape(title)}</b><br>'
+                        f'{escape(slot["observed"])}</div></article>')
+            continue
         if not p:
             html.append(f'<article class="gap">{line}<span>{escape(label)}</span></article>')
             continue
