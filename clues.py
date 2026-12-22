@@ -39,7 +39,6 @@ SPOT = 200                            # metres: positions this close together ar
 WALKING = 2.5                         # metres a second: an outing whose fastest leg was slower than this was on foot
 VAGUE = 150                           # metres: a position less accurate than this says nothing useful
 CHAT_GAP, CHAT_TAIL = M(15), M(5)     # from one message to the next; after the last one
-HOLDS = M(10)                         # a power reading stands until the next one, but no longer than this
 
 
 def ts(s) -> datetime:
@@ -62,6 +61,7 @@ class Facts:
         self.roles = {r["role"]: int(r["thing_id"]) for r in rows("roles")}
         self.areas = [(int(r["thing_id"]), (float(r["lat"]), float(r["lon"])), float(r["radius"])) for r in rows("place_areas")]
         self.sensors = {int(r["id"]): r for r in rows("sensors")}
+        self.cooking = rows("cooking")
         self.chats, self.done, self.visits, self.exercise, self.told = map(rows, ("chats", "done", "visits", "exercise", "told"))
         self.readings, self.positions = defaultdict(list), defaultdict(list)
         for name, into in (("readings", self.readings), ("positions", self.positions)):
@@ -174,19 +174,13 @@ def browsing(f: Facts, chats) -> list[dict]:
 
 def house(f: Facts) -> list[dict]:
     out = []
-    for i, thing, rs in f.by_metric("watts"):
-        run, above = None, float(f.sensors[i]["working_above"])
-        for r, nxt in zip(rs, rs[1:] + [None]):
-            if float(r["value"] or 0) <= above:
-                continue
-            at = ts(r["at"])
-            until = min(ts(nxt["at"]) if nxt else at, at + HOLDS)
-            if run and at - run["end"] <= M(15):
-                run["end"] = until
-            else:
-                run = clue("cooker on", thing, at, until, "home.readings", f"{i}/{r['at']}")
-                out.append(run)
-        out = [c for c in out if c["end"] - c["start"] >= M(3)]          # a blip isn't cooking
+    for window in f.cooking:
+        i = int(window["sensor_id"])
+        sensor = f.sensors[i]
+        if sensor["metric_id"] != "watts":
+            raise ValueError("Unregistered cooking sensor")
+        out.append(clue("cooker on",int(sensor["thing_id"]),ts(window["start"]),ts(window["end"]),
+                        "home.cooking",f"{i}/{window['start']}"))
     for i, thing, rs in f.by_metric("light"):
         out += [clue(f"light {r['state']}", thing, ts(r["at"]), ts(r["at"]), "home.readings", f"{i}/{r['at']}")
                 for r in rs if r["state"] in ("on", "off")]

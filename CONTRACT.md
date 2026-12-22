@@ -18,7 +18,7 @@ If a source doesn't help answer one of these, leave it out. If you know a better
 ## What's missing now
 Where he was, the kitchen, messages and calls are good. Still needed, most urgent first:
 1. **What each AI chat was about.** pqm has to put his time against the right project, and the folder can't tell it: the biggest chat of 22 December sits in `C:\Users\User\source`, and a chat in a project's folder can be about something else. For every chat from 15 December, someone reading the database should be able to say which project it was for. If a chat moves on to something else, that should show too.
-2. **Chats in the browser and on his phone** (claude.ai, ChatGPT). Today only the site's name is recorded, so neither the chat nor its subject is known.
+2. **Chats in the browser and on his phone** (claude.ai, ChatGPT). Chrome records exact conversation UUIDs on recognised URLs. A visit does not establish that a prompt was sent.
 3. **The current kitchen Mac mini.** Nothing comes from it yet.
 4. **Exercise.** Waiting on Corrin to log in to Strava.
 
@@ -42,7 +42,7 @@ Someone can pick any day from 15 December and answer the questions above from th
 
 ## Collector handoff
 
-The always-on host is the repurposed MacBook. Its operating system still calls it Kitchen-Macbook-M2. The recipes Mac is a different computer. The signed PQM Collector app continues to upload Messages, Signal and calls. Companion LaunchAgents use the same private Neon writer. Windows uploads its own screen activity only.
+The always-on host is the repurposed MacBook. Its operating system still calls it Kitchen-Macbook-M2. The recipes Mac is a different computer. The signed PQM Collector app continues to upload Messages, Signal and calls. One LaunchAgent runs the signed app. Windows uploads its own screen activity only.
 
 ### Finding a day
 
@@ -98,3 +98,11 @@ Build remote_screen.m as ~/.pqm-activity/pqm-display with the macOS frameworks i
 ### WeChat
 
 The collector checks WeChat Accessibility structure without reading message text or window titles. A reusable control ID cannot identify a message. Check wechat.json for counts and collector.health for the reason collection is blocked.
+
+### Daily timeline
+
+Query activity.timeline_events by at and order by at,id. The detail column contains the typed event, source identifiers and available display names. day_input supplies these in events and day.py writes a private timeline-DAY.html even if the planner lacks location or task mappings. Keep this file out of Git. The Mac collects its own activity. Coding hooks and browser history on the originating machine identify their own sessions. A visit is evidence that a browser opened a site. Only coding hooks and logs identify prompt times and lengths. SDK and subagent events are excluded from the default display.
+
+For every enrolled Home Assistant source set metric and threshold in collector.json from home.sensors.metric_id and working_above, joined by the exact registry_id. Update both when changing a threshold. Only send changed light states and position tuples. The collector sends the observed start and stop of each completed cooking run of at least three minutes, joining thermostat gaps up to fifteen minutes. The last stop needs fifteen minutes of quiet. The app cannot establish who cooked or when eating ended. Foreground spans stop at an app ID change, a gap of 45 seconds or a UTC hour boundary. Durations cover only observed samples.
+
+Open the dedicated Strava login using `open -n '/Applications/PQM Collector.app' --args --strava-login`. Sign in and quit that browser instance. Confirm the background replay against the same athlete ID.

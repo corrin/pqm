@@ -22,6 +22,9 @@ def send(http, config, feed, rows):
     if feed == "names":
         body = {"query":"select activity.label_handles($1,$2::jsonb) as added",
                 "params":[config["computer"],json.dumps(rows)]}
+    if feed == "facebook_names":
+        body = {"query":"select activity.label_facebook($1,$2::jsonb) as added",
+                "params":[config["computer"],json.dumps(rows)]}
     response = http.post("https://api."+host.split(".",1)[1]+"/sql",
                          headers={"Neon-Connection-String": key}, json=body).raise_for_status()
     return int(response.json()["rows"][0]["added"])

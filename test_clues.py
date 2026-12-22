@@ -80,8 +80,8 @@ class CluesTest(unittest.TestCase):
         self.assertEqual([(c["thing_id"], hm(c["start"]), hm(c["end"])) for c in cs],
                          [(REPO, "09:00", "09:02"), (OTHER, "09:02", "09:04"), (REPO, "09:04", "09:09"), (OTHER, "11:00", "11:05")])
 
-    def test_a_cooker_runs_from_reading_to_reading(self):
-        [c] = clues(readings=[reading(3, "17:30", 900), reading(3, "17:35", 5), reading(3, "17:40", 800), reading(3, "20:00", 3)])
+    def test_cooking_uses_registered_sensor(self):
+        [c] = clues(cooking=[dict(sensor_id=3,start=DAY+"17:30",end=DAY+"17:50")])
         self.assertEqual((c["kind"], c["thing_id"], hm(c["start"]), hm(c["end"])), ("cooker on", HOB, "17:30", "17:50"))
 
     def test_any_sport_is_the_same_kind_of_clue(self):

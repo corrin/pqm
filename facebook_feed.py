@@ -1,4 +1,5 @@
 """Read personal Messenger events using the enrolled Mac account."""
+import asyncio
 import json
 import os
 import sqlite3
@@ -37,6 +38,49 @@ def fact(account, event):
                 chars=len(body) if isinstance(body,str) else None)
 
 
+def profile_label(account, uid, result):
+    if str(result.get("idUser")) != uid:
+        raise ValueError("Facebook profile ID mismatch")
+    name = result["nameUser"]
+    if not isinstance(name,str) or not name.strip():
+        raise ValueError("Missing Facebook profile name")
+    return dict(account_id=account,user_id=uid,name=name)
+
+
+async def labels(account, auth, ids):
+    from fbchat_v2 import dataGetHome
+    from fbchat_v2._features._facebook._get_user_info import func
+    ctx = await dataGetHome(auth)
+    if not ctx:
+        raise SignInRequired
+    rows = []
+    for uid in ids:
+        result = await func(ctx,uid)
+        if result.get("error"):
+            continue
+        rows.append(profile_label(account,uid,result))
+    return rows
+
+
+def resolve(db,client,cfg,writer,account,auth):
+    ids = [r[0] for r in db.execute("select uid from profiles where owner=? and checked<=? order by checked limit 10",
+                                   (account,datetime.now(UTC).timestamp()-86400))]
+    if not ids:
+        return
+    now = datetime.now(UTC)
+    try:
+        rows = asyncio.run(labels(account,auth,ids))
+        if rows:
+            send(client,cfg,"facebook_names",rows)
+        error = "UnresolvedProfile" if len(rows)!=len(ids) else None
+        writer.send("facebook-names","Messenger profiles","scan",[None,now.isoformat(),len(rows),error])
+        with db:
+            db.executemany("update profiles set checked=? where owner=? and uid=?",
+                           [(now.timestamp(),account,uid) for uid in ids])
+    except Exception as exc:
+        writer.send("facebook-names","Messenger profiles","scan",[None,now.isoformat(),0,type(exc).__name__])
+
+
 def flush(db, client, cfg):
     n = 0
     while batch := db.execute("select rowid,payload from pending order by rowid limit 500").fetchall():
@@ -58,6 +102,7 @@ def listen(writer, client):
     queue = ROOT/"facebook-pending.db"
     with closing(sqlite3.connect(queue)) as db:
         db.execute("create table if not exists pending(payload text not null)")
+        db.execute("create table if not exists profiles(owner text,uid text,checked real default 0,primary key(owner,uid))")
         flush(db,client,cfg)
         if not (ROOT/"facebook-owner").is_file():
             raise SignInRequired("Sign in required")
@@ -76,6 +121,8 @@ def listen(writer, client):
                 if row:
                     with closing(sqlite3.connect(queue)) as out, out:
                         out.execute("insert into pending values(?)",(json.dumps(row),))
+                        out.executemany("insert into profiles(owner,uid) values(?,?) on conflict(owner,uid) do nothing",
+                                        [(account,row["person_id"]),(account,row["chat_id"])])
                     changed.set()
             except Exception:
                 failed.set()
@@ -103,6 +150,7 @@ def listen(writer, client):
                 if count or last is None or monotonic()-last >= 300:
                     report(writer,count,None)
                     last = monotonic()
+                    resolve(db,client,cfg,writer,account,auth)
                 changed.wait(15)
             raise ConnectionError("Listener stopped")
         finally:

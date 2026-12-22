@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import re
 import sqlite3
 import sys
 import tempfile
@@ -89,6 +90,22 @@ def micros(t):
     return (t - CHROME) // timedelta(microseconds=1)
 
 
+CHAT_PATHS = {
+    "chatgpt.com": ("chatgpt", r"/(?:g/g-[a-zA-Z0-9_-]+/)?c/"),
+    "claude.ai": ("claude", r"/chat/"),
+}
+
+
+def conversation(url):
+    if url.scheme != "https" or url.netloc not in CHAT_PATHS:
+        return None
+    tool,prefix = CHAT_PATHS[url.netloc]
+    match = re.fullmatch(prefix+r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/?",url.path)
+    if match:
+        return [tool,match[1]]
+    return None
+
+
 def visits(path, end, owner):
     info = read(path.parent.parent/'Local State')['profile']['info_cache'][path.parent.name]
     if not owner or info.get('gaia_id') != owner:
@@ -115,7 +132,11 @@ def visits(path, end, owner):
         if len(parts)<2 or any(len(x)>24 or not x.replace('-','').isalnum() for x in site.split('.')):
             continue
         at = CHROME + timedelta(microseconds=when)
-        yield [str(key), at.isoformat(), 'chrome:' + str(uid), site, None, opened, front]
+        row = [str(key), at.isoformat(), 'chrome:' + str(uid), site, None, opened, front]
+        chat = conversation(u)
+        if chat:
+            row.extend(chat)
+        yield row
 
 
 def apps(end):
@@ -131,12 +152,32 @@ def apps(end):
                    None if b is None else (APPLE+timedelta(seconds=b)).isoformat()]
 
 
+def spans(rows):
+    current = None
+    for at,key,name in rows:
+        stamp = datetime.fromisoformat(at)
+        if current and (key!=current[2] or stamp-last>=timedelta(seconds=45)
+                        or at[:13]!=current[1][:13]):
+            yield current
+            current = None
+        if current is None:
+            current = [at,at,key,name,at]
+        current[4] = at
+        last = stamp
+    if current:
+        yield current
+
+
 def foreground_rows(start, end):
     path = ROOT/'foreground.db'
+    # Reread the checkpoint hour so a span keeps the same ID across uploads.
+    boundary = start.astimezone(UTC).replace(minute=0,second=0,microsecond=0)
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)) as c:
-        for at, key, name in c.execute('select * from samples where at>=? and at<?',
-                                       (start.isoformat(),end.isoformat())):
-            yield [at,at,key,name]
+        rows = c.execute('select at,file_id,app from samples where at>=? and at<? order by at',
+                         (boundary.isoformat(),end.isoformat()))
+        for row in spans(rows):
+            if datetime.fromisoformat(row[4])>=start:
+                yield row
 
 
 def main():

@@ -80,6 +80,10 @@ def main():
         sys.argv = [sys.argv[0],"--authorize","--only","signal","--send"]
         import mac_activity
         return mac_activity.run()
+    if args == ["--strava-login"]:
+        import strava_feed
+        sys.argv = [sys.argv[0],"--login"]
+        return strava_feed.main()
     if args[0] == "--facebook-login":
         from facebook_session import session
         session(True)

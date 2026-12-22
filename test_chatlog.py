@@ -117,7 +117,7 @@ class ChatlogTest(unittest.TestCase):
         codex("cli"); codex("exec"); codex({"subagent": "review"})
         self.assertEqual([r["origin"] for r in self.spool()], ["cli", "unknown:task-notification", "sdk-cli", "cli", "exec", "subagent"])
 
-    def test_text_stays_home_until_switched_on_and_secrets_never_leave(self):
+    def test_no_prompt_text_even_if_requested_by_server(self):
         self.run_("install"); self.say("password: hunter2")
         self.assertNotIn("text", self.spool()[0])
         if os.environ.get("CHATLOG_TEST_DB"):
@@ -125,7 +125,7 @@ class ChatlogTest(unittest.TestCase):
         FakeNeon.save_text = True
         self.run_("status")
         self.say("use password: hunter2 and eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9 in /home/me/file.py please")
-        self.assertEqual(self.spool()[0]["text"], "use [removed] and [removed] in /home/me/file.py please")
+        self.assertNotIn("text", self.spool()[0])
 
     def test_codex_command_suits_the_shell(self):
         from chatlog import codex_command

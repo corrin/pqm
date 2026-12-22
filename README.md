@@ -23,11 +23,11 @@ Once per machine and user (WSL counts as its own machine; needs Python 3.9 or la
 It asks for the key: `select key from ai_chats.install_key;` in Neon's SQL editor. Then start codex, type `/hooks`
 and trust it. `python3 ~/.chatlog/chatlog.py status` shows whether it's working.
 
-To keep message text as well, on every machine at once: `update ai_chats.settings set save_text = true;`
+The hooks send the tool, session, folder, time, origin and prompt length only. They batch for one minute. Each day run writes a private offline timeline-DAY.html alongside the sheet.
 - `CONTRACT.md`: what the collector app and pqm each own, and what's still needed from each.
 
 ## How a day is built (`day.py`, run at 06:00)
-Each step does one job, reads and writes JSON only, and can be looked at on its own. No free text: ids, times, numbers and fixed codes, with a name only beside its id.
+Each step does one job, reads and writes JSON only, and can be looked at on its own. Use IDs for matching. Names in the timeline are display labels.
 
 | Step | Reads | Writes | Decides |
 |---|---|---|---|

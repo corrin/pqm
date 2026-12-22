@@ -33,7 +33,7 @@ async function sync(enrol) {
         if (!Number.isFinite(at) || !Number.isSafeInteger(m.id)) throw Error("InvalidData");
         if (at < cutoff) older = true;
         else if (at < Date.parse(until)) rows.push({
-          id:m.id, start_time:m.start_time, sport_type:m.sport_type || m.display_type,
+          id:m.id, start_time:m.start_time, sport_type:m.sport_type,
           elapsed_time_raw:m.elapsed_time_raw
         });
       }

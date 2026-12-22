@@ -7,13 +7,42 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
-from collector import START, Writer, micros, visits
-from recorder import Recorder, collect
+from urllib.parse import urlsplit
+from collector import conversation, START, Writer, micros, visits
+from recorder import Recorder, collect, changes
+from collector import spans
 from strava_feed import workout
 from workouts import workouts
 
 
 class Collection(unittest.TestCase):
+    def test_chat_routes(self):
+        uid = "12345678-1234-1234-1234-123456789abc"
+        for prefix,tool in [("chatgpt.com/c/","chatgpt"),("claude.ai/chat/","claude"),
+                            ("chatgpt.com/g/g-123abc-assistant/c/","chatgpt")]:
+            self.assertEqual(conversation(urlsplit("https://"+prefix+uid+"?secret=x#y")),[tool,uid])
+        for path in ("chatgpt.com/share/","claude.ai.example.org/chat/","claude.ai/project/",
+                     "chatgpt.com/c/token-","user@chatgpt.com/c/"):
+            self.assertIsNone(conversation(urlsplit("https://"+path+uid)))
+
+    def test_thermostat_cycles_become_one_cooking_window(self):
+        rows = [[(START+timedelta(minutes=i)).isoformat(),None,v]
+                for i,v in enumerate(["0","12","150","0","180","200","0","40"])]
+        self.assertEqual(list(changes(rows,"watts",100,START+timedelta(minutes=30))),[rows[2],rows[6]])
+        self.assertEqual(list(changes(rows,"watts",100,START+timedelta(minutes=10))),[])
+        self.assertEqual(list(changes(rows[:3],"watts",100,START+timedelta(hours=1))),[])
+        light = [[0,None,"on"],[1,None,"on"],[2,None,"off"]]
+        self.assertEqual(list(changes(light,"light",None,START)),[light[0],light[2]])
+
+    def test_sample_spans(self):
+        rows = [((START+timedelta(seconds=i)).isoformat(),key,"same name")
+                for i,key in [(0,"a"),(15,"a"),(30,"b"),(120,"b")]]
+        a,b,c = list(spans(rows))
+        self.assertEqual(a[4],rows[1][0])
+        self.assertEqual(b[0],rows[2][0])
+        self.assertEqual(c[0],rows[3][0])
+        self.assertEqual(list(spans(rows[:1]))[0][0],a[0])
+
     def test_chrome(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)/'Default'/'History'

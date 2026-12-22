@@ -13,6 +13,7 @@ import argparse
 import json
 from pathlib import Path
 
+from daily_report import render
 from assign import assign, read
 from balance import balance
 from clues import collect, load
@@ -37,6 +38,7 @@ def build(d: Path, day: str, off: bool) -> dict:
     facts = json.loads((d / "input.json").read_text())
     if facts.pop("day") != day:
         raise ValueError("input.json is for another day")
+    render(facts["events"],d/f"timeline-{day}.html")
     if facts["unregistered_folders"]:
         raise ValueError(f"add these folders to things and thing_ids first: {facts['unregistered_folders']}")
     t = tree(d)

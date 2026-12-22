@@ -56,6 +56,7 @@ create table if not exists collector.screen (
  machine uuid, computer text not null, source text, label text not null,
  event_id text, at timestamptz not null, app_id text not null, app text not null,
  end_at timestamptz, open_us bigint, foreground_us bigint,
+ chat_tool text, chat_uuid uuid,
  received_at timestamptz not null default clock_timestamp(),
  primary key(machine,source,event_id,at)
 );
@@ -68,14 +69,15 @@ returns int language plpgsql security definer set search_path=pg_catalog,pg_temp
 declare n int;
 begin
  if kind='screen' then
- insert into collector.screen(machine,computer,source,label,event_id,at,app_id,app,end_at,open_us,foreground_us)
- select m,c,s,l,x->>0,(x->>1)::timestamptz,x->>2,x->>3,(x->>4)::timestamptz,(x->>5)::bigint,(x->>6)::bigint
+ insert into collector.screen(machine,computer,source,label,event_id,at,app_id,app,end_at,open_us,foreground_us,chat_tool,chat_uuid)
+ select m,c,s,l,x->>0,(x->>1)::timestamptz,x->>2,x->>3,(x->>4)::timestamptz,(x->>5)::bigint,(x->>6)::bigint,x->>7,(x->>8)::uuid
  from jsonb_array_elements(p) x
  on conflict(machine,source,event_id,at) do update set
+ chat_tool=excluded.chat_tool,chat_uuid=excluded.chat_uuid,
  end_at=coalesce(excluded.end_at,screen.end_at),open_us=coalesce(excluded.open_us,screen.open_us),
  foreground_us=coalesce(excluded.foreground_us,screen.foreground_us)
- where (screen.end_at,screen.open_us,screen.foreground_us) is distinct from
- (excluded.end_at,excluded.open_us,excluded.foreground_us);
+ where (screen.end_at,screen.open_us,screen.foreground_us,screen.chat_tool,screen.chat_uuid) is distinct from
+ (excluded.end_at,excluded.open_us,excluded.foreground_us,excluded.chat_tool,excluded.chat_uuid);
  elsif kind='strava' then
  insert into public.exercise(source,source_id,start_at,end_at,label)
  select 'strava',x->>0,(x->>1)::timestamptz,(x->>2)::timestamptz,x->>3

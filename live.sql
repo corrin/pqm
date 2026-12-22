@@ -38,11 +38,6 @@ where todoist_id = '6hgGRXhvm5Hc4XJ9';
 create function day_input(d date) returns jsonb language sql stable as $$
 with t as (select (d::timestamp at time zone 'Pacific/Auckland') a, ((d + 1)::timestamp at time zone 'Pacific/Auckland') b),
 nz as (select 'YYYY-MM-DD"T"HH24:MI:SS.US' f),
-r as (   -- a cooker's reading matters when it starts, stops, or has gone on five minutes more
-    select distinct on (x.sensor_id, date_bin('5 min', x.at, '2026-01-01'), x.value > s.working_above) x.*
-    from home.readings x join home.sensors s on s.id = x.sensor_id, t
-    where x.at >= t.a and x.at < t.b and s.metric_id = 'watts' and x.value is not null
-    order by x.sensor_id, date_bin('5 min', x.at, '2026-01-01'), x.value > s.working_above, x.at),
 l as (   -- a light: the first and last few changes are what getting up and going to bed need
     select x.* from home.readings x join home.sensors s on s.id = x.sensor_id, t
     where x.at >= t.a and x.at < t.b and s.metric_id = 'light' and x.state in ('on', 'off')
@@ -54,16 +49,19 @@ j(k, v) as (
     union all select 'roles', (select jsonb_agg(to_jsonb(x)) from roles x)
     union all select 'place_areas', (select jsonb_agg(to_jsonb(x)) from place_areas x)
     union all select 'sensors', (select jsonb_agg(jsonb_build_object('id', id, 'metric_id', metric_id, 'thing_id', thing_id, 'working_above', working_above)) from home.sensors)
+    union all select 'cooking', (select jsonb_agg(jsonb_build_object('sensor_id', c.sensor_id,
+        'start', to_char(c.started at time zone 'Pacific/Auckland', f),'end', to_char(c.finished at time zone 'Pacific/Auckland', f)))
+        from home.cooking c,t,nz where c.started>=t.a and c.started<t.b)
     union all select 'readings', (select jsonb_agg(jsonb_build_object('sensor_id', sensor_id, 'at', to_char(at at time zone 'Pacific/Auckland', f), 'value', value, 'state', case when value is null then state end))
-        from (select * from r union all select * from l) x, nz)
+        from l x, nz)
     union all select 'positions', (select jsonb_agg(jsonb_build_object('sensor_id', p.sensor_id, 'at', to_char(p.at at time zone 'Pacific/Auckland', f), 'lat', p.lat, 'lon', p.lon, 'accuracy', p.accuracy))
         from home.positions p join home.sensors s on s.id = p.sensor_id join things g on g.id = s.thing_id, t, nz where g.kind = 'phone' and p.at >= t.a and p.at < t.b)
     union all select 'chats', (select jsonb_agg(jsonb_build_object('session_id', m.session_id, 'at', to_char(m.at at time zone 'Pacific/Auckland', f), 'thing_id', i.thing_id))
         from ai_chats.messages m join ai_chats.sessions s on s.id = m.session_id
         join thing_ids i on i.source = 'folder' and i.source_id = s.computer || '|' || s.folder, t, nz
         where m.at >= t.a and m.at < t.b and m.origin !~ '^(sdk|exec|subagent)' and m.origin not like '%:%')
-    union all select 'events', (select jsonb_agg(jsonb_strip_nulls(to_jsonb(e)) order by e.at,e.id)
-        from activity.events e,t where e.at>=t.a and e.at<t.b)
+    union all select 'events', (select jsonb_agg(e.detail order by e.at,e.id)
+        from activity.timeline_events e,t where e.at>=t.a and e.at<t.b)
     union all select 'visits', (select jsonb_agg(jsonb_build_object('id', v.machine || '|' || v.source || '|' || v.event_id || '|' || extract(epoch from v.at), 'at', to_char(v.at at time zone 'Pacific/Auckland', f), 'site', v.app)) from v, nz)
     union all select 'exercise', (select jsonb_agg(jsonb_build_object('source', e.source, 'source_id', e.source_id, 'start', to_char(e.start_at at time zone 'Pacific/Auckland', f), 'end', to_char(e.end_at at time zone 'Pacific/Auckland', f), 'sport', e.label))
         from exercise e, t, nz where e.start_at >= t.a and e.start_at < t.b)

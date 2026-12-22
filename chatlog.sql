@@ -18,23 +18,14 @@ create table ai_chats.messages (
     origin     text not null,             -- what the tool says started it: cli, vscode, exec, sdk-cli, subagent,
                                           -- cli:task-notification; log = read from an old log
     chars      integer not null,
-    text       text,                      -- only while settings.save_text is on
     primary key (session_id, at)
 );
 create index messages_at on ai_chats.messages (at);
 
--- The switch for keeping message text. Every machine picks up a change with its next send.
-create table ai_chats.settings (
-    one       boolean primary key default true check (one),
-    save_text boolean not null default false
-);
-insert into ai_chats.settings default values;
-
--- rows: [{"tool","session","folder","at","origin","chars","text"}, ...]. Sending a row twice does nothing.
+-- Only the fields required for session timing and attribution cross the writer boundary.
 create function ai_chats.record(p_computer text, p_rows jsonb) returns jsonb
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
-    keep_text boolean := (select save_text from ai_chats.settings);
     added integer;
 begin
     if jsonb_array_length(p_rows) > 1000 then
@@ -44,16 +35,15 @@ begin
     select distinct left(r->>'tool', 40), left(r->>'session', 100), left(p_computer, 100), left(coalesce(r->>'folder', ''), 500)
     from jsonb_array_elements(p_rows) r
     on conflict do nothing;
-    insert into ai_chats.messages (session_id, at, origin, chars, text)
-    select s.id, (r->>'at')::timestamptz, left(r->>'origin', 100), (r->>'chars')::integer,
-           case when keep_text then left(r->>'text', 20000) end
+    insert into ai_chats.messages (session_id, at, origin, chars)
+    select s.id, (r->>'at')::timestamptz, left(r->>'origin', 100), (r->>'chars')::integer
     from jsonb_array_elements(p_rows) r
     join ai_chats.sessions s on s.tool = left(r->>'tool', 40) and s.session = left(r->>'session', 100)
         and s.computer = left(p_computer, 100) and s.folder = left(coalesce(r->>'folder', ''), 500)
     where (r->>'at')::timestamptz between '2020-01-01' and now() + interval '1 day'
     on conflict do nothing;
     get diagnostics added = row_count;
-    return jsonb_build_object('added', added, 'save_text', keep_text);
+    return jsonb_build_object('added', added);
 end $$;
 revoke all on function ai_chats.record(text, jsonb) from public;
 

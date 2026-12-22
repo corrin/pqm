@@ -11,7 +11,7 @@ from zipfile import ZipFile
 from activity_watch import attempts, due
 from pqm_mac import window
 from collector import START, APPLE
-from facebook_feed import fact, flush
+from facebook_feed import fact, flush, profile_label
 from facebook_session import messenger_open
 from local_imports import discord, whatsapp
 
@@ -47,6 +47,12 @@ class Feeds(unittest.TestCase):
         self.assertFalse(messenger_open(pages))
         pages.append(SimpleNamespace(url="https://www.facebook.com/messages/t/42"))
         self.assertTrue(messenger_open(pages))
+
+    def test_profile_matches_exact_id(self):
+        profile = dict(idUser=42,nameUser="Jo",urlProfile="private")
+        self.assertEqual(profile_label("12","42",profile),dict(account_id="12",user_id="42",name="Jo"))
+        with self.assertRaises(ValueError):
+            profile_label("12","4",profile)
 
     def test_messenger(self):
         msg = dict(senderId=12,threadId=42,id="mid.1",text="secret",timestampMs=int(START.timestamp()*1000),

@@ -29,15 +29,13 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-WAIT = 15 * 60
+WAIT = 60
 BATCH = 500
 HOME = Path.home()
 DATA = Path(os.environ.get("CHATLOG_DATA") or HOME / ".chatlog-data")
 SPOOL, CONFIG, LOCK = DATA / "spool.jsonl", DATA / "config.json", DATA / "sender.lock"
 ME = Path(__file__).resolve()
 MARKER = re.compile(r"\s*(?:<(task-notification|system-reminder|local-command|command|teammate-message)|This session is being continued)")
-SECRET = re.compile(r"-----BEGIN[\s\S]*?(-----END[^-]*-----|$)|\b[a-z+]+://[^\s:/@]+:[^\s@]+@|\b(?=[\w.+/=-]*\d)(?=[\w.+/=-]*[A-Za-z])[\w.+/=-]{24,}"
-                    r"|(?i:\b(password|passwd|pwd|secret|token|api[_-]?key)\b\s*[:=]\s*\S+)")
 
 
 def config() -> dict:
@@ -72,12 +70,10 @@ def origin(tool: str, event: dict) -> str:
 
 def hook(tool: str):
     event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
-    text, c = event.get("prompt") or "", config()
+    text = event["prompt"]
     row = {"tool": tool, "session": event["session_id"], "folder": event.get("cwd") or "",
            "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
            "origin": origin(tool, event), "chars": len(text)}
-    if c.get("save_text"):
-        row["text"] = SECRET.sub("[removed]", text)
     DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(SPOOL, "a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
@@ -131,11 +127,10 @@ def call_neon(key: str, computer: str, rows: list[dict]) -> dict:
 def send(rows: list[dict]) -> int:
     c, added = config(), 0
     for i in range(0, len(rows), BATCH):
-        r = call_neon(c["key"], c["computer"], rows[i:i + BATCH])
+        fields = ("tool","session","folder","at","origin","chars")
+        batch = [{k:row[k] for k in fields} for row in rows[i:i+BATCH]]
+        r = call_neon(c["key"], c["computer"], batch)
         added += r["added"]
-        if r["save_text"] != c.get("save_text"):
-            c["save_text"] = r["save_text"]
-            save_config(c)
     return added
 
 

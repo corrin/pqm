@@ -1,6 +1,6 @@
 """Home Assistant recorder access via the user's configured ha-mcp service."""
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -62,6 +62,48 @@ class Recorder:
                 raise ValueError('incomplete history')
 
 
+def cooking(rows,threshold,end):
+    """Only the first and last readings of a completed cooking session leave the Mac."""
+    start = stop = None
+    def complete():
+        return datetime.fromisoformat(stop[0])-datetime.fromisoformat(start[0]) >= timedelta(minutes=3)
+    for row in rows:
+        if row[2] in ("unavailable","unknown"):
+            start = stop = None
+            continue
+        if float(row[2])>threshold:
+            if stop and datetime.fromisoformat(row[0])-datetime.fromisoformat(stop[0])>timedelta(minutes=15):
+                if complete():
+                    yield start
+                    yield stop
+                start = None
+            if start is None:
+                start = row
+            stop = None
+        elif start and stop is None:
+            stop = row
+    if stop and end-datetime.fromisoformat(stop[0])>timedelta(minutes=15) and complete():
+        yield start
+        yield stop
+
+
+def changes(rows, metric, threshold, end):
+    if metric == "watts":
+        yield from cooking(rows,threshold,end)
+        return
+    previous = None
+    for row in rows:
+        if metric == "light":
+            key = (row[2],)
+        elif metric == "position":
+            key = tuple(row[2:])
+        else:
+            raise ValueError("Unknown sensor metric")
+        if key!=previous:
+            yield row
+            previous = key
+
+
 def collect(writer, sensors, end, run):
     with httpx.Client(headers={'Accept':'application/json, text/event-stream'}, timeout=90, trust_env=False) as c:
         start = max(START,end-timedelta(days=10))
@@ -82,5 +124,6 @@ def collect(writer, sensors, end, run):
                     writer.send(sensor['id'],'Home Assistant','scan',
                                 [start.isoformat(),end.isoformat(),0,type(exc).__name__])
                     raise
-                writer.scan(entry['id'], name, 'ha', ha.rows(name,start,end), start, end)
+                rows = changes(ha.rows(name,start,end),sensor['metric'],sensor['threshold'],end)
+                writer.scan(entry['id'], name, 'ha', rows, start, end)
             run(one)
