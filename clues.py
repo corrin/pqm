@@ -37,7 +37,7 @@ SPOT = 200                            # metres: positions this close together ar
 WALKING = 2.5                         # metres a second: an outing whose fastest leg was slower than this was on foot
 VAGUE = 150                           # metres: a position less accurate than this says nothing useful
 CHAT_GAP, CHAT_TAIL = M(15), M(5)     # from one message to the next; after the last one
-READING = M(5)                        # a reading covers the five minutes from its time
+HOLDS = M(10)                         # a power reading stands until the next one, but no longer than this
 
 
 def ts(s) -> datetime:
@@ -94,9 +94,9 @@ def clue(kind, thing_id, a, b, source, key, **extra) -> dict:
 def outings(f: Facts) -> list[dict]:
     """Each time his phone was away from home, and its stops. Only coordinates decide where he was."""
     home = f.roles.get("home")
-    pts = sorted((ts(p["at"]), f.things[int(f.sensors[i]["thing_id"])]["kind"], (float(p["lat"]), float(p["lon"])), i)
-                 for i, ps in f.positions.items() for p in ps if float(p["accuracy"] or 0) <= VAGUE)
-    phone = [p for p in pts if p[1] == "phone"]
+    # Only the phone: the car reports its position late, sometimes from the last place it was.
+    phone = sorted((ts(p["at"]), p["at"], (float(p["lat"]), float(p["lon"])), i) for i, ps in f.positions.items() for p in ps
+                   if float(p["accuracy"] or 0) <= VAGUE and f.things[int(f.sensors[i]["thing_id"])]["kind"] == "phone")
     out, i = [], 0
     while i < len(phone):
         if f.place(phone[i][2]) == home:
@@ -109,14 +109,12 @@ def outings(f: Facts) -> list[dict]:
         first, i = i, j + 1
         if back - start < M(5):
             continue
-        key = f"{phone[j][3]}/{start.isoformat()}"
+        key = f"{phone[first][3]}/{phone[first][1]}"
         legs = phone[max(first - 1, 0):j + 2]
         pace = max((metres(p[2], q[2]) / (q[0] - p[0]).total_seconds() for p, q in zip(legs, legs[1:])
                     if metres(p[2], q[2]) >= 300 and q[0] - p[0] >= M(1)), default=0)
         out.append(clue("away", f.roles["me"], start, back, "home.positions", key, on_foot=pace <= WALKING))
-        # the car knows better than the phone where they stopped, as long as it's with him
-        trail = [p for p in pts if start <= p[0] < back and (p[1] == "phone" or any(
-            q[1] == "phone" and abs(q[0] - p[0]) <= M(15) and metres(q[2], p[2]) <= 1000 for q in pts))]
+        trail = [p for p in phone if start <= p[0] < back]
         k = 0
         while k < len(trail):
             e = k
@@ -124,8 +122,8 @@ def outings(f: Facts) -> list[dict]:
                 e += 1
             until = trail[e + 1][0] if e + 1 < len(trail) else back
             if until - trail[k][0] >= STOP:
-                last = next((p for p in reversed(trail[k:e + 1]) if p[1] == "vehicle"), trail[e])
-                out.append(clue("stop", f.place(last[2]), trail[k][0], until, "home.positions", f"{last[3]}/{last[0].isoformat()}",
+                last = trail[e]
+                out.append(clue("stop", f.place(last[2]), trail[k][0], until, "home.positions", f"{last[3]}/{last[1]}",
                                 parent=key, lat=last[2][0], lon=last[2][1]))
             k = e + 1
     return out
@@ -149,15 +147,17 @@ def house(f: Facts) -> list[dict]:
     out = []
     for i, thing, rs in f.by_metric("watts"):
         run, above = None, float(f.sensors[i]["working_above"])
-        for r in rs:
+        for r, nxt in zip(rs, rs[1:] + [None]):
             if float(r["value"] or 0) <= above:
                 continue
             at = ts(r["at"])
+            until = min(ts(nxt["at"]) if nxt else at, at + HOLDS)
             if run and at - run["end"] <= M(15):
-                run["end"] = at + READING
+                run["end"] = until
             else:
-                run = clue("cooker on", thing, at, at + READING, "home.readings", f"{i}/{r['at']}")
+                run = clue("cooker on", thing, at, until, "home.readings", f"{i}/{r['at']}")
                 out.append(run)
+        out = [c for c in out if c["end"] - c["start"] >= M(3)]          # a blip isn't cooking
     for i, thing, rs in f.by_metric("light"):
         out += [clue(f"light {r['state']}", thing, ts(r["at"]), ts(r["at"]), "home.readings", f"{i}/{r['at']}")
                 for r in rs if r["state"] in ("on", "off")]

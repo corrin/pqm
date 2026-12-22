@@ -70,12 +70,9 @@ class CluesTest(unittest.TestCase):
                                 ("12:57", 1, ROAD), ("13:03", 1, AT[HOME])))
         self.assertEqual({s[0] for s in stops(cs)[1:]}, {PARK})
 
-    def test_the_parked_car_settles_where_the_phone_was_last_heard(self):
-        cs = clues(positions=at(("09:00", 1, ROAD), ("09:03", 2, SHOP), ("09:40", 1, ROAD), ("09:50", 1, AT[HOME])))
-        self.assertIn(SHOP, [(c["lat"], c["lon"]) for c in cs if c["kind"] == "stop"])
-
-    def test_someone_else_driving_the_car_says_nothing_about_him(self):
-        self.assertEqual(clues(positions=at(("09:00", 1, AT[HOME]), ("09:10", 2, (-40.3, 175.3)), ("10:00", 2, (-40.3, 175.3)))), [])
+    def test_the_car_reports_late_so_it_has_no_say(self):
+        with_car = TRIP + at(("12:15", 2, AT[HOME]), ("12:30", 2, SHOP))
+        self.assertEqual(clues(positions=with_car), clues(positions=TRIP))
 
     def test_a_new_place_has_coordinates_and_no_id(self):
         cs = clues(positions=at(("09:00", 1, ROAD), ("09:50", 1, AT[HOME])))
@@ -88,7 +85,7 @@ class CluesTest(unittest.TestCase):
 
     def test_a_cooker_runs_from_reading_to_reading(self):
         [c] = clues(readings=[reading(3, "17:30", 900), reading(3, "17:35", 5), reading(3, "17:40", 800), reading(3, "20:00", 3)])
-        self.assertEqual((c["kind"], c["thing_id"], hm(c["start"]), hm(c["end"])), ("cooker on", HOB, "17:30", "17:45"))
+        self.assertEqual((c["kind"], c["thing_id"], hm(c["start"]), hm(c["end"])), ("cooker on", HOB, "17:30", "17:50"))
 
     def test_any_sport_is_the_same_kind_of_clue(self):
         done = [{"kind": "exercise", "source": "strava", "source_key": str(n), "at": DAY + t, "minutes": m, "thing_id": "", "label": x}
