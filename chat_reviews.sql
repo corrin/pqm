@@ -3,7 +3,7 @@ create table public.chat_reviews (
   provider text not null check (provider in ('chatgpt','claude')),
   coverage text not null check (coverage in ('complete','partial','unavailable')),
   scope text not null check (length(trim(scope)) between 1 and 400),
-  items jsonb not null check (jsonb_typeof(items)='array' and jsonb_array_length(items)<=100),
+  items jsonb not null check (jsonb_typeof(items)='array'),
   submitted_at timestamptz not null default clock_timestamp(),
   reviewed_at timestamptz,
   primary key(day,provider),
