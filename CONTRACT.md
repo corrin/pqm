@@ -44,6 +44,10 @@ Someone can pick any day from 15 December and answer the questions above from th
 
 Cloud chat reviews use `chat_reviews.sql` in Neon. The provider and NZ day identify a summary. Native conversation IDs are optional. A missing ID leaves the lead unlinked. These summaries live outside raw event tables and stay off the Mac. See `chat_review.md` for coverage and the morning handoff.
 
+The signed collector opens the shared review prompt in the dedicated Claude Chrome profile at 05:12 NZ. Claude searches its own history and submits summaries to Neon. The collector checks the focused draft, conversation navigation and receipt count. Browser content can be cached by Chrome. No conversation history is exported to the collector. The Mac needs a signed-in GUI session, Accessibility permission, a current Claude login and the Neon connector in Claude.
+
+Apply `claude_receipt.sql` after `chat_reviews.sql` and deploy `chat_review.md` beside the Mac config. The collector checks for a receipt from the same provider and day after the send marker. That cannot distinguish two simultaneous successful Claude submissions. A partial review can have zero topics. The marker prevents another Return on restart. An interrupted send needs checking against Claude and Neon before retrying. The job can start through 05:44 NZ. A sign-in error needs interactive renewal. No password is stored by PQM.
+
 The always-on host is the repurposed MacBook. Its operating system still calls it Kitchen-Macbook-M2. The recipes Mac is a different computer. The signed PQM Collector app continues to upload Messages, Signal and calls. One LaunchAgent runs the signed app. Windows uploads its own screen activity only.
 
 ### Finding a day

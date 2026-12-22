@@ -5,6 +5,7 @@ Use Pacific/Auckland for all schedules. Only one routine owns each reminder.
 | When (Pacific/Auckland) | What | Where |
 |---|---|---|
 | 05:05 | Review yesterday's topics and possible task changes | "PQM daily Claude review" and "PQM daily ChatGPT review", each in its own cloud |
+| 05:12 | Search Claude history in an ordinary chat | Kitchen MacBook, PQM Collector |
 | 06:00 | Gather yesterday's evidence, rebuild the day, plan | "pqm morning run", `morning.md` |
 | 07:30 | One explicit suggestion for the day | Claude Duet "PQM morning" |
 | 10:13, 13:13, 16:13 | Interrupt only if it's worth it, else say nothing | Claude Duet "PQM daytime" |
@@ -12,7 +13,7 @@ Use Pacific/Auckland for all schedules. Only one routine owns each reminder.
 
 Keep Cowork's "pqm chat morning" and "pqm watch" paused while Duet handles these slots. Leave Duet's generic morning brief and check-ins off. Keep the 06:00 planner and evening check-in enabled.
 
-The 05:05 tasks submit short reviews to Neon. Check receipt and coverage in `public.chat_reviews` before using a review. See `chat_review.md`.
+Check delivery in `public.chat_review_attempts` and coverage in `public.chat_reviews` before using a review. The Claude cloud task has reported unavailable history. Check `collector.health` source `claude-web` for the Mac job. See `chat_review.md`.
 
 The instructions below apply to the evening check-in, morning suggestion and daytime checks.
 

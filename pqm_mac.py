@@ -18,6 +18,7 @@ def window(name, now):
 
 
 def serve():
+    from claude_web import due_day
     import fcntl
     from activity_watch import due, snapshot
     lock = (ROOT/"service.lock").open("a")
@@ -30,16 +31,16 @@ def serve():
     retry = {}
     while True:
         now = datetime.now(UTC)
-        for name in ("display","foreground","facebook","activity","imports","collector","strava"):
+        for name in ("display","foreground","facebook","activity","imports","collector","strava","claude"):
             proc = children.get(name)
             if proc and proc.poll() is None:
-                if name in ("activity","imports","collector","strava") and time.monotonic()-proc.started > 900:
+                if name in ("activity","imports","collector","strava","claude") and time.monotonic()-proc.started > 900:
                     proc.kill()
                 continue
             if proc:
                 del children[name]
                 print(now.isoformat(),name,"exit",proc.returncode,flush=True)
-                if proc.returncode and name not in ("imports","strava"):
+                if proc.returncode and name not in ("imports","strava","claude"):
                     retry[name] = time.monotonic()+300
                     last.pop(name,None)
             if time.monotonic() < retry.get(name,0):
@@ -52,7 +53,9 @@ def serve():
             else:
                 command = [sys.executable,"--job",name]
             if name not in ("display","foreground","facebook"):
-                slot = window(name,now)
+                slot = due_day(now) if name=="claude" else window(name,now)
+                if slot is None:
+                    continue
                 if last.get(name)==slot:
                     continue
                 last[name] = slot
@@ -69,6 +72,9 @@ def serve():
 def main():
     os.umask(0o077)
     args = sys.argv[1:]
+    if len(args)==2 and args[0]=='--claude-review':
+        from claude_web import collect
+        return collect(args[1])
     if not args or args==["--serve"]:
         return serve()
     if args[0].startswith("chrome-extension://"):
@@ -95,6 +101,10 @@ def main():
         raise SystemExit(2)
     name = args[1]
     sys.argv = [sys.argv[0]]
+    if name == "claude":
+        from claude_web import collect, due_day
+        day = due_day(datetime.now(UTC))
+        return collect(day) if day else 0
     if name == "activity":
         import mac_activity
         from activity_watch import report
