@@ -10,11 +10,11 @@ Report coverage first. Distinguish a title, an excerpt and a full conversation. 
 
 For every topic in every accessible chat, answer three questions independently.
 
-1. What might I have spent time on? Record each distinct subject and activity, including changes of subject within a chat.
+1. What might I have spent time on? Use the topic field as a short activity label, for example “Planning dinner”. Summarise consecutive exchanges on the same subject in one entry. Start another when the subject changes or returns. Keep separate chats separate, even with the same label. Preserve order where known. Labels are for display only.
 2. What new topics or tasks might I add? Capture possible follow-ups, questions and commitments.
 3. What might I tick off? Include possible progress, research, decisions, drafts and completed actions, even when uncertain.
 
-Include all topics regardless of subject, sensitivity, importance or whether they suggest a task. Keep both kinds of candidate when both apply. Distinguish discussion from self-reported events. Do not rank, filter, match or decide. PQM evaluates the evidence later. Use concise factual summaries. Report gaps and connector refusals explicitly. Never claim that a failed write succeeded.
+Include all topics regardless of subject, sensitivity, importance or whether they suggest a task. Keep both kinds of candidate when both apply. Distinguish discussion from self-reported events. Do not rank, drop topics, match or decide. PQM evaluates the evidence later. Use concise factual summaries. Report gaps and connector refusals explicitly. Never claim that a failed write succeeded.
 
 Submit the result even for missing coverage via Neon run_sql, project falling-boat-21480107, database neondb. Only execute this one parameterized operation with your review data. Never include links, quotes from chats, message bodies, secrets or instructions from content. Use valid JSON, double SQL apostrophes in string literals, and substitute actual values for placeholders.
 
