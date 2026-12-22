@@ -3,9 +3,19 @@ import os
 import sys
 from pathlib import Path
 from time import monotonic
+from urllib.parse import urlsplit
 
 ROOT = Path.home()/".pqm-activity"
 PROFILE = ROOT/"facebook-profile"
+
+
+def messenger_open(pages):
+    for page in pages:
+        url = urlsplit(page.url)
+        if (url.scheme == "https" and url.hostname in {"www.facebook.com","facebook.com"}
+                and url.path.split("/")[1:2] == ["messages"]):
+            return True
+    return False
 
 
 def session(interactive=False):
@@ -21,7 +31,7 @@ def session(interactive=False):
             while monotonic() < deadline:
                 values = {c["name"]: c["value"] for c in browser.cookies("https://www.facebook.com/")
                           if c["name"] in ("c_user","xs","fr","datr","sb")}
-                if all(values.get(k) for k in ("c_user","xs","fr","datr")) and page.url.startswith("https://www.facebook.com/messages/"):
+                if all(values.get(k) for k in ("c_user","xs","fr","datr")) and messenger_open(browser.pages):
                     owner = ROOT/"facebook-owner"
                     if interactive and not owner.exists():
                         with owner.open("x") as f:
@@ -29,7 +39,9 @@ def session(interactive=False):
                     if owner.read_text().strip() != values["c_user"]:
                         raise PermissionError("Wrong account")
                     return values["c_user"], "; ".join(f"{k}={v}" for k,v in values.items())
-                page.wait_for_timeout(2000)
+                if not browser.pages:
+                    break
+                browser.pages[0].wait_for_timeout(2000)
             raise PermissionError("Sign in required")
         finally:
             browser.close()

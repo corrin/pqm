@@ -4,12 +4,14 @@ import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
 
 from activity_watch import attempts, due
 from collector import START, APPLE
 from facebook_feed import fact, flush
+from facebook_session import messenger_open
 from local_imports import discord, whatsapp
 
 
@@ -30,6 +32,14 @@ class Feeds(unittest.TestCase):
         self.assertTrue(due(scans,now+timedelta(minutes=10)))
         state["signal"]["checked"] = (now+timedelta(seconds=1)).isoformat()
         self.assertFalse(due(attempts(state,lines),now+timedelta(minutes=10)))
+
+    def test_messenger_tab(self):
+        pages = [SimpleNamespace(url="https://www.facebook.com/"),
+                 SimpleNamespace(url="https://example.org/messages/"),
+                 SimpleNamespace(url="https://www.facebook.com/messages-other")]
+        self.assertFalse(messenger_open(pages))
+        pages.append(SimpleNamespace(url="https://www.facebook.com/messages/t/42"))
+        self.assertTrue(messenger_open(pages))
 
     def test_messenger(self):
         msg = dict(senderId=12,threadId=42,id="mid.1",text="secret",timestampMs=int(START.timestamp()*1000),
