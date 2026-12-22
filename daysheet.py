@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -40,8 +41,33 @@ def overlap(a, b, c, d):
     return max(timedelta(0), min(b, d) - max(a, c))
 
 
+NEXT_DOOR = 12           # house numbers this close on one street are the same place: the phone is often a few doors out
+
+
 def place(address: str, places) -> str:
-    return next((p["name"] for p in places if p["pattern"].lower() in address.lower()), address)
+    """What a place is called. Only the address decides, never the day: the office on a Saturday is still the office."""
+    exact = next((p["name"] for p in places if p["pattern"].lower() in address.lower()), None)
+    if exact:
+        return exact
+    number = lambda s: re.match(r"(\d+)\S*\s+(.+)", s.strip().lower())
+    here = number(address)
+    for p in places:
+        there = number(p["pattern"])
+        if here and there and here[2] == there[2] and abs(int(here[1]) - int(there[1])) <= NEXT_DOOR:
+            return p["name"]
+    return address
+
+
+def same_place(stops, places) -> list[dict]:
+    """Name the stops, and join ones in a row that are the same place."""
+    out = []
+    for s in stops:
+        name = place(s["at"], places)
+        if out and out[-1]["name"] == name:
+            out[-1]["end"] = s["end"]
+        else:
+            out.append({**s, "name": name})
+    return out
 
 
 def bounds(day, cs, off):
@@ -67,14 +93,14 @@ def bounds(day, cs, off):
 def outing(o, cs, places) -> dict:
     """One time away from home is one block, however many legs and stops it had."""
     inside = lambda c: overlap(o["start"], o["end"], c["start"], c["end"]) > timedelta(0) or o["start"] <= c["start"] < o["end"]
-    stops = o["stops"]
+    stops = same_place(o["stops"], places)
     main = max(stops, key=lambda s: s["end"] - s["start"], default=None)
     away = mins(o["start"], o["end"])
     there = sum(mins(s["start"], s["end"]) for s in stops)
     walked = sum(c["steps"] for c in cs if c["source"] == "steps" and overlap(o["start"], o["end"], c["start"], c["end"]) > M(3))
-    name = place(main["at"], places) if main else "nearby"
+    name = main["name"] if main else "nearby"
     doing = ("Out walking: " if walked >= 20 * away and name == (main or {}).get("at") else "Out: ") + name
-    notes = [f"{place(s['at'], places)} {s['start']:%H:%M}-{s['end']:%H:%M}" for s in stops]
+    notes = [f"{s['name']} {s['start']:%H:%M}-{s['end']:%H:%M}" for s in stops]
     notes.append(f"drove {o['km']:g} km, {away - there} min of it travelling" if o["km"] >= .5 else "on foot, or in someone else's car")
     if walked:
         notes.append(f"{walked} steps")
