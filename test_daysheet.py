@@ -2,7 +2,7 @@
 import unittest
 from datetime import datetime, timedelta
 
-from daysheet import SHORT, sheet
+from daysheet import SHORT, place, sheet
 
 SUN, TUE = "2026-12-20", "2026-12-15"
 
@@ -75,6 +75,19 @@ class SheetTest(unittest.TestCase):
     def test_places_have_names(self):
         rows, _ = self.go(TUE, [work], places=[{"pattern": "385 Mt", "name": "the office"}])
         self.assertIn("Out: the office", [r[2] for r in rows])
+
+    def test_next_door_to_the_office_on_a_saturday_is_the_office(self):
+        sat = "2026-12-19"
+        trip = c(sat, "13:13", "15:32", "phone", "away from home", km=47.8,
+                 stops=[("13:44", "14:28", "393 Mount Wellington Hwy"), ("14:28", "15:01", "385 Mount Wellington Hwy")])
+        rows, out = self.go(sat, [trip], places=[{"pattern": "385 Mount Wellington Hwy", "name": "the office"}])
+        self.assertEqual(rows[0][2], "Out: the office")
+        self.assertIn("the office 13:44-15:01", out[0]["clues"])
+
+    def test_another_street_or_far_along_it_is_somewhere_else(self):
+        known = [{"pattern": "385 Mount Wellington Hwy", "name": "the office"}]
+        for a in ("20 Mount Wellington Hwy", "385 Great South Rd", "Mount Wellington Hwy"):
+            self.assertEqual(place(a, known), a)
 
     def test_washing_at_home_is_no_part_of_a_day_at_work(self):
         out = self.go(TUE, [work, heat(TUE, "10:00", "11:00", "washing machine")])[1]
