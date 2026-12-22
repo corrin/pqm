@@ -17,11 +17,13 @@ begin
     exception when raise_exception then
       if sqlerrm <> 'Invalid review item' then raise; end if;
     end;
-    begin
-      perform public.submit_chat_review(d,'claude','unavailable','gap','[]');
-      raise exception 'Lost evidence';
-    exception when no_data_found then null;
-    end;
+    perform public.submit_chat_review(d,'claude','unavailable','gap','[]');
+    if not exists (select from public.chat_reviews where day=d and provider='claude'
+        and items=a and coverage='partial' and submitted_at=stamp and reviewed_at is not null)
+      or not exists (select from public.chat_review_attempts where day=d and provider='claude'
+        and coverage='unavailable' and item_count=0 and outcome='retained')
+      or not exists (select from public.chat_review_attempts where day=d and outcome='replay')
+    then raise exception 'Missing attempt or lost evidence'; end if;
     perform public.submit_chat_review(d,'claude','complete','test',a);
     perform public.submit_chat_review(d,'chatgpt','unavailable','gap','[]');
     if (select count(*) from public.chat_reviews where day=d and reviewed_at is null) <> 2

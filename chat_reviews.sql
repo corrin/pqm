@@ -10,9 +10,19 @@ create table public.chat_reviews (
   check (coverage <> 'unavailable' or items='[]')
 );
 
-create function public.submit_chat_review(d date, p text, c text, s text, a jsonb)
+create table public.chat_review_attempts (
+  attempted_at timestamptz not null default clock_timestamp(),
+  day date not null,
+  provider text not null,
+  coverage text not null,
+  item_count integer not null,
+  outcome text not null check (outcome in ('stored','replay','retained')),
+  foreign key (day,provider) references public.chat_reviews(day,provider)
+);
+
+create or replace function public.submit_chat_review(d date, p text, c text, s text, a jsonb)
 returns timestamptz language plpgsql as $$
-declare item jsonb; receipt timestamptz;
+declare item jsonb; receipt timestamptz; disposition text := 'stored'; attempt_time timestamptz;
 begin
   for item in select value from jsonb_array_elements(a) loop
     if jsonb_typeof(item) <> 'object'
@@ -33,9 +43,13 @@ begin
       and (a <> '[]' or r.items='[]')
     returning submitted_at into receipt;
   if receipt is null then
-    select submitted_at into strict receipt from public.chat_reviews
+    select submitted_at into receipt from public.chat_reviews
       where day=d and provider=p and coverage=c and scope=s and items=a;
+    disposition := case when found then 'replay' else 'retained' end;
   end if;
+  insert into public.chat_review_attempts(day,provider,coverage,item_count,outcome)
+    values(d,p,c,jsonb_array_length(a),disposition) returning attempted_at into attempt_time;
+  if disposition='retained' then return attempt_time; end if;
   return receipt;
 end $$;
 revoke all on function public.submit_chat_review(date,text,text,text,jsonb) from public;
