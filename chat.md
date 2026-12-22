@@ -1,15 +1,20 @@
-# pqm chat (Cowork)
+# PQM conversations and daily schedule
 
-Three guaranteed steps a day, plus interruptions:
+Use Pacific/Auckland for all schedules. Only one routine owns each reminder.
 
 | When (Pacific/Auckland) | What | Where |
 |---|---|---|
-| 19:34 | Evening check-in: get the admin done, fill today's gaps | scheduled task "pqm chat evening" |
+| 05:05 | Review yesterday's topics and possible task changes | "PQM daily Claude review" and "PQM daily ChatGPT review", each in its own cloud |
 | 06:00 | Gather yesterday's evidence, rebuild the day, plan | "pqm morning run", `morning.md` |
-| 07:30 | One explicit suggestion for the day | "pqm chat morning" |
-| 10:13, 13:13, 16:13 | Interrupt only if it's worth it, else say nothing | "pqm watch" |
+| 07:30 | One explicit suggestion for the day | Claude Duet "PQM morning" |
+| 10:13, 13:13, 16:13 | Interrupt only if it's worth it, else say nothing | Claude Duet "PQM daytime" |
+| 19:34 | Get the admin done and fill today's gaps | Cowork "pqm chat evening" |
 
-The three chat tasks carry the text below the line. When it changes, update all three.
+Keep Cowork's "pqm chat morning" and "pqm watch" paused while Duet handles these slots. Leave Duet's generic morning brief and check-ins off. Keep the 06:00 planner and evening check-in enabled.
+
+The 05:05 reviews stay in their provider chats. Check that a review has actually reached PQM before using it as evidence. See `chat_review.md`.
+
+The instructions below apply to the evening check-in, morning suggestion and daytime checks.
 
 ---
 
