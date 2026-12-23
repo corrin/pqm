@@ -36,6 +36,23 @@ def days_booked(out, task_id):
 
 
 class PlannerTest(unittest.TestCase):
+    def test_light_work_is_short_jobs_only(self):
+        """On leave, work projects get only small jobs: no block over an hour, at most an hour a day."""
+        cfg = {"light_work": {"until": "2026-12-06", "projects": ["A"], "max_minutes": 60, "per_day": 60}}
+        tasks = [{"id": "a1", "proj": "A", "title": "[80] Big work job", "est": 180},
+                 {"id": "a2", "proj": "A", "title": "[70] Medium work job", "est": 75},
+                 {"id": "b1", "proj": "B", "title": "[50] Hobby", "est": 180}]
+        out = run(tasks, config=cfg)
+        work = [b for b in out["desired"] if b["task_id"] in ("a1", "a2")]
+        self.assertTrue(work, "light work is still booked, not parked")
+        per_day = {}
+        for b in work:
+            length = (datetime.fromisoformat(b["end"]) - datetime.fromisoformat(b["start"])).total_seconds() / 60
+            self.assertLessEqual(length, 60, b)
+            per_day[b["start"][:10]] = per_day.get(b["start"][:10], 0) + length
+        self.assertTrue(all(v <= 60 for v in per_day.values()), per_day)
+        self.assertTrue(days_booked(out, "a2"), "a 75-minute job still fits in parts")
+
     def test_parked_task_is_never_booked(self):
         out = run([{"id": "t1", "proj": "A", "title": "[90] Parked thing", "labels": "parked", "est": 30}])
         self.assertEqual(days_booked(out, "t1"), [])

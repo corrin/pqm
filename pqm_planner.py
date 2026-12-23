@@ -122,6 +122,9 @@ DEFAULT_CONFIG = {
     # max_minutes unless its score is at least min_score: no home office, only a
     # short stretch at the kitchen table.
     "computer_limit": {"until": "2026-12-05", "max_minutes": 15, "min_score": 80},
+    # Until `until` (inclusive), tasks in these top-level projects are only small jobs fitted in
+    # around leave: no block longer than max_minutes, and at most per_day minutes of them a day.
+    "light_work": {"until": "2000-01-01", "projects": [], "max_minutes": 60, "per_day": 60},
     "keep_andrea": ["6hp8v9vMwwcV6jjh", "6hp8v9vXp7q4g7P9"],  # washing, groceries are his weekend jobs
     "routine_days": {            # recurring tasks that belong on particular weekdays (0 = Mon)
         "6hp8v9xR9wQPqGmh": [5, 6],  # plan meals
@@ -554,6 +557,13 @@ def plan(run: Path, now: datetime, days: int):
     climit = cfg["computer_limit"]
     climit_until = date.fromisoformat(climit["until"])
 
+    lwork = cfg["light_work"]
+    lwork_until = date.fromisoformat(lwork["until"])
+    lwork_projects = {"p:" + p for p in lwork["projects"]}
+
+    def light(nid, d: date) -> bool:
+        return d <= lwork_until and top_project(nodes, nid) in lwork_projects
+
     def computer_blocked(n: Node, d: date, length: int) -> bool:
         return ("computer" in n.labels and d <= climit_until and length > climit["max_minutes"]
                 and n.score < climit["min_score"])
@@ -703,9 +713,22 @@ def plan(run: Path, now: datetime, days: int):
         m = re.search(r"every!?\s+(\d+)?\s*day", (nodes[nid].recurring or "").lower())
         return int(m.group(1) or 1) if m else 7
 
+    light_used = {d: 0 for d in day_list}
+
+    def light_room(nid, d):
+        if not light(nid, d):
+            return 10 ** 6
+        return max(0, min(lwork["max_minutes"], lwork["per_day"] - light_used[d]))
+
     def try_place(nid, d, allow_lunch, length, evening=False):
+        spot = _try_place(nid, d, allow_lunch, length, evening)
+        if spot and light(nid, d):
+            light_used[d] += length
+        return spot
+
+    def _try_place(nid, d, allow_lunch, length, evening=False):
         n = nodes[nid]
-        if computer_blocked(n, d, length):
+        if computer_blocked(n, d, length) or length > light_room(nid, d):
             return None
         if allow_lunch and n.phone and not day_off(d, cfg) and n.score < cfg["same_day_score"]:
             a, b = (datetime.combine(d, hm(x)) for x in cfg["lunch_phone"])
@@ -724,8 +747,10 @@ def plan(run: Path, now: datetime, days: int):
                 return (s, s + timedelta(minutes=length), "")
         return None
 
-    def unplace(spots):
+    def unplace(spots, nid=None):
         for s_, e_, note in spots:
+            if nid is not None and light(nid, s_.date()):
+                light_used[s_.date()] -= mins(s_, e_)
             if note:
                 continue
             d = s_.date()
@@ -751,14 +776,16 @@ def plan(run: Path, now: datetime, days: int):
                 if sp_:
                     return [sp_]
             spots = []
-            if nid not in routines and n.est >= 2 * cfg["min_part"]:
+            # small jobs on light-work days may come in shorter parts, so a 75-minute job still fits
+            mp = 30 if any(light(nid, d) for d in days) else cfg["min_part"]
+            if nid not in routines and n.est >= 2 * mp:
                 left = n.est
                 for d in days:
                     while left > 0:
-                        take = min(left, room(d))
-                        if left - take and left - take < cfg["min_part"]:
-                            take = left - cfg["min_part"]
-                        if take < cfg["min_part"]:
+                        take = min(left, room(d), light_room(nid, d))
+                        if left - take and left - take < mp:
+                            take = left - mp
+                        if take < mp:
                             break
                         sp_ = try_place(nid, d, False, take)
                         if not sp_:
@@ -768,7 +795,7 @@ def plan(run: Path, now: datetime, days: int):
                     if left <= 0:
                         break
                 if left > 0:
-                    unplace(spots)
+                    unplace(spots, nid)
                     spots = []
             return spots
 
