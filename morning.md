@@ -160,6 +160,7 @@ Verdict, one row per task in `review.tsv` (`id`, `verdict`, `evidence`; evidence
 - Set a due date only for a real deadline: a date someone stated, an appointment or collection time, a bill's due date. Never invent one from how urgent a message sounds: the planner books every overdue task every day, whatever its score. Urgency without a date goes into the score.
 - Every open task's description ends with a JSON block {"estimate_minutes": N}; a parent's is the sum of its open children. Aim for chunks of 2 to 8 hours.
 - Label `computer` when the work needs a screen.
+- Do the part you can. When a task's action is an email or message (a reply, a request, closing an account, chasing someone), write the draft in Gmail in his voice and turn the task into "Send the drafted ... to X", estimate 5 minutes, with what the draft says in the description. You can't use a browser or log in as him, and you never send for him, but a ready draft turns a 15-minute chore into a 2-minute one. Leave drafts for anything sensitive (money disputes, staff, legal) as drafts, never sent.
 
 ## Never
 Send an email or message for him.
