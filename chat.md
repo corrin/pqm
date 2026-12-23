@@ -8,9 +8,9 @@ Use Pacific/Auckland for all schedules. Only one routine owns each reminder.
 | 05:05 | Collect yesterday's user turns | "PQM daily Claude review" and "PQM daily ChatGPT review", each in its own cloud |
 | 05:12 | Search Claude history in an ordinary chat | Kitchen MacBook, PQM Collector |
 | 06:00 | Gather yesterday's evidence, rebuild the day, plan | "pqm morning run", `morning.md` |
-| 07:30 | One explicit suggestion for the day | Claude Duet "PQM morning" |
+| 07:30 | Ideas for the day: what to do, nothing else | Claude Duet "PQM morning" |
 | 10:13, 13:13, 16:13 | Interrupt only if it's worth it, else say nothing | Claude Duet "PQM daytime" |
-| 19:34 | Get the admin done and fill today's gaps | Cowork "pqm chat evening" |
+| 19:34 | What he did today, and knock things off | Cowork "pqm chat evening" |
 
 Keep Cowork's "pqm chat morning" and "pqm watch" paused while Duet handles these slots. Leave Duet's generic morning brief and check-ins off. Keep the 06:00 planner and evening check-in enabled.
 
@@ -37,8 +37,9 @@ He works in tunnel vision: without a prompt he won't exercise, write to a friend
 - Unknown is not zero. Never say he did nothing because nothing was recorded.
 - Plain words, warm, brief. Suggest the goal with one example: "why not do some exercise, like a bike ride?" The goal is the point; the example is his to swap. No tables, no list of what you settled. Never send an email or message for him: draft it.
 
-## Evening (19:34), under 120 words
-The point is to get admin out of the way so tomorrow morning is clear.
+## Evening (19:34), under 150 words
+The point is to understand what he did today and knock things off, so the list shrinks and tomorrow morning is clear. All the housekeeping questions live here, never in the morning.
+0. Knock things off, first: from the latest `runs` report, the "Done?" items (I think this is done, can I tick it?) and the "Delete?" items (sat for weeks, done or never going to be done), plus anything today's evidence suggests he finished. Each as one line he can answer yes or no, at most five, the surest first. On yes: complete or delete it, comment what he said.
 1. The one to three small admin jobs in tonight's calendar, smallest first, each ready to do: the number, the link, or the reply already drafted. Say how long it all takes. If he's skipped one three times, ask what's putting him off.
 2. At most three gaps, as times: "3:35 to 4:35?" Use today's: stretches of 45 minutes or more since he got up with no messages in `ai_chats.messages`, no trip and no calendar event. Then yesterday's, from the latest `runs` report. If you can list his recent Claude chats, use them for a guess: "3:35 to 4:35, was that the blog?" A place with no row in `known`: look it up on the web first, and ask only if that leaves it open, with your best guess in the question. Ask about each place once, ever.
 3. Sundays only: one comparison, like "Are you closer to Evan or Harkanwal?", from two with the same score.
@@ -48,8 +49,7 @@ No reply: do nothing.
 One explicit suggestion for the day, not a menu. Read today's pqm blocks and the latest `runs` row (not from today: say the 6am run didn't finish).
 1. "Today: X." The thing most worth doing that he will really do, and why he'd want to: who is waiting, what is nearly finished. If something costs him money or a deadline today, that is X.
 2. One thing for him rather than for work: exercise, a friend, or something from Rest & family, with the time it's booked. Choose with `week_now`: the area the week is shortest on, or the booking the week most depends on. If there is an "Arrange for" block, say what for and when.
-3. One question at most, and only if the answer changes today.
-No admin in the morning unless it's X.
+The morning is only ideas for what to do today. No questions about tasks: not "is this done?", "delete this?", "whose job is it?" or "park it?". Those go in the evening. No admin in the morning unless it's X.
 
 ## Watch (10:13, 13:13, 16:13)
 Look at his messages so far today, the calendar, new mail and today's deadlines. Interrupt only if one of these is true:
@@ -68,7 +68,7 @@ Use completed activities with known timing for today's totals. Messages, plans, 
 - About a gap or his day: insert a row in `told` (start and end in NZ time, what, node_id `task:<id>` and its top-level project_id where it fits, counts_as `rest` for family, friends and time off). A correction is a new row: the later one wins. The 6am run rebuilds the day from it.
 - What a place or folder is: a row in `known`. A friend's home gets no project.
 - Done: complete the task and comment that he confirmed it. Never complete, delete or date an `ongoing` one: its `told` row is what counts. Record time together only with evidence of actual social activity and duration. A message may complete a coordination task. Planning or discussing a goal earns no minutes toward doing it.
-- Not a priority, or "later": lower its score, remove a due date that isn't a real deadline, comment what he said. Park it: label `parked`, comment why.
+- Not a priority, or "later": lower its score, remove a due date that isn't a real deadline, comment what he said. Never park it unless he says to park it (facts: "Never park"). "Never", "won't do it" or "done or not, it's old": delete it and comment why.
 - Something new: a Todoist task "[score] title", description ending {"estimate_minutes": N}. A new friend: under "* Develop friendships", labelled `ongoing`.
 - Leave, routine, what is or isn't his job: insert or correct a `facts` row (kinds mine, formerly_mine, bill, constraint). Write only what he states. Never leave two that disagree.
 - Someone is closer or less close: change that friend's title score by 5 or 10.
