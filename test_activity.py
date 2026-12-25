@@ -1,0 +1,76 @@
+import json
+import sqlite3
+import tempfile
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+import activity as a
+import mac_contacts
+from source_text import wording
+from mail_import import email_batch
+
+START = datetime(2026,12,20,11,tzinfo=UTC)
+END = START + timedelta(days=1)
+
+
+class Activity(unittest.TestCase):
+    def test_source_wording(self):
+        text = "Ask Jo to test this.\ncall_" + "abc1"*8
+        self.assertEqual(wording(text), {"body":text})
+        for secret in ("password: test123", "Your verification code is 345678",
+                       "https://example.com/?token=abc", "api_key=abcdef", "Bearer abcdefghi"):
+            self.assertEqual(wording(secret), {"withheld":"possible_credential"})
+
+    def test_mail_preserves_sender_and_snippet(self):
+        row = dict(account="a",id="1",thread_id="t",email_ts=START.isoformat(),
+                   from_="Rita",to=["Lee"],cc=[],sent=False,subject="Lunch?",snippet="See you at 12")
+        self.assertEqual(email_batch([row]),[row])
+        redacted, = email_batch([dict(row,snippet="Your one-time code is 123456")])
+        self.assertNotIn("snippet",redacted)
+        self.assertEqual(redacted["subject"],"Lunch?")
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_failed_upload_replays_full_window(self):
+        starts, calls = [], []
+        def api(req):
+            machine, feed, records = json.loads(req.content)["params"]
+            self.assertEqual((machine,feed),("test","messages"))
+            calls.append(len(json.loads(records)))
+            return httpx.Response(503 if len(calls)==2 else 200,json={"rows":[{"added":0}]})
+        def read(start,end):
+            starts.append(start)
+            return iter([dict(at=START.isoformat())]*501)
+        state = {}
+        with patch.object(a,"DATA",self.root), httpx.Client(transport=httpx.MockTransport(api)) as http:
+            args = (http,dict(key="postgres://writer@ep-test.us-west-2.aws.neon.tech/db",computer="test"),
+                    state,"apple","messages",read,END,True)
+            with self.assertRaises(httpx.HTTPStatusError):
+                a.collect(*args)
+            self.assertEqual(state,{})
+            a.collect(*args)
+            a.collect(*args)
+            self.assertEqual(starts,[None,None,END-timedelta(days=4)])
+            self.assertEqual(calls,[500,1]*3)
+            self.assertEqual(state["apple"]["newest"],START.isoformat())
+
+    def test_same_name_different_contact_ids(self):
+        folder = self.root/"Application Support/AddressBook"
+        folder.mkdir(parents=True)
+        db = sqlite3.connect(folder/"AddressBook.abcddb")
+        db.executescript("""
+            create table ZABCDRECORD(Z_PK,ZUNIQUEID,ZFIRSTNAME,ZLASTNAME);
+            create table ZABCDPHONENUMBER(ZOWNER,ZFULLNUMBER);
+            create table ZABCDEMAILADDRESS(ZOWNER,ZADDRESS);
+            insert into ZABCDRECORD values(1,'a','Jo','Smith'),(2,'b','Jo','Smith');
+            insert into ZABCDPHONENUMBER values(1,'021 000 1234'),(2,'+64210001234');
+            insert into ZABCDEMAILADDRESS values(2,'jo@example.com');
+        """)
+        db.close()
+        with patch.object(mac_contacts,"LIB",self.root):
+            self.assertEqual(mac_contacts.directory(),{"jo@example.com":("b","Jo Smith")})

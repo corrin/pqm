@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en-NZ"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>PQM · Daily timeline</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:960px;color:#183842;background:#f5f6f1;font:16px/1.5 system-ui;padding:0 22px 36px}
+header{background:#f5f6f1;position:sticky;top:0;z-index:1;padding:18px 0 12px;border-bottom:2px solid #204651}
+small,summary span{color:#536c70;font-size:13px}h1{font:normal 34px Georgia;margin:5px 0 12px}
+nav{display:flex;flex-wrap:wrap;gap:8px}select,button{border:1px solid #bccbc6;border-radius:6px;padding:7px 10px;font:inherit;background:white;color:inherit}
+#info{margin-top:10px}h2{font-size:14px;letter-spacing:1px;color:#326a66;margin:24px 0 6px}
+details{background:white;border-bottom:1px solid #edf0eb}summary{display:grid;grid-template-columns:88px 145px 1fr;gap:8px;align-items:baseline;padding:10px;cursor:pointer}
+summary:hover{background:#ebf4ef}time{font:14px monospace}b{font-size:14px;color:#17615b}
+summary div{overflow-wrap:anywhere}pre{font-size:12px;padding:12px;background:#ebf4ef;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:620px){summary{grid-template-columns:80px 1fr}summary div{grid-column:2}body{padding:0 10px}}
+</style>
+<header><small>PQM &nbsp; / &nbsp; PACIFIC AUCKLAND</small><h1>Daily timeline</h1>
+<nav><select id="day" aria-label="Day"></select><select id="source" aria-label="Source"><option value="">All sources</option></select>
+<label><input type="checkbox" id="vehicles"> Vehicle positions</label> <label><input type="checkbox" id="samples"> Show individual events</label></nav>
+<div id="info"></div></header><main></main>
+<script type="application/json" id="events">/*EVENT_DATA*/</script>
+<script>
+const $=s=>document.querySelector(s), events=JSON.parse($('#events').textContent);
+const names={facebook:'Messenger',signal:'Signal',imessage:'iMessage',sms:'SMS',rcs:'RCS',whatsapp:'WhatsApp',discord:'Discord',phone:'Phone',chrome:'Chrome',foreground:'Foreground',codex:'Codex','claude-code':'Claude Code',chatgpt:'ChatGPT',claude:'Claude',strava:'Strava',location:'Phone location',vehicle:'Vehicle',home:'Home Assistant'};
+const fmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Pacific/Auckland',dateStyle:'short',timeStyle:'medium',hourCycle:'h23'});
+const days=new Map(), sources=new Set();
+for(const e of events){
+ const t=fmt.format(new Date(e.at)), date=t.slice(0,10);
+ const app=e.app==='chrome' && e.application ? e.application : e.app;
+ if(!days.has(date))days.set(date,[]);
+ days.get(date).push({e,app,time:t.slice(-8)});
+ sources.add(app);
+}
+for(const d of [...days.keys()].sort().reverse())$('#day').add(new Option(d,d));
+for(const s of [...sources].sort())$('#source').add(new Option(names[s],s));
+function add(parent,tag,text){
+ const el=document.createElement(tag);el.textContent=text;parent.append(el);return el;
+}
+function draw(){
+ const main=$('main');main.replaceChildren();
+ const threads=new Map(), groups=[], last=new Map();
+ let count=0, hour='';
+ const selection=days.get($('#day').value);
+ if(!selection){$('#info').textContent='No events available';return}
+ const raw=$('#samples').checked;
+ for(const {e,app,time} of selection){
+  const key=JSON.stringify(e.conversation_id);
+  if(e.conversation_id && !threads.has(key))threads.set(key,threads.size+1);
+  if($('#source').value && app!==$('#source').value)continue;
+  if(app==='vehicle' && !$('#vehicles').checked && !$('#source').value)continue;
+  if(!raw && e.event==='prompt' && /^(sdk|exec|subagent)/.test(e.origin))continue;
+  let stream,identity,gap;
+  if(e.event==='sample' || (e.event==='visit' && app==='chrome')){
+   stream='computer'+e.computer;identity=time.slice(0,2)+'-'+Math.floor(+time.slice(3,5)/15);gap=300000
+  }
+  if((e.event==='visit' && app!=='chrome') || e.event==='prompt'){
+   stream=e.computer+app;identity=time.slice(0,2)+'-'+Math.floor(+time.slice(3,5)/15);gap=300000
+  }
+  if(e.event==='position' && e.place_id!=null){stream='place'+e.sensor_id;identity=e.place_id;gap=1800000}
+  if(e.event==='position' && e.place_id==null)last.delete('place'+e.sensor_id);
+  if(e.subject)stream=null;
+  const prev=last.get(stream);
+  if(!raw && stream && prev && prev.identity===identity && Date.parse(e.at)-Date.parse(prev.end)<gap){
+   prev.items.push(e);prev.end=e.at;prev.until=time;continue;
+  }
+  const group={e,app,time,key,identity,items:[e],end:e.at,until:time};
+  groups.push(group);
+  if(stream)last.set(stream,group);
+ }
+ for(const {e,app,time,key,items,until} of groups){
+  if(hour!==time.slice(0,2)){hour=time.slice(0,2);add(main,'h2',hour+':00')}
+  const row=add(main,'details',''), summary=add(row,'summary','');
+  const computerGroup=items.length>1 && (app==='foreground'||app==='chrome');
+  add(summary,'time',time);add(summary,'b',computerGroup?'Computer':names[app]);
+  const parts=[e.subject,e.context,e.automated && 'Automated'].filter(Boolean);
+  if(computerGroup){
+   const labels=[...new Set(items.map(x=>x.event==='visit'?x.site:x.application))];
+   parts.push(labels.slice(0,5).join(', '));
+   if(labels.length>5)parts.push('+'+(labels.length-5)+' more');
+  }
+  else if(e.event==='position'){
+   parts.push(e.device);
+   if(e.place_id!=null)parts.push(e.place);
+   if(e.place_id==null)parts.push('Place unconfirmed');
+   if(e.accuracy!=null)parts.push('\u00b1'+e.accuracy+' m');
+  }
+  else if(e.event==='workout')parts.push(e.sport);
+  else if(e.event==='cooking')parts.push(e.device,'Cooking until '+fmt.format(new Date(e.end_at)).slice(-8));
+  else if(app==='home'){
+   if(e.event==='brushing')parts.push('Brushing teeth');
+   else parts.push(e.device,e.state);
+   if(e.watts!=null)parts.push(e.watts+' W');
+  }
+  else if(e.event==='sample')parts.push(e.application);
+  else if(e.event==='visit')parts.push('Visited '+e.site);
+  else if(e.event==='prompt')parts.push('Prompt recorded',e.origin);
+  else {
+   parts.push(e.event[0].toUpperCase()+e.event.slice(1));
+   if(e.event==='received' && e.sender)parts.push('from '+e.sender);
+   if(e.contact)parts.push(e.contact);
+   if(e.call_party)parts.push(e.call_party);
+   if(e.conversation && e.conversation!==e.sender)parts.push(e.conversation);
+  }
+  if(e.conversation_id){
+   const ids=[...new Set(items.map(x=>threads.get(JSON.stringify(x.conversation_id))))];
+   parts.push(ids.length===1?'Thread '+threads.get(key):ids.length+' threads');
+  }
+    if(items.length>1){
+   const visits=items.filter(x=>x.event==='visit').length;
+   if(visits)parts.push(visits+' visits');
+   if(e.event==='prompt')parts.push(items.length+' prompts');
+   parts.push('through '+until);
+  }
+  if(e.chars!=null)parts.push(items.reduce((n,x)=>n+x.chars,0)+' characters');
+  if(e.event!=='cooking' && items.length===1 && e.seconds!=null)parts.push(Number(e.seconds.toFixed(2))+' s'+(e.event==='visit'?' open':''));
+  const line=add(summary,'div',parts.join(' · '));if(e.computer){add(line,'br','');add(line,'span',e.computer)}
+  row.addEventListener('toggle',()=>{
+   if(!row.open || row.children.length>1)return;
+   for(const x of items){
+    const item=add(row,'details','');
+    const label=add(item,'summary','');
+    add(label,'time',fmt.format(new Date(x.at)).slice(-8));
+    add(label,'b',names[x.app]);
+    const info=[x.event];
+    for(const field of ['subject','site','application','device','contact','conversation','sender','origin']){
+     if(x[field])info.push(x[field]);
+    }
+    if(x.conversation_id)info.push('Thread '+threads.get(JSON.stringify(x.conversation_id)));
+    if(x.chars!=null)info.push(x.chars+' characters');
+    add(label,'div',info.join(' \u00b7 '));
+    add(item,'pre',JSON.stringify(x,null,2));
+   }
+  },{once:true});count++;
+ }
+ $('#info').textContent=count+' rows · Expand a row for its IDs and exact time. Visits and notifications do not prove attention.';
+}
+document.querySelector('nav').onchange=draw;draw();
+</script></html>

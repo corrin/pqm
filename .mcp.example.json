@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "actualBudget": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "actual-mcp"
+      ],
+      "env": {
+        "ACTUAL_SERVER_URL": "https://budget.example.org",
+        "ACTUAL_PASSWORD": "${ACTUAL_PASSWORD}",
+        "ACTUAL_BUDGET_ENCRYPTION_PASSWORD": "${ACTUAL_BUDGET_ENCRYPTION_PASSWORD}",
+        "ACTUAL_BUDGET_SYNC_ID": "00000000-0000-0000-0000-000000000000"
+      }
+    }
+  }
+}

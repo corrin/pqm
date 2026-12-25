@@ -1,0 +1,85 @@
+"""Read the messages the user typed from the logs Codex (~/.codex/sessions) and Claude Code (~/.claude/projects)
+keep on a computer. Used once per machine, by `chatlog.py install`, for what happened before the hooks."""
+from __future__ import annotations
+
+import io
+import json
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def when(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def lines(p: Path):
+    if p.suffix == ".zst":
+        try:
+            from compression import zstd  # Python 3.14
+            text = zstd.decompress(p.read_bytes()).decode("utf-8", "replace")
+        except ImportError:
+            try:
+                import zstandard
+                text = zstandard.ZstdDecompressor().stream_reader(io.BytesIO(p.read_bytes())).read().decode("utf-8", "replace")
+            except ImportError:
+                print(f"skipped (needs Python 3.14 or `pip install zstandard`): {p}", file=sys.stderr)
+                return
+        yield from text.splitlines()
+    else:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            yield from f
+
+
+def records(p: Path):
+    for line in lines(p):
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue  # half-written last line of a live session
+        if isinstance(o, dict):
+            yield o
+
+
+def codex(p: Path):
+    """(time, session, folder, text) for each message typed into a Codex session."""
+    folder = ""
+    for o in records(p):
+        d = o.get("payload")
+        if not isinstance(d, dict):
+            continue
+        if o.get("type") == "session_meta":
+            if isinstance(d.get("source"), dict):
+                return  # a sub-agent: its "user" is another agent
+            folder = folder or d.get("cwd") or ""
+        item = d.get("item") or {}
+        # imported or forked history has no client_id: it was typed somewhere else, at another time
+        if d.get("type") == "item_completed" and item.get("type") == "UserMessage" and item.get("client_id"):
+            text = " ".join(c.get("text", "") for c in item.get("content") or [] if isinstance(c, dict))
+            yield when(o["timestamp"]), p.name.split(".")[0][-36:], folder, text
+
+
+def claude_code(p: Path):
+    for o in records(p):
+        if o.get("type") != "user" or o.get("isSidechain") or o.get("isMeta") or not o.get("timestamp"):
+            continue
+        c = (o.get("message") or {}).get("content")
+        if isinstance(c, list):
+            if any(isinstance(x, dict) and x.get("type") == "tool_result" for x in c):
+                continue
+            c = " ".join(x.get("text", "") for x in c if isinstance(x, dict))
+        if not isinstance(c, str) or re.match(r"\s*<(task-notification|system-reminder|local-command|command-)|This session is being continued", c):
+            continue
+        yield when(o["timestamp"]), o.get("sessionId") or p.stem, o.get("cwd") or "", c
+
+
+def collect(roots, since: datetime):
+    for h in roots:
+        for tool, sub, read in (("codex", ".codex/sessions", codex), ("claude-code", ".claude/projects", claude_code)):
+            for p in (h / sub).rglob("*.jsonl*"):
+                try:
+                    if datetime.fromtimestamp(p.stat().st_mtime, timezone.utc) >= since:
+                        yield from ((t, tool, s, f, x) for t, s, f, x in read(p) if t >= since)
+                except OSError as e:
+                    print(f"skipped {p}: {e}", file=sys.stderr)

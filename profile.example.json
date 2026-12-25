@@ -1,0 +1,46 @@
+{
+  "neon_host": "ep-example.us-east-2.aws.neon.tech",
+  "project": "example-project",
+  "primary_calendar": "primary",
+  "family_calendar": "shared@example.org",
+  "recorder_hosts": [
+    "ha.example.org"
+  ],
+  "bundle_id": "org.example.pqm.collector",
+  "todoist": {
+    "friends": "example-friends",
+    "exercise": "example-exercise",
+    "day_job": "example-day_job",
+    "personal": "example-personal"
+  },
+  "planner": {
+    "rest_branch": "example-rest",
+    "admin_branches": [],
+    "routine_days": {
+      "example-task": [
+        0,
+        2
+      ]
+    },
+    "routine_order": [],
+    "delegated_label": "delegated",
+    "delegated_exceptions": [],
+    "home_first": [
+      "Break",
+      30
+    ],
+    "other_cook_weekdays": [],
+    "other_cook": "Guest",
+    "cooking_weekdays": [],
+    "holidays": [],
+    "special_days": {}
+  },
+  "chat_guidance": "Suggest one practical next step and adapt to feedback.",
+  "former_role_scope": "outside the responsibilities listed in current facts",
+  "former_role_example": "such as maintaining a former employer\u2019s website",
+  "retained_duties": "advice is his only if covered by a `mine` fact",
+  "admin_branches_description": "configured admin branches",
+  "user_name": "the user",
+  "collector_device": "Collector host",
+  "excluded_device": "a shared computer"
+}

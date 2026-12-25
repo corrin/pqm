@@ -1,0 +1,117 @@
+import json
+import sqlite3
+import tempfile
+import unittest
+from datetime import timedelta
+from pathlib import Path
+from unittest.mock import Mock, patch
+from zipfile import ZipFile
+
+from urllib.parse import urlsplit
+from collector import conversation, START, Writer, micros, visits
+from recorder import Recorder, collect, changes
+from collector import spans
+from strava_feed import workout
+from workouts import workouts
+
+
+class Collection(unittest.TestCase):
+    def test_chat_routes(self):
+        uid = "12345678-1234-1234-1234-123456789abc"
+        for prefix,tool in [("chatgpt.com/c/","chatgpt"),("claude.ai/chat/","claude"),
+                            ("chatgpt.com/g/g-123abc-assistant/c/","chatgpt")]:
+            self.assertEqual(conversation(urlsplit("https://"+prefix+uid+"?secret=x#y")),[tool,uid])
+        for path in ("chatgpt.com/share/","claude.ai.example.org/chat/","claude.ai/project/",
+                     "chatgpt.com/c/token-","user@chatgpt.com/c/"):
+            self.assertIsNone(conversation(urlsplit("https://"+path+uid)))
+
+    def test_thermostat_cycles_become_one_cooking_window(self):
+        rows = [[(START+timedelta(minutes=i)).isoformat(),None,v]
+                for i,v in enumerate(["0","12","150","0","180","200","0","40"])]
+        self.assertEqual(list(changes(rows,"watts",100,START+timedelta(minutes=30))),[rows[2],rows[6]])
+        self.assertEqual(list(changes(rows,"watts",100,START+timedelta(minutes=10))),[])
+        self.assertEqual(list(changes(rows[:3],"watts",100,START+timedelta(hours=1))),[])
+        light = [[0,None,"on"],[1,None,"on"],[2,None,"off"]]
+        self.assertEqual(list(changes(light,"light",None,START)),[light[0],light[2]])
+
+    def test_sample_spans(self):
+        rows = [((START+timedelta(seconds=i)).isoformat(),key,"same name")
+                for i,key in [(0,"a"),(15,"a"),(30,"b"),(120,"b")]]
+        a,b,c = list(spans(rows))
+        self.assertEqual(a[4],rows[1][0])
+        self.assertEqual(b[0],rows[2][0])
+        self.assertEqual(c[0],rows[3][0])
+        self.assertEqual(list(spans(rows[:1]))[0][0],a[0])
+
+    def test_chrome(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/'Default'/'History'
+            p.parent.mkdir()
+            (p.parent.parent/'Local State').write_text(json.dumps(
+                {'profile':{'info_cache':{'Default':{'gaia_id':'mine'}}}}))
+            db = sqlite3.connect(p)
+            db.executescript("""
+              create table visits(id,visit_time,url,visit_duration,originator_cache_guid);
+              create table urls(id,url,title);
+              create table keyword_search_terms(url_id,term);
+              insert into keyword_search_terms values(1,'map workspace'),(1,'map workspace');
+              create table context_annotations(visit_id,total_foreground_duration);
+              insert into urls values(1,'https://random.example.co.nz/token?login=secret','private message');
+              insert into context_annotations values(1,1234567);
+            """)
+            db.executemany('insert into visits values(?,?,?,?,?)',
+                           [(1,micros(START),1,0,''),(2,micros(START),1,99,'foreign')])
+            db.commit()
+            db.close()
+            end = START+timedelta(days=1)
+            with self.assertRaises(PermissionError):
+                list(visits(p,end,'other'))
+            row, = visits(p,end,'mine')
+            self.assertEqual(row,['1','2026-12-14T11:00:00+00:00','chrome:1','example.co.nz',None,0,1234567,
+                                  None,None,'private message',None,['map workspace']])
+
+    def test_brush_sends_only_state_changes(self):
+        rows = [[i,i,state] for i,state in enumerate(['idle','running','running','idle','charging'])]
+        self.assertEqual(list(changes(rows,'brushing',None,None)),[rows[i] for i in (0,1,3,4)])
+
+    def test_recorder_unreachable(self):
+        writer = Mock()
+        with patch("recorder.Recorder",side_effect=ConnectionError), self.assertRaises(ConnectionError):
+            collect(writer,[{"id":"a"},{"id":"b"}],START,lambda fn,*args:fn(*args))
+        self.assertEqual([(c.args[0],c.args[3][-1]) for c in writer.send.call_args_list],
+                         [("a","ConnectionError"),("b","ConnectionError")])
+
+    def test_recorder_pages(self):
+        ha = object.__new__(Recorder)
+        entity = 'device_tracker.phone'
+        def page(i):
+            return {'data':{'success':True,'entities':[dict(entity_id=entity,offset=i,total_count=2,
+                has_more=i==0,states=[dict(last_updated=str(i),last_changed='0',state='home',
+                attributes=dict(latitude=-36.123456789,longitude=170,gps_accuracy=1.23456789))])]}}
+        ha.tool = Mock(side_effect=[page(0),page(1)])
+        rows = list(ha.rows(entity,START,START+timedelta(days=1)))
+        self.assertEqual(rows[1],['1','0','home',-36.123456789,170,1.23456789])
+        self.assertFalse(ha.tool.call_args.kwargs['significant_changes_only'])
+
+    def test_partial_failure_and_quiet_scan(self):
+        w = object.__new__(Writer)
+        w.send = Mock()
+        def broken():
+            yield from range(500)
+            raise RuntimeError('sensitive')
+        with self.assertRaises(RuntimeError):
+            w.scan('s','label','ha',broken(),START,START+timedelta(days=1))
+        self.assertEqual(w.send.call_args.args[-1][2:],[500,'RuntimeError'])
+        w.scan('s','label','ha',[],START,START+timedelta(days=1))
+        self.assertEqual(w.send.call_args.args[-1][2:],[0,None])
+
+    def test_exercise(self):
+        row = workout(dict(id=101,sport_type='Ride',elapsed_time_raw=100,name='private'),START)
+        self.assertEqual(row,['101',START.isoformat(),(START+timedelta(seconds=100)).isoformat(),'Ride'])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'strava.zip'
+            with ZipFile(path,'w') as z:
+                z.writestr('activities.csv','Activity ID,Activity Date,Activity Type,Elapsed Time,Elapsed Time\n'
+                           '101,"Dec 15, 2026, 01:00:00 PM",Ride,100,100.0\n')
+            self.assertEqual(list(workouts(path,START+timedelta(days=2)))[0],
+                             ['101','2026-12-15T13:00:00+00:00','2026-12-15T13:01:40+00:00','Ride'])

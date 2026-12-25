@@ -1,0 +1,138 @@
+<style>
+body{max-width:1150px;margin:1.5rem auto}
+h1{margin:.3em 0}
+#viewer{display:grid;grid-template-columns:32% 68%;margin-top:12px;background:white;border:1px solid #ccdcd6;font-size:14px;font-variant-numeric:tabular-nums}
+#viewer button,#viewer input,#viewer select{font:inherit;color:inherit;background:white;padding:7px;border:1px solid #ccdcd6;cursor:pointer;max-width:100%}
+#viewer button:hover,#viewer button[aria-pressed=true]{background:#155c50;color:white}
+#viewer nav{background:#eff4ee;padding:10px}
+#viewer main{padding:14px;min-width:0}
+#viewer h2{margin:0}
+#viewer details{padding:6px;border-bottom:1px solid #eff4ee;overflow-wrap:anywhere}
+#viewer pre{white-space:pre-wrap}
+#periods,#events{height:52vh;overflow:auto;margin-top:8px}
+#periods{height:63vh}
+#periods button{width:100%;text-align:left;display:block}
+#periods .unknown{border-left:5px solid #cc893c}
+#events time{display:inline-block;width:76px}
+#viewer input{cursor:text;width:45%}
+@media(max-width:720px){#viewer{display:block}#periods{height:24vh}}
+</style>
+<h2>Explore the day · Auckland time</h2>
+<div id="viewer">
+<nav>
+<button id="all">All intervals</button>
+<button id="gaps">Unresolved</button>
+<button id="whole">Every event</button>
+<div id="periods"></div>
+</nav>
+<main>
+<h2 id="range"></h2>
+<div id="description"></div>
+<p id="counts"></p>
+<div id="threads"></div>
+<select aria-label="Source" id="source"></select>
+<input type="search" aria-label="Search events" id="query" placeholder="Name, site, time or ID">
+<b id="matches"></b>
+<div id="events"></div>
+<button id="prev">Previous 150</button> <span id="page"></span> <button id="next">Next 150</button>
+</main>
+</div>
+<small>Events appear where they start. Expand a row for exact timestamps and IDs. Browser visits and foreground samples alone cannot establish attention.</small>
+<script>
+(()=>{
+const {periods,topics}=/*DATA*/;
+const get=id=>document.getElementById(id);
+function add(parent,tag,text){
+ const el=document.createElement(tag);
+ el.textContent=text;
+ parent.append(el);
+ return el;
+}
+const gaps=periods.filter(p=>p.status==='unknown');
+const whole={start:'00:00:00',end:'24:00:00',label:'All events',events:periods.flatMap(p=>p.events)};
+const labels={unknown:'Unresolved',assigned:'Goal credited',classified:'Purpose known',outside:'Outside planning'};
+let current;
+function showEvents(offset=0){
+ const list=get('events');
+ list.replaceChildren();
+ const query=get('query').value.toLowerCase();
+ const source=get('source').value;
+ const filtered=current.events.filter(([time,e])=>
+  (!source || e.app===source) && (!query || (time+JSON.stringify(e)).toLowerCase().includes(query)));
+ for(const [time,e] of filtered.slice(offset,offset+150)){
+  const row=add(list,'details','');
+  const title=add(row,'summary','');
+  add(title,'time',time);
+  add(title,'b',e.app+' · '+e.event);
+  const fields=[e.automated && 'Automated',e.subject,e.context,e.site,e.application,e.contact,e.conversation,e.event==='received' && e.sender,e.device,e.place,e.state,
+    e.chars!=null && e.chars+' chars',e.answered===false && 'unanswered',
+    (e.answered===true || e.event==='brushing') && e.seconds!=null && Math.round(e.seconds)+'s'];
+  const info=[...new Set(fields.filter(Boolean))];
+  if(info.length) title.append(' · '+info.join(' · '));
+  row.ontoggle=()=>{if(row.open && !row.querySelector('pre')) add(row,'pre',JSON.stringify(e,null,2))};
+ }
+ get('matches').textContent=filtered.length+' matches';
+ get('prev').disabled=offset===0;
+ get('next').disabled=offset+150>=filtered.length;
+ get('prev').onclick=()=>showEvents(offset-150);
+ get('next').onclick=()=>showEvents(offset+150);
+ get('page').textContent=filtered.length?(offset+1)+' – '+(offset+list.childElementCount):'';
+ list.scrollTop=0;
+}
+function choose(p){
+ current=p;
+ get('whole').setAttribute('aria-pressed',p===whole);
+ for(const button of get('periods').children) button.setAttribute('aria-pressed',button.period===p);
+ get('range').textContent=p.start+' – '+p.end+' · '+p.events.length+' events';
+ get('description').textContent=[labels[p.status],p.label,p.category].filter((v,i,a)=>v && a.indexOf(v)===i).join(' · ');
+ const counts=new Map(), sources=new Set(), ids=new Set();
+ for(const [,e] of p.events){
+  const key=e.site || e.application || e.app+' '+e.event;
+  counts.set(key,(counts.get(key)||0)+1);
+  sources.add(e.app);
+  if(e.conversation_id) ids.add(JSON.stringify(e.conversation_id));
+ }
+ get('counts').textContent=[...counts].sort((a,b)=>b[1]-a[1]).slice(0,7).map(([k,n])=>n+' × '+k).join('  ·  ');
+ const threads=get('threads');
+ threads.replaceChildren();
+ const linked=topics.filter(t=>!t.sent_at && t.source_id && ids.has(JSON.stringify([t.provider,t.source_id])));
+ if(linked.length){
+  const box=add(threads,'details','');
+  add(box,'summary',linked.length+' topics in matching chats · individual topic times unknown');
+  for(const t of linked) add(box,'div',t.provider+' '+t.source_id.slice(0,8)+' · '+t.topic);
+ }
+ const source=get('source');
+ source.replaceChildren(new Option('All sources',''));
+ for(const app of [...sources].sort()) source.add(new Option(app,app));
+ get('query').value='';
+ showEvents();
+}
+function intervals(onlyGaps){
+ const list=get('periods');
+ list.replaceChildren();
+ get('all').setAttribute('aria-pressed',!onlyGaps);
+ get('gaps').setAttribute('aria-pressed',onlyGaps);
+ for(const p of onlyGaps ? gaps : periods){
+  const b=add(list,'button',p.start+' – '+p.end+' · '+p.events.length+' events');
+  b.period=p;
+  b.className=p.status;
+  add(b,'div',p.label+(p.seconds?' · '+(p.seconds/60).toFixed(1)+' min':''));
+  if(p.status==='unknown') add(b,'div',p.observed).style.cssText='font-size:13px;overflow-wrap:anywhere';
+  b.onclick=()=>choose(p);
+ }
+ choose(onlyGaps && current.status!=='unknown' ? longest : current);
+ const active=list.querySelector('[aria-pressed=true]');
+ if(active) list.scrollTop=active.offsetTop-list.firstChild.offsetTop;
+}
+const longest=[...gaps].sort((a,b)=>b.seconds-a.seconds)[0];
+get('gaps').disabled=!gaps.length;
+get('gaps').textContent+=' ('+gaps.length+')';
+get('gaps').onclick=()=>intervals(true);
+get('all').onclick=()=>intervals(false);
+get('whole').onclick=()=>choose(whole);
+get('source').onchange=()=>showEvents();
+get('query').oninput=()=>showEvents();
+current=longest || periods[1];
+intervals(false);
+})();
+</script>
