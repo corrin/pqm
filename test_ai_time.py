@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ai_time import claude_code, codex
+from ai_time import claude_code, codex, final_replies
 
 T0 = datetime(2026, 12, 20, 9, 0, tzinfo=timezone.utc)
 at = lambda m: T0 + timedelta(minutes=m)
@@ -19,6 +19,25 @@ def log(rows):
 
 
 class ReaderTest(unittest.TestCase):
+    def test_codex_outcome_requires_a_local_turn(self):
+        def event(kind, **values):
+            return dict(timestamp=iso(1), type="event_msg", payload=dict(type=kind, **values))
+        request = event("item_completed", item=dict(type="UserMessage", client_id="local"))
+        final = event("task_complete", turn_id="turn", last_agent_message="Done")
+        meta = dict(type="session_meta", payload=dict(id="s", source="vscode"))
+        rows = [meta, final, request, event("agent_message", message="intermediate"), final, final]
+        self.assertEqual(list(final_replies(log(rows), "codex")), [(at(1),"s","turn","Done")])
+        meta["payload"]["source"] = {"subagent": "review"}
+        self.assertFalse(list(final_replies(log(rows), "codex")))
+
+    def test_claude_outcome_excludes_tools_and_sidechains(self):
+        def reply(reason, side=False):
+            return dict(timestamp=iso(1), type="assistant", sessionId="s", uuid="u", isSidechain=side,
+                        message=dict(stop_reason=reason, content=[dict(type="thinking", text="private"),
+                                                                 dict(type="text", text="Ready")]))
+        rows = [reply("tool_use"), reply("end_turn", True), reply("end_turn")]
+        self.assertEqual(list(final_replies(log(rows), "claude-code")), [(at(1),"s","u","Ready")])
+
     def test_hook_clock_does_not_identify_a_turn(self):
         from source_context import recover
         with tempfile.TemporaryDirectory() as tmp:

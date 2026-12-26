@@ -127,6 +127,47 @@ chatlog.main()
         for path in files:
             self.assertEqual(list(json.loads(path.read_text())["hooks"]), ["UserPromptSubmit"])
 
+    def test_reply_filter_retains_results_and_omits_key_blocks(self):
+        from source_text import reply_wording
+        reply = "Success\npassword: sensitive\n-----BEGIN RSA PRIVATE KEY-----\nprivate\n-----END RSA PRIVATE KEY-----\nTested"
+        body = reply_wording(reply)["body"]
+        self.assertEqual(body, "Success\n[possible credential omitted]\n[possible credential omitted]\nTested")
+        self.assertEqual(reply_wording("password: hidden"), {"withheld":"possible_credential"})
+        long = reply_wording("Start\n" + "word " * 7000 + "\nFinish")["body"]
+        self.assertLessEqual(len(long), 32000)
+        self.assertTrue(long.startswith("Start") and long.endswith("Finish"))
+
+    def test_metadata_only_prompt_setting(self):
+        self.run_("install")
+        path = self.data/"config.json"
+        path.write_text(json.dumps(dict(json.loads(path.read_text()), prompt_text=False)))
+        self.say("not uploaded")
+        self.assertNotIn("body", self.spool()[0])
+
+    def test_backfill_respects_activation_and_does_not_print_replies(self):
+        from datetime import datetime, timedelta
+        self.run_("install")
+        self.assertNotEqual(self.run_("backfill-outcomes").returncode, 0)
+        self.run_("enable-outcomes")
+        cutoff = datetime.fromisoformat(json.loads((self.data/"config.json").read_text())["outcomes_since"])
+        folder = self.home/".claude/projects"
+        folder.mkdir()
+        rows = [dict(timestamp=(cutoff-timedelta(days=d)).isoformat(), type="assistant", uuid=str(d),
+                     sessionId="trial", message=dict(stop_reason="end_turn",
+                     content=[dict(type="text", text="password: confidential" if d==1 else "private reply")]))
+                for d in (0,1,14,15)]
+        (folder/"trial.jsonl").write_text("\n".join(map(json.dumps,rows)))
+        FakeNeon.calls.clear()
+        preview = self.run_("preview-outcomes")
+        self.assertEqual(preview.returncode, 0)
+        self.assertNotIn("private reply", preview.stdout)
+        self.assertFalse(FakeNeon.calls)
+        for _ in range(2):
+            self.assertEqual(self.run_("backfill-outcomes").returncode, 0)
+        self.assertEqual(FakeNeon.calls[0], FakeNeon.calls[1])
+        self.assertEqual([r["answer_id"] for r in FakeNeon.calls[0][1]], ["1","14"])
+        self.assertNotIn("confidential", str(FakeNeon.calls))
+
     def test_messages_wait_then_go_together(self):
         self.run_("install"); FakeNeon.calls.clear()
         t = time.time()

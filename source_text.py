@@ -28,3 +28,17 @@ def wording(value):
     if CREDENTIAL.search(value):
         return {"withheld": "possible_credential"}
     return {"body": value}
+
+
+def reply_wording(text):
+    """Keep independent lines of a reply when one contains a possible secret."""
+    marker = "[possible credential omitted]"
+    cleaned = re.sub(r"-----BEGIN [^\n]*PRIVATE KEY-----.*?(?:-----END [^\n]*PRIVATE KEY-----|\Z)",
+                     marker, text, flags=re.S)
+    lines = [marker if "withheld" in wording(line) else line for line in cleaned.splitlines()]
+    body = "\n".join(lines)
+    if not body.replace(marker, "").strip():
+        return {"withheld": "possible_credential"}
+    if len(body) > 32000:
+        body = body[:15970] + "\n[middle omitted]\n" + body[-15970:]
+    return {"body": body}

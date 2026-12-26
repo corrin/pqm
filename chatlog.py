@@ -6,6 +6,8 @@
     python chatlog.py uninstall   take the hooks out again
     python chatlog.py enable-outcomes    also capture final replies from Stop hooks
     python chatlog.py disable-outcomes   remove the Stop hooks
+    python chatlog.py preview-outcomes   count replies locally for the preceding 14 days
+    python chatlog.py backfill-outcomes  upload the 14 days before activation
 
 The hook appends one line to a file and returns at once. The first line starts a background process that
 waits WAIT seconds and sends everything collected in one go, so Neon isn't woken for every message. If the
@@ -15,7 +17,7 @@ prints nothing, and any failure goes to ~/.chatlog-data/errors.log.
 from __future__ import annotations
 
 import getpass
-from source_text import wording
+from source_text import reply_wording, wording
 import json
 import os
 import platform
@@ -29,7 +31,7 @@ import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 WAIT = 60
@@ -74,8 +76,7 @@ def origin(tool: str, event: dict) -> str:
 def outcome(tool, session, at, answer_id, text, source):
     if not isinstance(text, str) or not text.strip():
         return None
-    fields = {"withheld": "too_long"} if len(text)>32000 else wording(text)
-    return dict(tool=tool, session=session, at=at, answer_id=answer_id, origin=source, **fields)
+    return dict(tool=tool, session=session, at=at, answer_id=answer_id, origin=source, **reply_wording(text))
 
 
 def hook(tool: str):
@@ -90,9 +91,10 @@ def hook(tool: str):
             return
     else:
         text = event["prompt"]
+        fields = wording(text) if config().get("prompt_text", True) else {}
         row = {"tool": tool, "session": event["session_id"], "folder": event.get("cwd") or "",
                "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-               "origin": origin(tool, event), "chars": len(text), **wording(text)}
+               "origin": origin(tool, event), "chars": len(text), **fields}
     DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(SPOOL, "a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
@@ -254,9 +256,49 @@ def computer_name() -> str:
 
 def backfill(before: datetime) -> int:
     from ai_time import collect
-    rows = [{"tool": tool, "session": s, "folder": folder, "at": t.isoformat(), "origin": "log", "chars": len(text), **wording(text)}
+    include_text = config().get("prompt_text", True)
+    rows = [{"tool": tool, "session": s, "folder": folder, "at": t.isoformat(), "origin": "log", "chars": len(text),
+             **(wording(text) if include_text else {})}
             for t, tool, s, folder, text in collect([HOME], datetime.fromisoformat("2026-12-15T00:00:00+13:00")) if t < before]
     return send(rows)
+
+
+def reply_history(before):
+    from ai_time import final_replies
+    since = before - timedelta(days=14)
+    codex = Path(os.environ.get("CODEX_HOME") or HOME / ".codex")
+    claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
+    for tool, root in (("codex", codex/"sessions"), ("codex", codex/"archived_sessions"),
+                       ("claude-code", claude/"projects")):
+        for path in root.rglob("*.jsonl*"):
+            if "subagents" in path.parts or path.stat().st_mtime < since.timestamp():
+                continue
+            for at, session, key, text in final_replies(path, tool):
+                if since <= at < before:
+                    yield outcome(tool, session, at.isoformat(), key, text, "log")
+
+
+def backfill_outcomes(upload=False):
+    from collections import Counter
+    from itertools import islice
+    cutoff = config().get("outcomes_since")
+    if upload and not cutoff:
+        sys.exit("Enable outcome logging before uploading history.")
+    before = datetime.fromisoformat(cutoff) if cutoff else datetime.now(timezone.utc)
+    rows = reply_history(before)
+    counts = Counter()
+    added = 0
+    while batch := list(islice(rows, 100)):
+        for row in batch:
+            status = row.get("withheld", "readable")
+            if "[possible credential omitted]" in row.get("body", ""):
+                status = "filtered"
+            counts[row["tool"], status] += 1
+        if upload:
+            added += send(batch)
+    print("14 days ending", before.isoformat(), "added" if upload else "preview", added)
+    for (tool, disposition), n in sorted(counts.items()):
+        print(tool, disposition, n)
 
 
 def install():
@@ -309,6 +351,7 @@ def main():
                 pass
         return
     commands = {"install": install, "status": status, "uninstall": uninstall,
+                "preview-outcomes": backfill_outcomes, "backfill-outcomes": lambda: backfill_outcomes(True),
                 "enable-outcomes": lambda: set_outcomes(True), "disable-outcomes": lambda: set_outcomes(False)}
     if cmd not in commands:
         sys.exit(__doc__)

@@ -74,6 +74,42 @@ def claude_code(p: Path):
         yield when(o["timestamp"]), o.get("sessionId") or p.stem, o.get("cwd") or "", c
 
 
+def final_replies(path: Path, tool: str):
+    """Yield native turn identities, UTC-aware timestamps and text without tool payloads."""
+    session = path.name.split(".")[0][-36:]
+    local_turn = False
+    for row in records(path):
+        if tool == "codex":
+            payload = row.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            if row.get("type") == "session_meta":
+                if isinstance(payload.get("source"), dict):
+                    return
+                session = payload.get("id") or session
+            if row.get("type") != "event_msg":
+                continue
+            item = payload.get("item") or {}
+            if payload.get("type") == "item_completed" and item.get("type") == "UserMessage":
+                local_turn = bool(item.get("client_id"))
+            if payload.get("type") != "task_complete" or not local_turn:
+                continue
+            local_turn = False
+            key, text = payload.get("turn_id"), payload.get("last_agent_message")
+        else:
+            if row.get("type") != "assistant" or row.get("isSidechain") or row.get("isMeta"):
+                continue
+            msg = row.get("message") or {}
+            if msg.get("stop_reason") != "end_turn":
+                continue
+            session = row.get("sessionId") or path.stem
+            key = row.get("uuid") or msg.get("id")
+            text = "\n".join(x["text"] for x in msg.get("content") or []
+                             if isinstance(x, dict) and x.get("type") == "text" and x.get("text"))
+        if key and isinstance(text, str) and text.strip() and row.get("timestamp"):
+            yield when(row["timestamp"]), session, key, text
+
+
 def collect(roots, since: datetime):
     for h in roots:
         for tool, sub, read in (("codex", ".codex/sessions", codex), ("claude-code", ".claude/projects", claude_code)):

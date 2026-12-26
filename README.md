@@ -48,7 +48,9 @@ They batch for one minute. Each day run writes a private offline timeline-DAY.ht
 
 Apply `outcomes.sql` and then `source_words.sql` on the existing PQM database. From the same checkout and interpreter used for the prompt hooks, run `python chatlog.py enable-outcomes`. Check Codex `/hooks` for trust and reload the clients. Use `python chatlog.py disable-outcomes` to stop future collection. This leaves prompt logging active. Already queued replies can still be sent.
 
-The Stop hooks send final assistant text, session ID, machine, tool, event time and a turn ID when available. A local filter withholds likely credentials and replies over 32,000 characters. It can miss sensitive content. Keep the spool private. Missing final messages and subagent stops supply no evidence. A final answer can describe a failure. The morning reviewer checks it against the task and later events.
+The Stop hooks send final assistant text, session ID, machine, tool, event time and a turn ID when available. A local filter omits likely credential lines and private key blocks. Replies over 32,000 characters retain the beginning and end. Filtering can miss sensitive content. Keep the spool private. Set `prompt_text` to false in the machine's chatlog config for metadata-only user prompts. This setting is independent of final replies.
+
+Run `python chatlog.py preview-outcomes` for local counts. After activation, `python chatlog.py backfill-outcomes` uploads the preceding 14 days up to the activation time. Replays use native IDs. Codex requires a local user turn and task completion. Claude Code requires a main-session end turn. Missing final messages and subagent stops supply no evidence. A final answer can describe a failure. The morning reviewer checks it against the task and later events.
 
 - `CONTRACT.md`: what the collector app and pqm each own, and what's still needed from each.
 
