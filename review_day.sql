@@ -31,6 +31,9 @@ begin
       or (item ? 'automated' and (item->'automated'<>'true'::jsonb or item ?| array['possible_done','possible_new','confirmed_end']))
     then raise exception 'Invalid finding'; end if;
     if item ?| array['confirmed_end','estimated_end'] then
+      if item#>>'{evidence,0,0}' = 'outcome' then
+        raise exception 'Assistant replies cannot anchor time spent';
+      end if;
       if coalesce(item->>'estimated_end',item->>'confirmed_end') !~ '(Z|[+-][0-9]{2}:[0-9]{2})$'
         then raise exception 'Interval requires an offset'; end if;
       period := tstzrange((item->>'at')::timestamptz,coalesce(item->>'estimated_end',item->>'confirmed_end')::timestamptz,'[)');

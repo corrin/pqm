@@ -29,7 +29,9 @@ refs as (select distinct k from (select item from notes union all select item fr
 select jsonb_build_object(
  'sources',(select jsonb_agg(to_jsonb(c) order by source) from coverage c),
  'duplicate_ids',(select count(*)-count(distinct id) from events),
- 'missing_from_report',(select count(*) from (select id from events except all select id from displayed) x),
+ 'assistant_outcomes',(select count(*) from events where id->>0='outcome'),
+ 'missing_from_report',(select count(*) from (select id from events where id->>0<>'outcome'
+                                             except all select id from displayed) x),
  'extra_in_report',(select count(*) from (select id from displayed except all select id from events) x),
  'missing_ids',(select count(*) from refs where not exists(select from events where id=k)),
  'unsupported_leads',(select count(*) from leads l where not exists (
