@@ -59,6 +59,24 @@ class PlannerTest(unittest.TestCase):
         out = run([{"id": "t1", "proj": "A", "title": "[90] Parked thing", "labels": "parked", "est": 30}])
         self.assertEqual(days_booked(out, "t1"), [])
 
+    def test_parked_hobby_keeps_history_and_blocks_every_child(self):
+        tasks = [
+            dict(id="game", proj="A", title="[12] Game", labels="hobby,parked", est=120),
+            dict(id="part", proj="A", parent="game", title="* Prototype", est=0),
+            dict(id="rules", proj="A", parent="part", title="[80] Rules", est=30),
+            dict(id="play", proj="A", parent="game", title="[80] Playtest", due="2026-12-01T12:00", est=30),
+            dict(id="sim", proj="A", title="[12] Simulator", labels="hobby", est=60),
+            dict(id="other", proj="B", title="[50] Other", labels="parked", est=15)]
+        out = run(tasks, [("2026-11-22", 20, "A", "work", "task:rules")])
+        self.assertEqual(out["report"]["hobbies"], [
+            dict(id="game", title="Game", parked=True, last_worked="2026-11-22"),
+            dict(id="sim", title="Simulator", parked=False, last_worked=None)])
+        for key in ("game", "rules", "play"):
+            self.assertFalse(days_booked(out, key))
+        self.assertTrue(days_booked(out, "sim"))
+        tasks[0]["labels"] = "hobby"
+        self.assertTrue(days_booked(run(tasks), "play"))
+
     def test_long_computer_task_waits_until_the_limit_lapses(self):
         out = run([{"id": "t1", "proj": "A", "title": "[50] Long coding", "labels": "computer", "est": 60}])
         booked = days_booked(out, "t1")

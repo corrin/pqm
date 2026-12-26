@@ -406,6 +406,8 @@ def free_spans(d: date, now: datetime, busy, fixed: list[Fixed], cfg):
 
 def leaves(nodes, nid):
     n = nodes[nid]
+    if "parked" in n.labels:
+        return []
     kids = [c for c in n.children if schedulable_or_header(nodes, c)]
     if not kids:
         return [nid] if n.score is not None else []
@@ -548,6 +550,16 @@ def plan(run: Path, now: datetime, days: int):
     review = load_review(run)
     rejected = {nid for nid, (v, _) in review.items() if v != "book"}
     start = now.date()
+    hobbies = {nid for nid, n in nodes.items() if "hobby" in n.labels}
+    done_on = last_done_days(run, start)
+    last_worked = {}
+    for nid, node in nodes.items():
+        projects = hobbies & ancestors(nodes, nid)
+        if any("parked" in nodes[p].labels for p in projects):
+            node.labels.add("parked")
+        if nid in done_on:
+            for project in projects:
+                last_worked[project] = max(last_worked.get(project, date.min), done_on[nid])
     end = start + timedelta(days=days - 1)
     # tasks fixed to a set time: booked exactly then; they take the time like any other event
     timed = [nid for nid, n in nodes.items() if n.at and not n.recurring and n.score is not None
@@ -592,7 +604,6 @@ def plan(run: Path, now: datetime, days: int):
         return not [c for c in n.children if nodes[c].score is not None and "waiting" not in nodes[c].labels]
 
     cands = [nid for nid in nodes if not nid.startswith("p:") and usable(nid)]
-    done_on = last_done_days(run, start)
     hours = hours_together(run, start)
     score = {nid: current_score(nodes, nid, done_on.get(nid), start, cfg, hours.get(nid, 0)) for nid in cands}
     # best first; between equals, the one longest undone
@@ -1091,9 +1102,13 @@ def plan(run: Path, now: datetime, days: int):
         booked[p] = booked.get(p, 0) + b["est"]
     rest_total = sum(mins(b["start"], b["end"]) for b in rest_blocks)
     bookable = set(cands) | set(fun) | set(setups)
-    no_suggestions = [n.title for nid, n in nodes.items() if n.target
+    no_suggestions = [n.title for nid, n in nodes.items() if n.target and "parked" not in n.labels
                       and not any(x in bookable for x in leaves(nodes, nid))]
     report = {
+        "hobbies": [{"id": nid, "title": SCORE_RE.sub("", nodes[nid].title),
+                     "parked": "parked" in nodes[nid].labels,
+                     "last_worked": last_worked[nid].isoformat() if nid in last_worked else None}
+                    for nid in sorted(hobbies)],
         "no_suggestions": no_suggestions,
         "rest": {"target_pct": round(100 * rest_target), "week_pct": round(100 * rest_share, 1),
                  "logged_min": round(log.get(rest_node, 0))},
