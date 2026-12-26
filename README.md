@@ -43,6 +43,13 @@ It asks for the key: `select key from ai_chats.install_key;` in Neon's SQL edito
 and trust it. `python3 ~/.chatlog/chatlog.py status` shows whether it's working.
 
 They batch for one minute. Each day run writes a private offline timeline-DAY.html alongside the sheet.
+
+### Optional final replies
+
+Apply `outcomes.sql` and then `source_words.sql` on the existing PQM database. From the same checkout and interpreter used for the prompt hooks, run `python chatlog.py enable-outcomes`. Check Codex `/hooks` for trust and reload the clients. Use `python chatlog.py disable-outcomes` to stop future collection. This leaves prompt logging active. Already queued replies can still be sent.
+
+The Stop hooks send final assistant text, session ID, machine, tool, event time and a turn ID when available. A local filter withholds likely credentials and replies over 32,000 characters. It can miss sensitive content. Keep the spool private. Missing final messages and subagent stops supply no evidence. A final answer can describe a failure. The morning reviewer checks it against the task and later events.
+
 - `CONTRACT.md`: what the collector app and pqm each own, and what's still needed from each.
 
 ## How a day is built (`day.py`, run at 06:00)

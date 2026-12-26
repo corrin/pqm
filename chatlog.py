@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Record when the user sends a message to Codex or Claude Code, on any machine, in Neon (chatlog.sql).
+"""Record coding prompts and optional final replies in Neon.
 
     python chatlog.py install     ask for the key, add the hooks, send what the logs on this machine already hold
     python chatlog.py status      what's set up, what's waiting, and whether Neon answers
     python chatlog.py uninstall   take the hooks out again
+    python chatlog.py enable-outcomes    also capture final replies from Stop hooks
+    python chatlog.py disable-outcomes   remove the Stop hooks
 
 The hook appends one line to a file and returns at once. The first line starts a background process that
 waits WAIT seconds and sends everything collected in one go, so Neon isn't woken for every message. If the
@@ -69,12 +71,28 @@ def origin(tool: str, event: dict) -> str:
     return f"{out}:{marker[1] or 'continued'}" if marker else out
 
 
+def outcome(tool, session, at, answer_id, text, source):
+    if not isinstance(text, str) or not text.strip():
+        return None
+    fields = {"withheld": "too_long"} if len(text)>32000 else wording(text)
+    return dict(tool=tool, session=session, at=at, answer_id=answer_id, origin=source, **fields)
+
+
 def hook(tool: str):
     event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
-    text = event["prompt"]
-    row = {"tool": tool, "session": event["session_id"], "folder": event.get("cwd") or "",
-           "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-           "origin": origin(tool, event), "chars": len(text), **wording(text)}
+    if event.get("hook_event_name") == "Stop":
+        if event.get("agent_id") or origin(tool, event) == "subagent" or not config().get("outcomes_since"):
+            return
+        at = datetime.now(timezone.utc).isoformat()
+        row = outcome(tool, event["session_id"], at, event.get("turn_id") or at,
+                      event.get("last_assistant_message"), "stop")
+        if not row:
+            return
+    else:
+        text = event["prompt"]
+        row = {"tool": tool, "session": event["session_id"], "folder": event.get("cwd") or "",
+               "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+               "origin": origin(tool, event), "chars": len(text), **wording(text)}
     DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(SPOOL, "a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
@@ -111,11 +129,12 @@ def start_sender():
         subprocess.Popen(args, creationflags=flags, **quiet)
 
 
-def call_neon(key: str, computer: str, rows: list[dict]) -> dict:
+def call_neon(key: str, computer: str, rows: list[dict], *, outcomes=False) -> dict:
     """ai_chats.record() over Neon's SQL-over-HTTP endpoint, so no database driver is needed."""
     host = urllib.parse.urlsplit(key).hostname
     url = os.environ.get("CHATLOG_URL") or f"https://api.{host.split('.', 1)[1]}/sql"
-    body = {"query": "select ai_chats.record($1, $2::jsonb) as r", "params": [computer, json.dumps(rows)]}
+    function = "record_outcomes" if outcomes else "record"
+    body = {"query": f"select ai_chats.{function}($1, $2::jsonb) as r", "params": [computer, json.dumps(rows)]}
     req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", "Neon-Connection-String": key})
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
@@ -127,11 +146,15 @@ def call_neon(key: str, computer: str, rows: list[dict]) -> dict:
 
 def send(rows: list[dict]) -> int:
     c, added = config(), 0
+    replies = [r for r in rows if "answer_id" in r]
+    rows = [r for r in rows if "answer_id" not in r]
     for i in range(0, len(rows), BATCH):
         fields = ("tool","session","folder","at","origin","chars","body","withheld")
         batch = [{k:row[k] for k in fields if k in row} for row in rows[i:i+BATCH]]
         r = call_neon(c["key"], c["computer"], batch)
         added += r["added"]
+    for i in range(0, len(replies), 20):
+        added += call_neon(c["key"], c["computer"], replies[i:i+20], outcomes=True)["added"]
     return added
 
 
@@ -186,19 +209,42 @@ def hook_files() -> list[tuple[str, Path, dict]]:
     return out
 
 
-def set_hooks(add: bool):
+def set_hooks(add: bool, event="UserPromptSubmit"):
     for tool, path, entry in hook_files():
         s = json.loads(path.read_text(encoding="utf-8") or "{}") if path.exists() else {}
         before = json.dumps(s)
-        groups = s.setdefault("hooks", {}).setdefault("UserPromptSubmit", [])
+        if not add and event not in s.get("hooks", {}):
+            continue
+        groups = s.setdefault("hooks", {}).setdefault(event, [])
         for g in groups:
             g["hooks"] = [h for h in g.get("hooks", []) if "chatlog.py" not in json.dumps(h)]
         groups[:] = [g for g in groups if g["hooks"]] + ([{"hooks": [entry]}] if add else [])
+        if not groups:
+            del s["hooks"][event]
         if json.dumps(s) != before:
             if path.exists():
                 shutil.copy2(path, path.with_name(path.name + ".before-chatlog"))
             path.write_text(json.dumps(s, indent=2) + "\n", encoding="utf-8")
-        print(f"{tool}: hook {'in' if add else 'removed from'} {path}")
+        print(f"{tool}: {event} {'in' if add else 'removed from'} {path}")
+
+
+def set_outcomes(enable):
+    c = config()
+    if enable:
+        if not c.get("installed"):
+            sys.exit("Install prompt logging first.")
+        call_neon(c["key"], c["computer"], [], outcomes=True)
+        c.setdefault("outcomes_since", datetime.now(timezone.utc).isoformat())
+    else:
+        c.pop("outcomes_since", None)
+    if c:
+        save_config(c)
+    set_hooks(enable, "Stop")
+
+
+def uninstall():
+    set_outcomes(False)
+    set_hooks(False)
 
 
 def computer_name() -> str:
@@ -238,7 +284,10 @@ def status():
     if not c:
         sys.exit("Not installed for this user.")
     for tool, path, _ in hook_files():
-        print(f"{tool}: {'hooked' if path.exists() and 'chatlog.py' in path.read_text(encoding='utf-8') else 'NOT hooked'}")
+        hooks = json.loads(path.read_text(encoding="utf-8")).get("hooks", {}) if path.exists() else {}
+        for name in ("UserPromptSubmit", "Stop"):
+            configured = "chatlog.py" in json.dumps(hooks.get(name, []))
+            print(f"{tool} {name}: {'configured' if configured else 'absent'}")
     waiting = sum(len(p.read_text(encoding="utf-8").splitlines()) for p in [*DATA.glob("sending-*.jsonl"), *DATA.glob("spool.jsonl")])
     print(f"{waiting} waiting to be sent, {flush()} added to Neon just now as {c['computer']!r}")
     log = DATA / "errors.log"
@@ -259,7 +308,8 @@ def main():
             except OSError:
                 pass
         return
-    commands = {"install": install, "status": status, "uninstall": lambda: set_hooks(False)}
+    commands = {"install": install, "status": status, "uninstall": uninstall,
+                "enable-outcomes": lambda: set_outcomes(True), "disable-outcomes": lambda: set_outcomes(False)}
     if cmd not in commands:
         sys.exit(__doc__)
     commands[cmd]()

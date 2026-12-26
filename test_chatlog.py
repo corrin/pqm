@@ -23,11 +23,12 @@ class FakeNeon(BaseHTTPRequestHandler):
         if FakeNeon.down or self.headers["Neon-Connection-String"] != KEY:
             self.send_response(500); self.end_headers(); self.wfile.write(b"down"); return
         computer, rows = body["params"][0], json.loads(body["params"][1])
-        FakeNeon.calls.append((computer, rows))
+        procedure = "record_outcomes" if "ai_chats.record_outcomes(" in body["query"] else "record"
+        FakeNeon.calls.append((computer, rows, procedure))
         db = os.environ.get("CHATLOG_TEST_DB")
         if db:
             out = subprocess.run(["psql", db, "-qAt", "-v", "ON_ERROR_STOP=1", "-v", f"c={computer}", "-v", f"r={json.dumps(rows)}"],
-                                 input="set role chat_writer; select ai_chats.record(:'c', :'r'::jsonb);", capture_output=True, text=True, check=True).stdout
+                                 input=f"set role chat_writer; select ai_chats.{procedure}(:'c', :'r'::jsonb);", capture_output=True, text=True, check=True).stdout
             r = json.loads(out)
         else:
             r = {"added": len(rows), "save_text": FakeNeon.save_text}
@@ -97,6 +98,34 @@ chatlog.main()
     def test_a_wrong_key_changes_nothing(self):
         self.assertNotEqual(self.run_("install", CHATLOG_KEY=KEY + "x").returncode, 0)
         self.assertFalse((self.home / ".codex/hooks.json").exists())
+
+    def test_stop_is_opt_in_and_separate_from_prompts(self):
+        self.run_("install")
+        self.say(hook_event_name="Stop", last_assistant_message="ignored")
+        self.assertFalse((self.data / "spool.jsonl").exists())
+        for _ in range(2):
+            self.assertEqual(self.run_("enable-outcomes").returncode, 0)
+        files = [self.home/".codex/hooks.json", self.home/".claude/settings.json"]
+        for path in files:
+            self.assertEqual(len(json.loads(path.read_text())["hooks"]["Stop"]), 1)
+        FakeNeon.calls.clear()
+        self.say("Can you check?")
+        self.say(hook_event_name="Stop", last_assistant_message="Tests passed", turn_id="turn1")
+        self.say(tool="claude-code", hook_event_name="Stop", last_assistant_message="password: private")
+        self.say(hook_event_name="Stop", last_assistant_message=None)
+        self.say(hook_event_name="Stop", agent_id="child", last_assistant_message="child result")
+        self.assertNotIn("private", str(self.spool()))
+        self.assertEqual(self.run_("status").returncode, 0)
+        prompts, replies = FakeNeon.calls
+        self.assertEqual((prompts[2], len(prompts[1])), ("record", 1))
+        self.assertEqual(replies[2], "record_outcomes")
+        first, second = replies[1]
+        self.assertEqual((first["answer_id"], first["body"]), ("turn1", "Tests passed"))
+        self.assertEqual(second["withheld"], "possible_credential")
+        self.assertNotIn("body", second)
+        self.run_("disable-outcomes")
+        for path in files:
+            self.assertEqual(list(json.loads(path.read_text())["hooks"]), ["UserPromptSubmit"])
 
     def test_messages_wait_then_go_together(self):
         self.run_("install"); FakeNeon.calls.clear()
