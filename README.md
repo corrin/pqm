@@ -7,6 +7,7 @@ Priority Queue Manager: books your tasks into your Google Calendar.
 - `day.py`: builds a day from the evidence.
 - `pqm_planner.py`: the scheduler. `python3 -m unittest test_planner` runs its tests.
 - `schema.sql`: the Neon database.
+- [Dependency audit](DEPENDENCIES.md) covers library choices, transcript compatibility and replacement checks.
 
 State: tasks, parked tasks and open questions are in Todoist; booked blocks are in the calendar; the time log, facts and run reports are in Neon.
 
