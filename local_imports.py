@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from io import TextIOWrapper
-from itertools import islice
+from itertools import batched
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -94,7 +94,7 @@ def discord(path, start, end):
 
 def ingest(client, cfg, rows):
     count = 0
-    while batch := list(islice(rows,500)):
+    for batch in batched(rows, 500):
         send(client,cfg,"messages",batch)
         count += len(batch)
     return count

@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from urllib.parse import quote, urlsplit
 
 import httpx
-from collector import HOST, ROOT, Writer
+from collector import ROOT, Writer, neon_row
 
 
 def due_day(now):
@@ -17,11 +17,8 @@ def due_day(now):
 
 
 def receipt(writer, day, start):
-    response = writer.client.post('https://api.' + HOST.split('.', 1)[1] + '/sql',
-        headers={'Neon-Connection-String': writer.key},
-        json={'query':'select collector.claude_receipt($1,$2) as topics','params':[day,start]})
-    response.raise_for_status()
-    return response.json()['rows'][0]['topics']
+    return neon_row(writer.client, writer.key, 'select collector.claude_receipt($1,$2) as topics',
+                    [day, start])['topics']
 
 
 def collect(day):

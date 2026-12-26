@@ -8,7 +8,9 @@ from unittest.mock import patch
 
 import httpx
 import activity as a
+import mail_import
 import mac_contacts
+from local_imports import ingest
 from source_text import wording
 from mail_import import email_batch
 
@@ -17,6 +19,45 @@ END = START + timedelta(days=1)
 
 
 class Activity(unittest.TestCase):
+    def test_label_and_message_uploads(self):
+        requests = []
+        def api(req):
+            self.assertEqual(str(req.url), "https://api.region.neon.tech/sql")
+            self.assertEqual(req.headers["Neon-Connection-String"], config["key"])
+            requests.append(json.loads(req.content))
+            return httpx.Response(200, json={"rows": [{"added": "1"}]})
+        config = dict(key="postgres://writer@ep-test.region.neon.tech/db", computer="test")
+        with httpx.Client(transport=httpx.MockTransport(api)) as client:
+            for feed, fn in [("names", "label_handles"), ("facebook_names", "label_facebook")]:
+                self.assertEqual(a.send(client, config, feed, [1]), 1)
+                self.assertEqual(requests.pop(), dict(query=f"select activity.{fn}($1,$2::jsonb) as added",
+                                                      params=["test", "[1]"]))
+            with self.assertRaises(ValueError):
+                a.send(client, dict(config, key="postgres://writer@example.org/db"), "messages", [])
+            self.assertEqual(ingest(client, config, list(range(501))), 501)
+            self.assertEqual([len(json.loads(r["params"][-1])) for r in requests], [500, 1])
+
+    def test_mail_batches_and_destination(self):
+        sizes = []
+        def api(req):
+            size = len(json.loads(json.loads(req.content)["params"][0]))
+            sizes.append(size)
+            return httpx.Response(200, json={"rows": [{"n": str(size)}]})
+        host = "ep-test.region.neon.tech"
+        config = dict(key=f"postgres://other@{host}/neondb")
+        row = dict(account="a", id="1", thread_id="t", email_ts=START.isoformat(),
+                   from_="Jo", to=[], cc=[], sent=False, subject="Hello", snippet=None)
+        client = httpx.Client(transport=httpx.MockTransport(api))
+        with (patch.object(mail_import, "HOST", host),
+              patch.object(mail_import, "read", return_value=config),
+              patch("mail_import.httpx.Client", return_value=client) as factory):
+            with self.assertRaises(ValueError):
+                mail_import.upload([row])
+            factory.assert_not_called()
+            config["key"] = f"postgres://chat_writer@{host}/neondb"
+            self.assertEqual(mail_import.upload(iter([row] * 101)), 101)
+        self.assertEqual(sizes, [100, 1])
+
     def test_source_wording(self):
         text = "Ask Jo to test this.\ncall_" + "abc1"*8
         self.assertEqual(wording(text), {"body":text})

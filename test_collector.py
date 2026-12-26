@@ -7,6 +7,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
+import httpx
+from claude_web import receipt
 from urllib.parse import urlsplit
 from collector import conversation, START, Writer, micros, visits
 from recorder import Recorder, collect, changes
@@ -16,6 +18,24 @@ from workouts import workouts
 
 
 class Collection(unittest.TestCase):
+    def test_scan_and_receipt_wire_format(self):
+        calls = []
+        def api(request):
+            body = json.loads(request.content)
+            calls.append(body["params"])
+            return httpx.Response(200, json={"rows": [{"submit": 0, "topics": 7}]})
+
+        writer = object.__new__(Writer)
+        writer.machine, writer.computer = "machine", "host"
+        writer.key = "postgres://chat_writer@ep-test.region.neon.tech/neondb"
+        with httpx.Client(transport=httpx.MockTransport(api)) as writer.client:
+            writer.scan("s", "label", "ha", iter(range(501)), START, START)
+            self.assertEqual(receipt(writer, "day", "start"), 7)
+        self.assertEqual(calls.pop(), ["day", "start"])
+        self.assertEqual([row[4] for row in calls], ["ha", "ha", "scan"])
+        self.assertEqual([json.loads(row[5]) for row in calls],
+                         [list(range(500)), [500], [START.isoformat(), START.isoformat(), 501, None]])
+
     def test_chat_routes(self):
         uid = "12345678-1234-1234-1234-123456789abc"
         for prefix,tool in [("chatgpt.com/c/","chatgpt"),("claude.ai/chat/","claude"),

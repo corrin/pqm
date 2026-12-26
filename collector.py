@@ -8,6 +8,7 @@ import sys
 import tempfile
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from itertools import batched
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -36,6 +37,17 @@ def machine_id():
     return path.read_text().strip()
 
 
+def neon_row(client, key, query, params):
+    host = urlsplit(key).hostname
+    if not host or not host.endswith(".neon.tech"):
+        raise ValueError("expected Neon connection")
+    response = client.post("https://api." + host.split(".", 1)[1] + "/sql",
+                           headers={"Neon-Connection-String": key},
+                           json={"query": query, "params": params})
+    response.raise_for_status()
+    return response.json()["rows"][0]
+
+
 class Writer:
     def __init__(self, client):
         config = read(ROOT / 'config.json')
@@ -49,24 +61,13 @@ class Writer:
 
     def send(self, source, label, kind, data):
         params = [self.machine, self.computer, source, label, kind, json.dumps(data, allow_nan=False)]
-        r = self.client.post('https://api.' + HOST.split('.', 1)[1] + '/sql',
-                             headers={'Neon-Connection-String': self.key},
-                             json={'query': 'select collector.submit($1,$2,$3,$4,$5,$6)', 'params': params})
-        r.raise_for_status()
-        return r.json()['rows'][0]['submit']
+        return neon_row(self.client, self.key, 'select collector.submit($1,$2,$3,$4,$5,$6)', params)['submit']
 
     def scan(self, source, label, kind, rows, start, end):
         count = 0
-        batch = []
         error = None
         try:
-            for row in rows:
-                batch.append(row)
-                if len(batch) == 500:
-                    self.send(source, label, kind, batch)
-                    count += len(batch)
-                    batch = []
-            if batch:
+            for batch in batched(rows, 500):
                 self.send(source, label, kind, batch)
                 count += len(batch)
         except Exception as exc:
