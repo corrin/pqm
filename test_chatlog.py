@@ -42,20 +42,34 @@ class ChatlogTest(unittest.TestCase):
         FakeNeon.calls, FakeNeon.down, FakeNeon.save_text = [], False, False
         self.server = HTTPServer(("127.0.0.1", 0), FakeNeon)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.home = Path(tempfile.mkdtemp())
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
         (self.home / ".claude").mkdir(); (self.home / ".codex").mkdir()
         keep = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") and k != "CODEX_HOME"}
-        self.env = {**keep, "HOME": str(self.home), "USERPROFILE": str(self.home), "CHATLOG_KEY": KEY,
-                    "CHATLOG_URL": f"http://127.0.0.1:{self.server.server_port}/sql", "NO_PROXY": "127.0.0.1"}
         self.data = self.home / ".chatlog-data"
+        self.env = {**keep, "HOME": str(self.home), "USERPROFILE": str(self.home),
+                    "CHATLOG_DATA": str(self.data), "CHATLOG_KEY": KEY,
+                    "CHATLOG_URL": f"http://127.0.0.1:{self.server.server_port}/sql", "NO_PROXY": "127.0.0.1"}
 
     def tearDown(self):
         self.server.shutdown()
-        subprocess.run(["pkill", "-f", f"{ME} send-later"])
+        self.server.server_close()
 
     def run_(self, *args, event=None, **env):
-        return subprocess.run([sys.executable, str(ME), *args], input=json.dumps(event) if event else "", text=True,
-                              capture_output=True, env={**self.env, **env}, timeout=60)
+        command = [sys.executable, str(ME)]
+        if args[0] == "hook":
+            # Each hook competes for the real filesystem lock. Record launches without detaching a worker.
+            command = [sys.executable, "-c", """
+import chatlog
+def record(args, **kwargs):
+    with (chatlog.DATA / "launches").open("a") as log:
+        print(args[-1], file=log)
+chatlog.subprocess.Popen = record
+chatlog.main()
+"""]
+        return subprocess.run([*command, *args], input=json.dumps(event) if event else "", text=True,
+                              capture_output=True, env={**self.env, **env}, cwd=ME.parent, timeout=60)
 
     def say(self, text="hello", tool="codex", session="s1", **kw):
         env = kw.pop("env", {})
@@ -75,7 +89,8 @@ class ChatlogTest(unittest.TestCase):
         got = json.loads(f.read_text())
         self.assertEqual((got["model"], len(got["hooks"]["UserPromptSubmit"])), ("x", 2))
         self.assertEqual(len(json.loads((self.home / ".codex/hooks.json").read_text())["hooks"]["UserPromptSubmit"]), 1)
-        self.assertEqual(os.stat(self.data / "config.json").st_mode & 0o77, 0)
+        if os.name == "posix":
+            self.assertEqual(os.stat(self.data / "config.json").st_mode & 0o77, 0)
         self.run_("uninstall")
         self.assertEqual(json.loads(f.read_text()), theirs)
 
@@ -97,8 +112,7 @@ class ChatlogTest(unittest.TestCase):
         self.run_("install")
         for i in range(4):
             self.say(f"m{i}")
-        pids = subprocess.run(["pgrep", "-f", f"{ME} send-later"], capture_output=True, text=True, check=True)
-        self.assertEqual(len(pids.stdout.splitlines()), 1)
+        self.assertEqual((self.data / "launches").read_text().splitlines(), ["send-later"])
 
     def test_offline_lines_are_kept(self):
         self.run_("install"); self.say(); FakeNeon.down = True
