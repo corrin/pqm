@@ -32,6 +32,10 @@ union all
 select m.at,jsonb_build_array('prompt',s.id,extract(epoch from m.at)),s.tool,to_jsonb(m)||to_jsonb(s)
 from ai_chats.messages m join ai_chats.sessions s on s.id=m.session_id,bounds where m.at>=a and m.at<b
 union all
+select o.at,jsonb_build_array('outcome',o.id),o.tool,
+       to_jsonb(o)||jsonb_build_object('event','outcome','role','assistant')
+from ai_chats.outcomes o,bounds where o.at>=a and o.at<b
+union all
 select s.at,jsonb_build_array('visit',s.machine,s.source,s.event_id,extract(epoch from s.at)),'chrome',to_jsonb(s)
 from collector.screen s,bounds where s.source like 'chrome/%' and s.at>=a and s.at<b
 union all
