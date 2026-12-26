@@ -70,7 +70,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import io
 import json
 import math
 import re
@@ -170,12 +169,17 @@ class Node:
     rebound: float | None = None  # days for half the recency penalty to wear off, for this branch
 
 
+def table_rows(path: Path):
+    with path.open() as stream:
+        yield from csv.DictReader(stream, delimiter="\t" if path.suffix == ".tsv" else ",")
+
+
 def load_tree(run: Path):
     nodes: dict[str, Node] = {}
-    for r in csv.DictReader(open(run / "projects.tsv"), delimiter="\t"):
+    for r in table_rows(run / "projects.tsv"):
         nodes["p:" + r["id"]] = Node("p:" + r["id"], "root", r["name"], None, set(), None, None, 0, False,
                                      float(r["target"]) if r.get("target") else None)
-    for r in csv.DictReader(open(run / "tasks.tsv"), delimiter="\t"):
+    for r in table_rows(run / "tasks.tsv"):
         m = SCORE_RE.match(r["title"])
         parent = r["parent"] or ("p:" + r["proj"])
         nodes[r["id"]] = Node(r["id"], parent, r["title"], int(m.group(1)) if m else None,
@@ -200,7 +204,7 @@ def load_review(run: Path) -> dict[str, tuple[str, str]]:
     if not p.exists():
         return {}
     out = {}
-    for r in csv.DictReader(open(p), delimiter="\t"):
+    for r in table_rows(p):
         v = (r.get("verdict") or "").strip()
         if v not in REVIEW_VERDICTS:
             raise ValueError(f"review.tsv: task {r.get('id')}: verdict {v!r} is not one of {sorted(REVIEW_VERDICTS)}")
@@ -260,7 +264,7 @@ def logged_minutes(run: Path, start: date, nodes, rest_node: str) -> dict[str, f
     p = run / "timelog.csv"
     if not p.exists():
         return out
-    for row in csv.DictReader(io.StringIO(p.read_text())):
+    for row in table_rows(p):
         d = date.fromisoformat(row["day"][:10])
         if start - timedelta(days=28) <= d < start:
             nid = (row.get("node_id") or "").removeprefix("task:")
@@ -293,7 +297,7 @@ def node_rows(run: Path):
     p = run / "timelog.csv"
     if not p.exists():
         return
-    for row in csv.DictReader(io.StringIO(p.read_text())):
+    for row in table_rows(p):
         node = row.get("node_id") or ""
         if node.startswith("task:"):
             yield date.fromisoformat(row["day"][:10]), float(row["minutes"]), row.get("kind", "work"), node[5:]
