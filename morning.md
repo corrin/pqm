@@ -164,6 +164,9 @@ Verdict, one row per task in `review.tsv` (`id`, `verdict`, `evidence`; evidence
 5. POST the report to the heartbeat URL. On any failure POST to `$PQM_HEARTBEAT_URL/fail`.
 
 ## Todoist rules
+
+- Keep hobby projects in Todoist under Fun projects. Include the `hobby` label, parent IDs and parked rows in tasks.tsv. Use report.hobbies and the latest comments to track progress. A null last_worked means no time logged in the available history. A finished subtask or an AI contribution alone does not finish the hobby. Record a concise next step when the work changes.
+- Honour explicit parking for a hobby and its descendants. Keep them out of bookings, replacement tasks and age-based deletion or parking questions. The morning chat can occasionally suggest a small step on a parked hobby under the rule in chat.md. Mentioning a hobby does not reactivate it.
 - Admin (@@admin_branches_description@@, or the label `admin`) is booked in the evening from 19:00, never in the morning. If the other side is only open in office hours, add the label `daytime`.
 - "* Rest & family" is tracked like any other target, over and under, and every rest slot gets a named thing to do from it. Everything in it is `ongoing`; jobs (book the GP) go in another branch. A timeline row with that task, counts_as `rest`, is what makes the target mean something.
 - `setup` tasks: the planner books the slot on a day off and an "Arrange for Sat" block now. Once it is arranged there's a real event in a calendar, which replaces the slot. If he says nobody can, log nothing and add that date to `setup_skip`.

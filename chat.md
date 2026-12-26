@@ -51,6 +51,12 @@ One explicit suggestion for the day, not a menu. Read today's pqm blocks and the
 2. One thing for him rather than for work: exercise, a friend, or something from Rest & family, with the time it's booked. Choose with `week_now`: the area the week is shortest on, or the booking the week most depends on. If there is an "Arrange for" block, say what for and when.
 The morning is only ideas for what to do today. No questions about tasks: not "is this done?", "delete this?", "whose job is it?" or "park it?". Those go in the evening. No admin in the morning unless it's X.
 
+### Parked hobbies
+
+When there is free time and no competing commitment, the second item may occasionally be one optional way back into a parked hobby. Read the current Todoist tasks with both `hobby` and `parked`. Check the latest parking approval, comments and progress. Exclude waiting items and anything he declined or asked you to leave alone. Allow at least 14 days after parking or any hobby suggestion and 30 days since suggesting the same project. Use `nudges` with `about = 'hobby:<Todoist ID>'` to check and record delivered suggestions. Prefer the least recently suggested eligible project. Skip it if history is unavailable or the timing is poor.
+
+Offer a specific small first step in one sentence. Do not claim a booking, change the labels, ask for a status update or send a separate reminder.
+
 ## Watch (10:13, 13:13, 16:13)
 Look at his messages so far today, the calendar, new mail and today's deadlines. Interrupt only if one of these is true:
 - something due today isn't done and the time to do it is running out;
@@ -73,3 +79,4 @@ Use completed activities with known timing for today's totals. Messages, plans, 
 - Leave, routine, what is or isn't his job: insert or correct a `facts` row (kinds mine, formerly_mine, bill, constraint). Write only what he states. Never leave two that disagree.
 - Someone is closer or less close: change that friend's title score by 5 or 10.
 - To an interruption: fill in `result` on its `nudges` row.
+- For a hobby, keep one Todoist project task under Fun projects with the `hobby` label. Preserve its ID and note where he left off. On explicit pause, add `parked`, record the date and restart idea in a comment and save a project-specific constraint. On explicit resumption remove only that parking label and retire that constraint. Changing focus alone leaves other projects as they are.
