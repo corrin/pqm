@@ -10,8 +10,18 @@ import claude_web as web
 class ClaudeReview(unittest.TestCase):
     def test_auckland_window(self):
         for utc, day in [('2026-12-22T16:11Z',None),('2026-12-22T16:12Z','2026-12-22'),
-                         ('2026-12-22T16:45Z',None),('2026-06-11T17:20Z','2026-06-11')]:
+                         ('2026-12-22T16:45Z','2026-12-22'),('2026-12-22T16:55Z',None),
+                         ('2026-06-11T17:20Z','2026-06-11')]:
             self.assertEqual(web.due_day(datetime.fromisoformat(utc)),day)
+
+    def test_background_press_requires_one_matching_draft_and_button(self):
+        editor = dict(AXRole='AXTextArea', AXValue='review yesterday')
+        send = dict(AXRole='AXButton', AXDescription='Send message', AXEnabled=True)
+        area = dict(AXChildren=[editor,send])
+        self.assertIs(web.verified_send(area,'review yesterday',dict.get), send)
+        self.assertIsNone(web.verified_send(area,'review today',dict.get))
+        area['AXChildren'].append(send)
+        self.assertIsNone(web.verified_send(area,'review yesterday',dict.get))
 
     def test_shared_prompt(self):
         prompt = web.review_prompt(Path('chat_review.md').read_text(encoding='utf8'),date(2026,12,20))

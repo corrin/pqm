@@ -12,7 +12,7 @@ from collector import ROOT, Writer, neon_row
 
 def due_day(now):
     nz = now.astimezone(ZoneInfo("Pacific/Auckland"))
-    if nz.hour == 5 and 12 <= nz.minute < 45:
+    if nz.hour == 5 and 12 <= nz.minute < 55:
         return (nz.date() - timedelta(days=1)).isoformat()
 
 
@@ -61,9 +61,29 @@ def review_prompt(template, day):
             .replace('YYYY-MM-DD',day.isoformat()))
 
 
+def verified_send(area, prompt, attr):
+    stack = [area]
+    editors, buttons = [], []
+    for _ in range(2000):
+        if not stack:
+            break
+        node = stack.pop()
+        role = attr(node, 'AXRole')
+        if role == 'AXTextArea':
+            editors.append(str(attr(node, 'AXValue') or ''))
+        if role == 'AXButton' and attr(node, 'AXEnabled'):
+            label = attr(node, 'AXDescription') or attr(node, 'AXTitle')
+            if label in ('Send', 'Send message'):
+                buttons.append(node)
+        stack.extend(attr(node, 'AXChildren') or [])
+    if not stack and len(editors)==len(buttons)==1 and editors[0].split()==prompt.split():
+        return buttons[0]
+
+
 def run(day):
     from AppKit import NSRunningApplication
     from ApplicationServices import AXUIElementCreateApplication, AXUIElementSetAttributeValue
+    from ApplicationServices import AXUIElementPerformAction
     from Quartz import CGEventCreateKeyboardEvent, CGEventPostToPid
     from wechat import attr
 
@@ -84,8 +104,8 @@ def run(day):
     for _ in range(90):
         time.sleep(1)
         editor = attr(app,'AXFocusedUIElement')
-        window = attr(app,'AXFocusedWindow')
-        if not window or not chrome.isActive():
+        window = attr(app,'AXFocusedWindow') or attr(app,'AXMainWindow')
+        if not window:
             continue
         stack = [window]
         for _ in range(2000):
@@ -105,10 +125,12 @@ def run(day):
             if path=='chat' and pressed and window == sent_window:
                 print(day,'ConversationOpened',flush=True)
                 return 0
-            if path!='new' or pressed or not editor or attr(editor,'AXRole')!='AXTextArea':
+            if path!='new' or pressed:
                 break
-            value = str(attr(editor,'AXValue') or '')
-            if ''.join(value.split()) != ''.join(prompt.split()):
+            button = verified_send(node, prompt, attr)
+            value = str(attr(editor,'AXValue') or '') if editor else ''
+            if not button and not (chrome.isActive() and editor and attr(editor,'AXRole')=='AXTextArea'
+                                   and ''.join(value.split()) == ''.join(prompt.split())):
                 print(day,'DraftPending',len(value),len(prompt),flush=True)
                 break
             marker = ROOT/('claude-send-'+day)
@@ -116,8 +138,12 @@ def run(day):
                 f.write(str(time.time()))
             sent_window = window
             pressed = True
-            for down in (True,False):
-                CGEventPostToPid(pid,CGEventCreateKeyboardEvent(None,36,down))
+            if button:
+                if AXUIElementPerformAction(button,'AXPress'):
+                    raise RuntimeError('SubmitUnconfirmed')
+            else:
+                for down in (True,False):
+                    CGEventPostToPid(pid,CGEventCreateKeyboardEvent(None,36,down))
             print(day,'ReturnSent',flush=True)
             break
     raise RuntimeError('SubmitUnconfirmed' if pressed else

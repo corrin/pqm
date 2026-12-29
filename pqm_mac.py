@@ -17,6 +17,14 @@ def window(name, now):
     return int((now.timestamp()/60-offset)//minutes)
 
 
+def retry_delay(name, now):
+    if name == "facebook":
+        return 30
+    if name in ("imports","strava","claude"):
+        return 300 if now.astimezone().hour == 5 else None
+    return 300
+
+
 def serve():
     from claude_web import due_day
     import fcntl
@@ -40,8 +48,9 @@ def serve():
             if proc:
                 del children[name]
                 print(now.isoformat(),name,"exit",proc.returncode,flush=True)
-                if proc.returncode and name not in ("imports","strava","claude"):
-                    retry[name] = time.monotonic()+300
+                delay = retry_delay(name,now)
+                if proc.returncode and delay is not None:
+                    retry[name] = time.monotonic()+delay
                     last.pop(name,None)
             if time.monotonic() < retry.get(name,0):
                 continue
