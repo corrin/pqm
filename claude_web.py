@@ -43,7 +43,7 @@ def collect(day):
                 error = 'ClaudeReceiptMissing'
         except RuntimeError as exc:
             error = str(exc) if str(exc) in ('ProfileUnavailable','SubmitUnconfirmed',
-                    'SignInRequired','DraftUnavailable') else type(exc).__name__
+                    'SignInRequired','DraftUnavailable','WindowUnavailable','PageUnavailable') else type(exc).__name__
         except Exception as exc:
             error = type(exc).__name__
         print(day,'review',error or 'ok',flush=True)
@@ -80,6 +80,26 @@ def verified_send(area, prompt, attr):
         return buttons[0]
 
 
+def claude_pages(app, attr):
+    windows = []
+    for window in [attr(app, 'AXFocusedWindow'), attr(app, 'AXMainWindow'),
+                   *(attr(app, 'AXWindows') or [])]:
+        if window and window not in windows:
+            windows.append(window)
+    for window in windows:
+        stack = [window]
+        for _ in range(2000):
+            if not stack:
+                break
+            node = stack.pop()
+            if attr(node,'AXRole') != 'AXWebArea':
+                stack.extend(attr(node,'AXChildren') or [])
+                continue
+            url = urlsplit(str(attr(node,'AXURL') or ''))
+            if url.scheme=='https' and url.netloc=='claude.ai':
+                yield window,node,url.path.strip('/').partition('/')[0]
+
+
 def run(day, *, check_only=False):
     from AppKit import NSRunningApplication
     from ApplicationServices import AXUIElementCreateApplication, AXUIElementSetAttributeValue
@@ -88,7 +108,7 @@ def run(day, *, check_only=False):
     from wechat import attr
 
     target = date.fromisoformat(day)
-    prompt = 'PQM draft check' if check_only else review_prompt((ROOT/'chat_review.md').read_text(),target)
+    prompt = f'PQM draft check {time.time_ns()}' if check_only else review_prompt((ROOT/'chat_review.md').read_text(),target)
     profile = ROOT/'ai-profile'
     subprocess.run(['open','-na','Google Chrome','--args','--user-data-dir='+str(profile),
                     '--no-first-run','--no-default-browser-check',
@@ -101,44 +121,36 @@ def run(day, *, check_only=False):
     app = AXUIElementCreateApplication(pid)
     AXUIElementSetAttributeValue(app,'AXEnhancedUserInterface',True)
     pressed = False
-    last = ''
+    seen = set()
+    reason = 'WindowUnavailable'
     for _ in range(90):
         time.sleep(1)
         editor = attr(app,'AXFocusedUIElement')
-        window = attr(app,'AXFocusedWindow') or attr(app,'AXMainWindow')
-        if not window:
-            continue
-        stack = [window]
-        for _ in range(2000):
-            if not stack:
-                break
-            node = stack.pop()
-            if attr(node,'AXRole') != 'AXWebArea':
-                stack.extend(attr(node,'AXChildren') or [])
-                continue
-            url = urlsplit(str(attr(node,'AXURL') or ''))
-            if url.scheme!='https' or url.netloc!='claude.ai':
-                continue
-            path = url.path.split('/')[1]
-            if path != last:
-                last = path
+        focused = attr(app,'AXFocusedWindow')
+        if reason == 'WindowUnavailable' and (focused or attr(app,'AXWindows') or attr(app,'AXMainWindow')):
+            reason = 'PageUnavailable'
+        for window,node,path in claude_pages(app, attr):
+            if path not in seen:
+                seen.add(path)
                 print(day,'page',path if path in ('new','chat','login') else 'other',flush=True)
             if path=='chat' and pressed and window == sent_window:
                 print(day,'ConversationOpened',flush=True)
                 return 0
+            if path=='login' and 'new' not in seen:
+                reason = 'SignInRequired'
             if path!='new' or pressed:
-                break
+                continue
+            reason = 'DraftUnavailable'
             button = verified_send(node, prompt, attr)
             if check_only:
                 if button:
                     print('VerifiedSendButton',flush=True)
                     return 0
-                break
+                continue
             value = str(attr(editor,'AXValue') or '') if editor else ''
-            if not button and not (chrome.isActive() and editor and attr(editor,'AXRole')=='AXTextArea'
+            if not button and not (window == focused and chrome.isActive() and editor and attr(editor,'AXRole')=='AXTextArea'
                                    and ''.join(value.split()) == ''.join(prompt.split())):
-                print(day,'DraftPending',len(value),len(prompt),flush=True)
-                break
+                continue
             marker = ROOT/('claude-send-'+day)
             with marker.open('x') as f:
                 f.write(str(time.time()))
@@ -152,5 +164,4 @@ def run(day, *, check_only=False):
                     CGEventPostToPid(pid,CGEventCreateKeyboardEvent(None,36,down))
             print(day,'ReturnSent',flush=True)
             break
-    raise RuntimeError('SubmitUnconfirmed' if pressed else
-                       'SignInRequired' if last=='login' else 'DraftUnavailable')
+    raise RuntimeError('SubmitUnconfirmed' if pressed else reason)
