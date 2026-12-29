@@ -44,13 +44,13 @@ with bounds as (
    order by received_at desc limit 1
  ) h on true
  union all
- select p.label, a.coverage='complete' and r.coverage='complete'
+ select p.label, a.coverage='complete' and a.outcome in ('stored','replay') and r.coverage='complete'
     and not exists (select from jsonb_array_elements(r.items) item
                     where item->>'basis' is distinct from 'conversation' or not (item ? 'body'))
  from (values ('chatgpt','ChatGPT'),('claude','Claude Web')) p(provider,label)
  cross join bounds b left join public.chat_reviews r on r.provider=p.provider and r.day=b.day
  left join lateral (
-   select coverage from public.chat_review_attempts where provider=p.provider and day=b.day
+   select coverage,outcome from public.chat_review_attempts where provider=p.provider and day=b.day
    order by attempted_at desc limit 1
  ) a on true
  union all
