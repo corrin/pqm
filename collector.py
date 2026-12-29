@@ -234,6 +234,13 @@ def hook_error(tool, path, end):
 
 def check_hooks(writer, end):
     import chatlog
+    if (chatlog.SPOOL.exists() or any(chatlog.DATA.glob('sending-*.jsonl'))) and chatlog.take_lock():
+        try:
+            chatlog.flush()
+        except Exception as exc:
+            print(type(exc).__name__, flush=True)
+        finally:
+            chatlog.LOCK.unlink(missing_ok=True)
     paths = {tool: path for tool, path, _ in chatlog.hook_files()}
     failed = False
     for tool, label in [('codex', 'Codex'), ('claude-code', 'Claude Code')]:

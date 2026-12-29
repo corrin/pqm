@@ -18,6 +18,19 @@ from workouts import workouts
 
 
 class Collection(unittest.TestCase):
+    def test_scheduled_upload_without_another_prompt(self):
+        import chatlog
+        from collector import check_hooks
+        with tempfile.TemporaryDirectory() as directory, patch('collector.hook_error', return_value=None), \
+                patch.object(chatlog, 'send', return_value=1) as send:
+            root = Path(directory)
+            with patch.multiple(chatlog, DATA=root, SPOOL=root/'spool.jsonl', LOCK=root/'sender.lock'):
+                queue = root/'sending-1.jsonl'
+                queue.write_text('{"tool":"codex"}\n')
+                check_hooks(Mock(), START)
+                send.assert_called_once_with([{'tool':'codex'}])
+                self.assertFalse(queue.exists())
+                self.assertFalse(chatlog.LOCK.exists())
     def test_hook_health_when_idle_missing_or_backlogged(self):
         import sys
         import chatlog
