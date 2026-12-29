@@ -8,6 +8,29 @@ import claude_web as web
 
 
 class ClaudeReview(unittest.TestCase):
+    def test_cleanup_only_single_tab_test_windows(self):
+        press = MagicMock(return_value=0)
+        editor = dict(AXRole='AXTextArea', AXValue='PQM draft check 123')
+        area = dict(AXRole='AXWebArea', AXURL='https://claude.ai/new', AXChildren=[
+            editor, dict(AXRole='AXButton', AXEnabled=True, AXDescription='Send')])
+        group = dict(AXRole='AXTabGroup', AXTabs=[{},{}])
+        window = dict(AXChildren=[area,group], AXCloseButton='close')
+        app = dict(AXWindows=[window])
+        web.close_test_drafts(app, dict.get, press)
+        group['AXTabs'] = [{}]
+        editor['AXValue'] += ' my edits'
+        web.close_test_drafts(app, dict.get, press)
+        press.assert_not_called()
+        editor['AXValue'] = 'PQM draft check 123'
+        web.close_test_drafts(app, dict.get, press)
+        press.assert_called_once_with('close','AXPress')
+        press.reset_mock()
+        control = dict(AXRole='AXButton',AXDescription='Close tab')
+        del group['AXTabs']
+        group['AXChildren'] = [{},dict(AXSubrole='AXTabButton', AXSelected=True, AXChildren=[control])]
+        web.close_test_drafts(app, dict.get, press)
+        press.assert_called_once_with(control,'AXPress')
+
     def test_draft_check_cannot_submit(self):
         ax, quartz, chrome = MagicMock(), MagicMock(), MagicMock()
         area = dict(AXRole='AXWebArea', AXURL='https://claude.ai/new', AXChildren=[

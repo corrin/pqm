@@ -1,5 +1,6 @@
 """Drive the dedicated Claude Chrome profile through macOS Accessibility."""
 import os
+import re
 import subprocess
 import time
 from datetime import UTC, date, datetime, timedelta
@@ -66,7 +67,7 @@ def review_prompt(template, day):
             .replace('YYYY-MM-DD',day.isoformat()))
 
 
-def verified_send(area, prompt, attr):
+def draft_controls(area, attr):
     stack = [area]
     editors, buttons = [], []
     for _ in range(2000):
@@ -81,8 +82,45 @@ def verified_send(area, prompt, attr):
             if label in ('Send', 'Send message'):
                 buttons.append(node)
         stack.extend(attr(node, 'AXChildren') or [])
-    if not stack and len(editors)==len(buttons)==1 and editors[0].split()==prompt.split():
-        return buttons[0]
+    if not stack and len(editors)==len(buttons)==1:
+        return editors[0], buttons[0]
+    return '', None
+
+
+def verified_send(area, prompt, attr):
+    value, button = draft_controls(area, attr)
+    if value.split()==prompt.split():
+        return button
+
+
+def close_test_drafts(app, attr, press):
+    for window, area, path in list(claude_pages(app, attr)):
+        if path != 'new':
+            continue
+        value, button = draft_controls(area, attr)
+        if not button or not re.fullmatch(r'PQM draft check(?: [0-9]+)?', value.strip()):
+            continue
+        stack, tabs = [window], []
+        while stack:
+            node = stack.pop()
+            role = attr(node,'AXRole')
+            if role == 'AXTabGroup':
+                tabs.extend(attr(node,'AXTabs') or attr(node,'AXChildren') or [])
+            elif role != 'AXWebArea':
+                stack.extend(attr(node,'AXChildren') or [])
+        close = attr(window,'AXCloseButton') if len(tabs)==1 else None
+        selected = [tab for tab in tabs if attr(tab,'AXSubrole')=='AXTabButton'
+                    and attr(tab,'AXSelected')]
+        if len(selected)==1:
+            buttons = [child for child in attr(selected[0],'AXChildren') or []
+                       if attr(child,'AXRole')=='AXButton' and
+                       attr(child,'AXDescription') in ('Close','Close tab')]
+            if len(buttons)==1:
+                close = buttons[0]
+        if close and verified_send(area, value, attr):
+            print('Test tab close', press(close,'AXPress'), flush=True)
+        else:
+            print('Kept test window, tabs', len(tabs), flush=True)
 
 
 def claude_pages(app, attr):
@@ -150,6 +188,8 @@ def run(day, *, check_only=False):
             if check_only:
                 if button:
                     print('VerifiedSendButton',flush=True)
+                    print('Profile windows',len(attr(app,'AXWindows') or []),flush=True)
+                    close_test_drafts(app, attr, AXUIElementPerformAction)
                     return 0
                 continue
             value = str(attr(editor,'AXValue') or '') if editor else ''
