@@ -3,6 +3,7 @@ from email.message import EmailMessage
 from email.utils import format_datetime
 from io import BytesIO
 import imaplib
+import os
 import json
 from pathlib import Path
 from socketserver import StreamRequestHandler, TCPServer
@@ -70,9 +71,37 @@ class ExportInbox(StreamRequestHandler):
 
 
 class ExportTest(unittest.TestCase):
+    def test_setup_verifies_before_replacing_and_binds_credentials(self):
+        cfg = dict(mailbox="test@gmail.com", imap_host="imap.gmail.com")
+        with TemporaryDirectory() as d, patch.object(export,"ROOT",Path(d)), \
+                patch.object(export,"getpass",return_value="test only"), \
+                patch.object(export,"connect_imap") as connect, patch("builtins.print") as output:
+            client = connect.return_value
+            client.__enter__.return_value = client
+            client.select.return_value = ("OK", [])
+            client.response.side_effect = [("UIDNEXT",[b"10"]),("UIDVALIDITY",[b"1"])]
+            client.uid.return_value = ("OK",[b"9"])
+            self.assertEqual(export.gmail_check(cfg["mailbox"],setup=True),0)
+            self.assertEqual(export.mail_password(cfg),"testonly")
+            for other in (dict(cfg,mailbox="other"),dict(cfg,imap_host="example.org")):
+                with self.assertRaisesRegex(export.ExportError,"AccountMismatch"):
+                    export.mail_password(other)
+            client.login.side_effect = imaplib.IMAP4.error("mail failed")
+            with patch.object(export,"getpass",return_value="rejected"):
+                self.assertEqual(export.gmail_check(cfg["mailbox"],setup=True),1)
+            self.assertEqual(export.mail_password(cfg),"testonly")
+            self.assertNotIn("testonly",str(output.call_args_list))
+            self.assertNotIn("rejected",str(output.call_args_list))
+            if os.name=="posix":
+                path = Path(d)/"claude-mail.json"
+                self.assertEqual(path.stat().st_mode & 0o777,0o600)
+                path.chmod(0o644)
+                with self.assertRaisesRegex(export.ExportError,"CredentialUnavailable"):
+                    export.mail_password(cfg)
+
     def test_gmail_check_reads_no_messages(self):
         with patch.object(export,"connect_imap") as connect, \
-                patch.object(export,"keychain_password",return_value="fixture"), \
+                patch.object(export,"mail_password",return_value="fixture"), \
                 patch("builtins.print") as output:
             mail_client = connect.return_value
             mail_client.__enter__.return_value = mail_client
@@ -217,8 +246,9 @@ class ExportTest(unittest.TestCase):
                        mailbox="test@gmail.com", imap_host="imap.gmail.com")
             marker = Path(d)/"request"
             archive = Path(d)/"export.zip"
+            export.save_private(Path(d)/"claude-mail.json", dict(cfg,password="fixture"))
             with TCPServer(("127.0.0.1",0), ExportInbox) as server, \
-                    patch.object(export,"keychain_password",return_value="fixture"), \
+                    patch.object(export,"ROOT",Path(d)), \
                     patch.object(export,"connect_imap",side_effect=lambda host:
                                  imaplib.IMAP4(*server.server_address,timeout=10)):
                 Thread(target=server.handle_request,daemon=True).start()

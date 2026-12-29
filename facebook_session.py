@@ -1,11 +1,10 @@
 """Dedicated local Chrome sign-in for the PQM Messenger listener."""
 import os
 import sys
-from pathlib import Path
 from time import monotonic
 from urllib.parse import urlsplit
 
-ROOT = Path.home()/".pqm-activity"
+from pqm_runtime import ROOT
 PROFILE = ROOT/"facebook-profile"
 
 

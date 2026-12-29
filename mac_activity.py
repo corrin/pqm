@@ -16,6 +16,7 @@ import typedstream
 
 from activity import DATA, collect
 from collector import HOST, START
+from pqm_runtime import config as collector_config
 from source_text import wording
 
 LIB = Path.home() / "Library"
@@ -126,7 +127,7 @@ def main():
     INTERACTIVE = args.authorize
     lock = (DATA/"collector.lock").open("a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    config = json.loads((DATA/"config.json").read_text())
+    config = collector_config()
     target = urlsplit(config["key"])
     if (target.hostname != HOST
             or target.username != "chat_writer" or target.path != "/neondb"):

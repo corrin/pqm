@@ -9,7 +9,7 @@ from ApplicationServices import (AXIsProcessTrustedWithOptions, AXUIElementCopyA
     AXUIElementCopyAttributeValue, AXUIElementCreateApplication, AXUIElementSetMessagingTimeout,
     kAXTrustedCheckOptionPrompt)
 
-ROOT = Path.home()/".pqm-activity"
+from pqm_runtime import ROOT
 BUNDLE = "com.tencent.xinWeChat"
 LISTS = {"chat_message_list","session_list"}
 

@@ -3,11 +3,10 @@ import json
 import os
 from datetime import datetime, timedelta
 from itertools import batched
-from pathlib import Path
 
 from collector import START, neon_row
 
-DATA = Path.home()/".pqm-activity"
+from pqm_runtime import ROOT as DATA
 STATE_FILE = "activity-state.json"
 
 

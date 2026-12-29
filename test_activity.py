@@ -49,7 +49,7 @@ class Activity(unittest.TestCase):
                    from_="Jo", to=[], cc=[], sent=False, subject="Hello", snippet=None)
         client = httpx.Client(transport=httpx.MockTransport(api))
         with (patch.object(mail_import, "HOST", host),
-              patch.object(mail_import, "read", return_value=config),
+              patch.object(mail_import, "config", return_value=config),
               patch("mail_import.httpx.Client", return_value=client) as factory):
             with self.assertRaises(ValueError):
                 mail_import.upload([row])

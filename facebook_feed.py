@@ -14,7 +14,8 @@ import httpx
 
 from activity import send
 from source_text import wording
-from collector import ROOT, START, Writer, read
+from collector import ROOT, START, Writer
+from pqm_runtime import config
 from facebook_session import session
 
 
@@ -99,7 +100,7 @@ def report(writer, count, error):
 
 def listen(writer, client):
     from fbchat_v2._messaging._listening_e2ee import listeningE2EEEvent
-    cfg = read(ROOT/"config.json")
+    cfg = config()
     queue = ROOT/"facebook-pending.db"
     with closing(sqlite3.connect(queue)) as db:
         db.execute("create table if not exists pending(payload text not null)")

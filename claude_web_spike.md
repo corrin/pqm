@@ -104,12 +104,14 @@ These checks do not establish unattended retrieval.
    `"/Applications/PQM Collector.app/Contents/MacOS/PQM Collector" --claude-export-login`.
    Sign in to the correct account and close the tab. The profile at
    `~/.pqm-activity/claude-export-profile` contains session data.
-3. Store the IMAP app password in the login Keychain as a generic password
-   with service `PQM Claude IMAP` and account equal to the mailbox address.
-   For personal Gmail use `imap.gmail.com`. Test from the Mac with
-   `"/Applications/PQM Collector.app/Contents/MacOS/PQM Collector" --claude-gmail-check your-address@gmail.com`.
+3. Run the collector with `--claude-gmail-setup your-address@gmail.com`
+   in an interactive terminal. The hidden prompt takes a Gmail app password.
+   Only a successful login and read-only search replace `claude-mail.json`
+   in the collector data directory. This plaintext file is owner-only on
+   Linux and macOS. It binds the password to the account and IMAP host.
+   Test with `--claude-gmail-check your-address@gmail.com`.
    Expect `ClaudeGmailReady` before requesting a live export. This checks
-   TLS, Keychain access, login, read-only INBOX selection and UID search
+   TLS, credential access, login, read-only INBOX selection and UID search
    without fetching messages or creating an export.
    The job opens INBOX read-only over verified TLS. Use a dedicated mailbox
    for export mail where possible. The credential itself may grant broader access.
@@ -126,8 +128,8 @@ These checks do not establish unattended retrieval.
 {
   "account_uuid": "replace-with-enrolled-account-uuid",
   "automation_permitted": false,
-  "imap_host": "imap.example.org",
-  "mailbox": "exports@example.org",
+  "imap_host": "imap.gmail.com",
+  "mailbox": "your-address@gmail.com",
   "sender": "mail.anthropic.com",
   "export_code_subject": "Your Claude confirmation code"
 }

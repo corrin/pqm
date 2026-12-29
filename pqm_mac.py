@@ -98,9 +98,9 @@ def serve():
 def main():
     os.umask(0o077)
     args = sys.argv[1:]
-    if len(args)==2 and args[0]=='--claude-gmail-check':
+    if len(args)==2 and args[0] in ('--claude-gmail-check','--claude-gmail-setup'):
         from claude_export import gmail_check
-        return gmail_check(args[1])
+        return gmail_check(args[1], setup=args[0]=='--claude-gmail-setup')
     if args == ['--claude-export-login']:
         from claude_export import login
         return login(ROOT)
@@ -149,11 +149,12 @@ def main():
         finally:
             report()
             import mac_contacts, httpx
-            from collector import Writer, read
+            from collector import Writer
+            from pqm_runtime import config
             with httpx.Client(timeout=30,trust_env=False) as client:
                 at = datetime.now(UTC).isoformat()
                 try:
-                    count = mac_contacts.upload(client,read(ROOT/"config.json"))
+                    count = mac_contacts.upload(client,config())
                 except Exception as exc:
                     Writer(client).send("contacts","Contacts","scan",[None,at,0,type(exc).__name__])
                     raise

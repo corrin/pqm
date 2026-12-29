@@ -16,9 +16,9 @@ from uuid import uuid4
 import httpx
 from source_text import wording
 from pqm_profile import PROFILE
+from pqm_runtime import ROOT, config as collector_config
 
 MAC = sys.platform == 'darwin'
-ROOT = Path.home() / ('.pqm-activity' if MAC else '.chatlog-data')
 START = datetime.fromisoformat('2026-12-15T00:00:00+13:00')
 CHROME = datetime(1601, 1, 1, tzinfo=UTC)
 APPLE = datetime(2001, 1, 1, tzinfo=UTC)
@@ -50,7 +50,7 @@ def neon_row(client, key, query, params):
 
 class Writer:
     def __init__(self, client):
-        config = read(ROOT / 'config.json')
+        config = collector_config()
         self.client = client
         self.machine = machine_id()
         self.computer = config['computer']

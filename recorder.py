@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from pqm_profile import PROFILE
+from pqm_runtime import private_text
 from collector import MAC, ROOT, START, read
 
 
@@ -14,7 +15,7 @@ class Recorder:
     def __init__(self, client):
         self.client = client
         endpoint = ROOT/'ha-endpoint'
-        self.url = (endpoint.read_text().strip() if MAC else
+        self.url = (private_text(endpoint).strip() if MAC or endpoint.exists() else
                     read(Path.home()/'.claude.json')['mcpServers']['home-assistant']['url'])
         if urlsplit(self.url).hostname not in PROFILE.get("recorder_hosts", []):
             raise ValueError('unexpected recorder')

@@ -5,7 +5,7 @@ from pathlib import Path
 from subprocess import check_output, run
 from tempfile import TemporaryDirectory
 
-ROOT = Path.home()/".pqm-activity"
+from pqm_runtime import ROOT
 
 
 def checkout(directory, repository, tag, commit):

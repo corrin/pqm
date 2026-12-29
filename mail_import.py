@@ -5,7 +5,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from collector import HOST, ROOT, neon_row, read
+from collector import HOST, neon_row
+from pqm_runtime import config
 from source_text import wording
 
 
@@ -24,7 +25,7 @@ def email_batch(rows):
 
 
 def upload(rows):
-    key = read(ROOT/"config.json")["key"]
+    key = config()["key"]
     url = urlsplit(key)
     if (url.hostname,url.username,url.path)!=(HOST,"chat_writer","/neondb"):
         raise ValueError("Unexpected destination")

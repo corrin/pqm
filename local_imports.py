@@ -14,7 +14,8 @@ import httpx
 
 from activity import send
 from source_text import wording
-from collector import APPLE, ROOT, START, Writer, read
+from collector import APPLE, ROOT, START, Writer
+from pqm_runtime import config
 
 WHATSAPP = Path.home()/"Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite"
 
@@ -102,7 +103,7 @@ def ingest(client, cfg, rows):
 
 def main():
     os.umask(0o077)
-    cfg = read(ROOT/"config.json")
+    cfg = config()
     now = datetime.now(UTC)
     failed = False
     with httpx.Client(timeout=60,trust_env=False) as client:

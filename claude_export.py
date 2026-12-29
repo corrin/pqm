@@ -9,7 +9,8 @@ import json
 import os
 import re
 import ssl
-import subprocess
+import warnings
+from getpass import getpass, GetPassWarning
 import time
 from urllib.parse import urlsplit
 from zipfile import is_zipfile
@@ -18,6 +19,7 @@ import certifi
 
 from claude_export_probe import read_chats, review_items
 from collector import neon_row
+from pqm_runtime import ROOT, private_text, save_private
 
 
 SETTINGS = "https://claude.ai/new#settings/data-privacy-controls/export-data"
@@ -89,21 +91,26 @@ def connect_imap(host):
     return imaplib.IMAP4_SSL(host, ssl_context=context, timeout=20)
 
 
-def keychain_password(address):
+def mail_password(cfg):
     try:
-        return subprocess.check_output(
-            ["/usr/bin/security","find-generic-password","-s","PQM Claude IMAP",
-             "-a",address,"-w"], timeout=10, stderr=subprocess.DEVNULL).decode().rstrip("\r\n")
-    except (subprocess.SubprocessError, OSError):
-        raise ExportError("ClaudeMailKeychainUnavailable") from None
+        saved = json.loads(private_text(ROOT/"claude-mail.json"))
+        if (saved["mailbox"],saved["imap_host"]) != (cfg["mailbox"],cfg["imap_host"]):
+            raise ExportError("ClaudeMailAccountMismatch")
+        if not isinstance(saved["password"],str) or not saved["password"]:
+            raise ExportError("ClaudeMailPasswordMissing")
+        return saved["password"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ExportError("ClaudeMailCredentialUnavailable") from None
 
 
-def mailbox(cfg):
+def mailbox(cfg, password=None):
     if cfg["mailbox"].lower().endswith("@gmail.com") and cfg["imap_host"] != "imap.gmail.com":
         raise ExportError("ClaudeGmailHost")
+    if password is None:
+        password = mail_password(cfg)
     mail = connect_imap(cfg["imap_host"])
     try:
-        mail.login(cfg["mailbox"], keychain_password(cfg["mailbox"]))
+        mail.login(cfg["mailbox"], password)
         if mail.select("INBOX", readonly=True)[0] != "OK":
             raise ExportError("ClaudeInboxUnavailable")
         return mail
@@ -112,15 +119,25 @@ def mailbox(cfg):
         raise
 
 
-def gmail_check(address):
+def gmail_check(address, *, setup=False):
     """Exercise the scheduled job's connection and search without fetching message bodies."""
     try:
-        with mailbox(dict(imap_host="imap.gmail.com", mailbox=address)) as mail:
+        cfg = dict(imap_host="imap.gmail.com", mailbox=address)
+        password = None
+        if setup:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", GetPassWarning)
+                password = getpass("Gmail app password: ").replace(" ","")
+            if not password:
+                raise ExportError("ClaudeMailPasswordMissing")
+        with mailbox(cfg, password) as mail:
             cursor = int(mail.response("UIDNEXT")[1][0])
             int(mail.response("UIDVALIDITY")[1][0])
             status, _ = mail.uid("SEARCH", None, "UID", f"{cursor}:*", "FROM", '"'+CLAUDE_MAIL+'"')
             if status != "OK":
                 raise ExportError("ClaudeMailSearch")
+            if setup:
+                save_private(ROOT/"claude-mail.json",dict(cfg,password=password))
             print("ClaudeGmailReady", mail.sock.version())
             return 0
     except ExportError as exc:

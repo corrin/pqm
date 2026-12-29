@@ -1,12 +1,16 @@
 """Read the local deployment profile and prepare private SQL and scheduled prompts."""
 import json
+import os
 from pathlib import Path
 import re
 import sys
+from pqm_runtime import ROOT as DATA
 
 ROOT = Path(__file__).resolve().parent
-PRIVATE = (Path.home() / ".pqm-activity" if getattr(sys, "frozen", False)
-           else ROOT / "private")
+PRIVATE = ROOT / "private"
+if __name__ != "__main__" and (getattr(sys, "frozen", False) or os.environ.get("PQM_DATA_DIR")
+                               or (DATA/"profile.json").is_file()):
+    PRIVATE = DATA
 PATH = PRIVATE / "profile.json"
 
 
