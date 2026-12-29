@@ -11,7 +11,7 @@ with bounds as (
  values ('apple','SMS / iMessage / RCS',90), ('calls','Phone',90),
  ('signal','Signal',90), ('whatsapp','WhatsApp',60), ('contacts','Contacts',90),
  ('facebook','Facebook Messenger',15), ('wechat','WeChat',60),
- ('discord','Discord export',1440), ('strava','Strava',840),
+ ('discord','Discord export',1440),
  ('codex','Codex',1440), ('claude-code','Claude Code',1440),
  ('claude-web','Claude Web',1500)
 ), checks as (
@@ -19,6 +19,13 @@ with bounds as (
    now() - make_interval(mins => r.minutes) and now() + interval '5 minutes'
    and (h.last_success at time zone 'Pacific/Auckland')::date > b.day as ok
  from required r cross join bounds b left join collector.health h using(source)
+ union all
+ select 'Strava', exists (
+   select from collector.health h cross join bounds b
+   where h.source in ('strava','strava-chrome') and h.error is null
+     and (h.last_success at time zone 'Pacific/Auckland')::date > b.day
+     and h.last_success <= now() + interval '5 minutes'
+ )
  union all
  select 'Windows foreground', f.error is null and f.latest_event >= w.until_at - interval '24 hours'
     and f.last_success between

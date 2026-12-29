@@ -16,6 +16,14 @@ begin
  if (select report from runs) is distinct from E'🟢 All collectors successful.\nPlan' then
    raise exception 'Expected green, got %', pg_temp.integration_line();
  end if;
+ update health set error='SessionExpiredError' where source='strava';
+ if pg_temp.integration_line() <> '🔴 Collection failed — Strava' then
+   raise exception 'Missing Strava failure';
+ end if;
+ insert into health values ('strava-chrome',1,null,now(),now(),now());
+ if pg_temp.integration_line() <> '🟢 All collectors successful.' then
+   raise exception 'Missing verified extension sync';
+ end if;
  update health set error='Offline' where source in ('facebook','chrome/Default');
  update health set last_success=now()-interval '2 hours' where source='calls';
  delete from health where source='apple';
