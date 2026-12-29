@@ -58,7 +58,9 @@ def window(name, now):
 def retry_delay(name, now):
     if name == "facebook":
         return 30
-    if name in ("imports","strava","claude"):
+    if name == "claude":
+        return 300 if now.astimezone(NZ).hour == 5 else 900
+    if name in ("imports","strava"):
         return 300 if now.astimezone(NZ).hour == 5 else None
     return 300
 

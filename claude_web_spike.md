@@ -161,7 +161,10 @@ receipt leaves a count and account marker and removes the staged downloads.
 Failures can leave sensitive archives or temporary files. Keep this directory
 private. If a request is interrupted before verification, inspect its status
 before retiring its pending marker. Links may be single-use and expire after
-24 hours. Rerun the dated job for late mail outside the scheduled window.
+24 hours. The scheduled job starts between 05:12 and 05:55 Auckland time.
+Pending exports retry through the evening until Auckland midnight. Mail
+polling on retries runs before opening a browser. For later arrivals use
+the dated job.
 Do not run overlapping exports from the same mailbox.
 
 The scheduled job reports `ClaudePartial` even after a successful upload.

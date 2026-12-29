@@ -322,11 +322,11 @@ def fetch(root, day, cfg, pending, archive):
         raise ExportError("ClaudeAutomationPermissionRequired")
     if cfg["sender"] != CLAUDE_MAIL and not re.fullmatch(r"[\w.+-]+@(?:anthropic\.com|claude\.ai)", cfg["sender"]):
         raise ExportError("ClaudeMailSender")
+    link = None
+    if not archive.exists() and pending.exists():
+        link = export_link(None,day,cfg,pending,None)
     if MAC:
         import claude_mac
-        link = None
-        if not archive.exists() and pending.exists():
-            link = export_link(None,day,cfg,pending,None)
         with claude_mac.task_window() as (window, _):
             if not archive.exists():
                 link = link or export_link(window,day,cfg,pending,claude_mac.request)
@@ -340,7 +340,9 @@ def fetch(root, day, cfg, pending, archive):
         context = browser_context(pw, root)
         try:
             page = context.pages[0]
-            if not archive.exists():
+            if link:
+                save_download(page,link,archive)
+            elif not archive.exists():
                 request_download(page, day, cfg, pending, archive)
             for part, link in parts(archive):
                 if not part.exists():

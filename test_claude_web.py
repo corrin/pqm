@@ -83,6 +83,20 @@ class ClaudeReview(unittest.TestCase):
         with self.assertRaisesRegex(export.ExportError,"ClaudeDownloadOrigin"):
             mac.save_download(None,"https://example.com/export",None)
 
+    def test_late_mail_only_resumes_yesterdays_pending_export(self):
+        with TemporaryDirectory() as d, patch.object(web,'ROOT',Path(d)):
+            late = datetime.fromisoformat("2026-12-30T18:15+13:00")
+            folder = Path(d)/"claude-exports"
+            folder.mkdir()
+            pending = folder/"2026-12-29.pending"
+            pending.touch()
+            self.assertIsNone(web.due_day(late))
+            (Path(d)/"claude-export.json").touch()
+            self.assertEqual(web.due_day(late),"2026-12-29")
+            self.assertIsNone(web.due_day(late.replace(day=31)))
+            pending.unlink()
+            self.assertIsNone(web.due_day(late))
+
     def test_auckland_window(self):
         for utc, day in [('2026-12-22T16:11Z',None),('2026-12-22T16:12Z','2026-12-22'),
                          ('2026-12-22T16:45Z','2026-12-22'),('2026-12-22T16:55Z',None),

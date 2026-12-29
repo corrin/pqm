@@ -11,8 +11,12 @@ from collector import ROOT, Writer, neon_row, read
 
 def due_day(now):
     nz = now.astimezone(ZoneInfo("Pacific/Auckland"))
+    day = (nz.date() - timedelta(days=1)).isoformat()
     if nz.hour == 5 and 12 <= nz.minute < 55:
-        return (nz.date() - timedelta(days=1)).isoformat()
+        return day
+    if ((nz.hour,nz.minute) >= (5,55) and (ROOT/"claude-export.json").is_file()
+            and (ROOT/"claude-exports"/(day+".pending")).is_file()):
+        return day
 
 
 def receipt(writer, day, start):
