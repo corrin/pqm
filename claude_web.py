@@ -17,8 +17,11 @@ def due_day(now):
 
 
 def receipt(writer, day, start):
-    return neon_row(writer.client, writer.key, 'select collector.claude_receipt($1,$2) as topics',
-                    [day, start])['topics']
+    result = neon_row(writer.client, writer.key,
+                      'select d.* from (values(1)) v left join collector.claude_delivery($1,$2) d on true',
+                      [day, start])
+    if result['topics'] is not None:
+        return int(result['topics']), result['coverage']
 
 
 def collect(day):
@@ -33,10 +36,12 @@ def collect(day):
                 run(day)
             sent = datetime.fromtimestamp(float(marker.read_text()),UTC).isoformat()
             for _ in range(60):
-                topics = receipt(writer,day,sent)
-                if topics is not None:
-                    count = int(topics)
-                    print(day,'NeonReceipt',count,flush=True)
+                delivery = receipt(writer,day,sent)
+                if delivery is not None:
+                    count, coverage = delivery
+                    if coverage != 'complete':
+                        error = 'ClaudePartial' if coverage == 'partial' else 'ClaudeUnavailable'
+                    print(day,'NeonReceipt',count,coverage,flush=True)
                     break
                 time.sleep(10)
             else:
@@ -112,7 +117,7 @@ def run(day, *, check_only=False):
     profile = ROOT/'ai-profile'
     subprocess.run(['open','-na','Google Chrome','--args','--user-data-dir='+str(profile),
                     '--no-first-run','--no-default-browser-check',
-                    '--new-window','https://claude.ai/new?q='+quote(prompt,safe='')],check=True)
+                    'https://claude.ai/new?q='+quote(prompt,safe='')],check=True)
     time.sleep(3)
     pid = int(os.readlink(profile/'SingletonLock').rsplit('-',1)[1])
     chrome = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)

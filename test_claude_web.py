@@ -24,6 +24,7 @@ class ClaudeReview(unittest.TestCase):
                 patch.object(web.os,'readlink',return_value='mac-123'), patch.object(web.subprocess,'run') as launch:
             self.assertEqual(web.run('2026-12-29',check_only=True),0)
             self.assertIn('--no-first-run',launch.call_args.args[0])
+            self.assertNotIn('--new-window',launch.call_args.args[0])
             self.assertFalse(list(Path(d).iterdir()))
             ax.AXUIElementPerformAction.assert_not_called()
             quartz.CGEventPostToPid.assert_not_called()
@@ -63,8 +64,13 @@ class ClaudeReview(unittest.TestCase):
 
     def test_replay_reads_receipt_without_resending(self):
         with TemporaryDirectory() as d, patch.object(web,'ROOT',Path(d)), patch.object(web,'run') as send, \
-                patch.object(web,'Writer') as writer, patch.object(web,'receipt',return_value=0):
+                patch.object(web,'Writer') as writer, patch.object(web,'receipt',return_value=(0,'complete')) as receipt:
             Path(d,'claude-send-2026-12-20').write_text('1234')
             self.assertEqual(web.collect('2026-12-20'),0)
             send.assert_not_called()
             self.assertEqual(writer.return_value.send.call_args.args[-1][-2:], [0,None])
+            for n in (0,3):
+                receipt.return_value = (n,'partial')
+                self.assertEqual(web.collect('2026-12-20'),1)
+                self.assertEqual(writer.return_value.send.call_args.args[-1][-2:], [n,'ClaudePartial'])
+            send.assert_not_called()

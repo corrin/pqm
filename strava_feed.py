@@ -38,7 +38,7 @@ def sign_in(browser, profile):
     if os.path.lexists(profile/'SingletonLock'):
         raise RuntimeError('ProfileInUse')
     proc = subprocess.Popen([str(browser.executable), '--user-data-dir='+str(profile),
-                             '--no-first-run', '--no-default-browser-check', '--new-window', LOGIN_URL])
+                             '--no-first-run', '--no-default-browser-check', LOGIN_URL])
     app = AXUIElementCreateApplication(proc.pid)
     deadline = time.monotonic() + 1800
     while proc.poll() is None and time.monotonic() < deadline:
