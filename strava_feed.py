@@ -1,6 +1,9 @@
 """Run with the strava-sync virtualenv. Only --login opens an interactive browser."""
 import os
+import subprocess
 import sys
+import time
+from urllib.parse import urlsplit
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -10,11 +13,54 @@ from collector import ROOT, START, Writer
 SYNC = ROOT/'strava-sync'
 
 
+def dashboard_open(app, attr):
+    for window in attr(app, 'AXWindows') or []:
+        stack = [window]
+        for _ in range(1500):
+            if not stack:
+                break
+            node = stack.pop()
+            if attr(node, 'AXRole') == 'AXWebArea':
+                url = urlsplit(str(attr(node, 'AXURL') or ''))
+                if url.scheme == 'https' and url.netloc == 'www.strava.com' and url.path.rstrip('/') == '/dashboard':
+                    return True
+                continue
+            stack.extend(attr(node, 'AXChildren') or [])
+    return False
+
+
+def sign_in(browser, profile):
+    from AppKit import NSRunningApplication
+    from ApplicationServices import AXUIElementCreateApplication, AXUIElementSetAttributeValue
+    from strava_sync.browser import LOGIN_URL
+    from wechat import attr
+
+    if os.path.lexists(profile/'SingletonLock'):
+        raise RuntimeError('ProfileInUse')
+    proc = subprocess.Popen([str(browser.executable), '--user-data-dir='+str(profile),
+                             '--no-first-run', '--no-default-browser-check', '--new-window', LOGIN_URL])
+    app = AXUIElementCreateApplication(proc.pid)
+    deadline = time.monotonic() + 1800
+    while proc.poll() is None and time.monotonic() < deadline:
+        time.sleep(3)
+        AXUIElementSetAttributeValue(app, 'AXEnhancedUserInterface', True)
+        if dashboard_open(app, attr):
+            # Only the dedicated login process may release this profile for background sync.
+            time.sleep(5)
+            instance = NSRunningApplication.runningApplicationWithProcessIdentifier_(proc.pid)
+            if proc.poll() is None and instance and instance.executableURL().path() == str(browser.executable):
+                instance.terminate()
+                proc.wait(timeout=30)
+                return
+    if proc.poll() is None:
+        raise TimeoutError('StravaLoginTimeout')
+
+
 def activities(end, login):
     if not getattr(sys, "frozen", False):
         sys.path.insert(0, str(SYNC))
     from strava_sync.activity import start_time_utc
-    from strava_sync.browser import WebSession, find_browser, interactive_login
+    from strava_sync.browser import WebSession, find_browser
     from strava_sync.client import StravaWebClient
     from strava_sync.config import load_or_create_config
     from strava_sync.storage import ActivityStore
@@ -24,7 +70,7 @@ def activities(end, login):
     profile = cfg.browser.profile_dir
     owner = ROOT/'strava-athlete'
     if login:
-        interactive_login(browser, profile)
+        sign_in(browser, profile)
     elif not owner.exists():
         raise PermissionError('login required')
     with WebSession(browser, profile) as session:
@@ -61,10 +107,15 @@ def main():
     import fcntl
     os.umask(0o077)
     with (ROOT/'strava.lock').open('a') as lock, httpx.Client(timeout=60, trust_env=False) as client:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         login = '--login' in sys.argv
         end = datetime.now(UTC)
-        Writer(client).scan('strava','Strava','strava',activities(end,login),START,end)
+        writer = Writer(client)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            writer.send('strava','Strava','scan',[START.isoformat(),end.isoformat(),0,'StravaBusy'])
+            raise
+        writer.scan('strava','Strava','strava',activities(end,login),START,end)
 
 
 if __name__ == '__main__':
