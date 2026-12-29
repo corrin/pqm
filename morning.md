@@ -45,7 +45,7 @@ values ($1,$2,$3,$4,$5,$6);
 Use ok for verified completion, partial for incomplete coverage and skipped for work deliberately skipped. Use null for unknown counts and for run_id except on report success. On failure write failed against the affected stage immediately if Neon is reachable. Report the stage and safe error category in the cloud run and follow the heartbeat failure instruction. If checkpoint logging itself fails, report the gap in the cloud run. Never repeat external actions to repair logging.
 
 ## Who reads the report
-The report feeds two messages: the 07:30 one only gives him ideas for what to do today, and the 19:34 one handles everything else (what he did, "Done?", "Delete?", "Asked"). Write questions for the evening, never for the morning.
+The report feeds two messages: the 07:30 one opens with the database collection line and gives him ideas for today, and the 19:34 one handles everything else (what he did, "Done?", "Delete?", "Asked"). Write questions for the evening, never for the morning.
 
 ## The day itself
 Before anything else, work out what kind of day today and the next six are. Is he at work or off? Who is home or visiting (Family calendar)? What is shut, or odd to do now: a teacher in the school holidays, a business in the week of Christmas, a sales email on a public holiday?
@@ -97,7 +97,7 @@ where day=$1 and provider=$2 and submitted_at=$3 returning reviewed_at;
    d. Save it: `select save_day('<saved.json>'::jsonb)`. Old versions stay; read days through `day_time_now`.
    e. A "place" question in the sheet: look up its coordinates on the web (street and suburb, nothing about him). If it is clearly a park, shop, clinic or school he goes to, add a `things` row of kind place and its `place_areas` row, and build the day again. Otherwise put your best guess under "Asked". Never look up or name who lives in a private home.
    f. Under "Asked", for the evening message: the longest "doing" questions, at most three. From the last balance.json, put under "Balance" each line that is `under` or `over`, and each branch with `lopsided`.
-   g. For each row of `collector.status`, say if `last_success` is more than a day old, or it has an error. An empty day from a working collector is empty; from a stopped one it is unknown.
+   g. Use `select collector.integration_line()` for current integration health. Keep historical gaps in the evidence review. A stopped source leaves time unknown. Exclude Mac app usage from health reporting.
    Include the private purpose-DAY.html and timeline-DAY.html for inspection. During reconstruction, compare all sources on the Auckland clock, highlight likely connections with their evidence IDs, and keep estimates distinct from observations. Missing subjects and untimed evidence are coverage gaps. Incoming messages alone give no evidence of attention.
 
 ### Check each stage before handing off

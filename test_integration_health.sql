@@ -1,0 +1,27 @@
+-- Run against temporary tables with integration_health.sql installed in pg_temp.
+insert into health
+select source, 1, null, now(), now(), now()
+from unnest(array['apple','calls','signal','whatsapp','contacts','facebook','wechat',
+ 'discord','strava','codex','claude-code','claude-web','chrome/Default','sensor']) source;
+insert into status values (1,'foreground',null,now(),now());
+insert into sensors values ('sensor');
+insert into mail_checks(day,accounts) values ((now() at time zone 'Pacific/Auckland' - interval '6 hours')::date-1,1);
+insert into chat_reviews select day, provider, 'complete', '[]'::jsonb
+from mail_checks cross join unnest(array['claude','chatgpt']) provider;
+insert into chat_review_attempts select day,provider,coverage,now() from chat_reviews;
+insert into runs values ('Plan');
+
+do $$
+begin
+ if (select report from runs) is distinct from E'🟢 All collectors successful.\nPlan' then
+   raise exception 'Expected green, got %', pg_temp.integration_line();
+ end if;
+ update health set error='Offline' where source in ('facebook','chrome/Default');
+ update health set last_success=now()-interval '2 hours' where source='calls';
+ delete from health where source='apple';
+ update chat_reviews set coverage='partial',items='[{"basis":"excerpt"}]' where provider='chatgpt';
+ delete from mail_checks;
+ if pg_temp.integration_line() <> '🔴 Collection failed — ChatGPT, Chrome, Facebook Messenger, Gmail, Phone, SMS / iMessage / RCS' then
+   raise exception 'Unexpected failures %', pg_temp.integration_line();
+ end if;
+end $$;

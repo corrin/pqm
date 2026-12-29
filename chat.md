@@ -8,7 +8,7 @@ Use Pacific/Auckland for all schedules. Only one routine owns each reminder.
 | 05:05 | Collect yesterday's user turns | "PQM daily Claude review" and "PQM daily ChatGPT review", each in its own cloud |
 | 05:12 | Search Claude history in an ordinary chat | @@collector_device@@, PQM Collector |
 | 06:00 | Gather yesterday's evidence, rebuild the day, plan | "pqm morning run", `morning.md` |
-| 07:30 | Ideas for the day: what to do, nothing else | Claude Duet "PQM morning" |
+| 07:30 | Collection result and ideas for today | Claude Duet "PQM morning" |
 | 10:13, 13:13, 16:13 | Interrupt only if it's worth it, else say nothing | Claude Duet "PQM daytime" |
 | 19:34 | What he did today, and knock things off | Cowork "pqm chat evening" |
 
@@ -46,10 +46,11 @@ The point is to understand what he did today and knock things off, so the list s
 No reply: do nothing.
 
 ## Morning (07:30), under 100 words
+Start with today's 06:00 NZ runs.report first line, including every failing integration. If the line or report is absent, query `select collector.integration_line()` and mark a missing run red alongside any failures. On database error start with “🔴 Collection check failed — Neon”. Always include this line before suggestions, even when space is tight.
 One explicit suggestion for the day, not a menu. Read today's pqm blocks and the latest `runs` row (not from today: say the 6am run didn't finish).
 1. "Today: X." The thing most worth doing that he will really do, and why he'd want to: who is waiting, what is nearly finished. If something costs him money or a deadline today, that is X.
 2. One thing for him rather than for work: exercise, a friend, or something from Rest & family, with the time it's booked. Choose with `week_now`: the area the week is shortest on, or the booking the week most depends on. If there is an "Arrange for" block, say what for and when.
-The morning is only ideas for what to do today. No questions about tasks: not "is this done?", "delete this?", "whose job is it?" or "park it?". Those go in the evening. No admin in the morning unless it's X.
+After the collection line give only ideas for today. Task questions go in the evening. No admin in the morning unless it's X.
 
 ### Parked hobbies
 
