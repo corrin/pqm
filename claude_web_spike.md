@@ -1,0 +1,69 @@
+# Can PQM recover a day of Claude web activity?
+
+Use an account export to measure what the morning review misses. For unattended
+collection, first establish whether the relevant workspace has Enterprise
+Compliance access. I found no documented personal equivalent that delivers
+all saved messages by 06:00. Keep the Claude Web checklist item open.
+
+## Why the receipt can be partial
+
+`claude_web.py` submits the shared prompt in an ordinary chat and waits for a
+Neon receipt. It validates delivery. It has no independent inventory of messages.
+The zero-turn partial result for 28 December 2026 cannot establish inactivity.
+[Anthropic's search guide](https://support.claude.com/en/articles/11817273-use-claude-s-chat-search-and-memory-to-build-on-previous-context)
+describes relevance retrieval, separate Project scopes and a cross-search
+capability for Duet. It gives no guarantee that ordinary chat can enumerate Duet.
+Chrome visits help find omissions but miss other devices and include read-only visits.
+[Incognito chats](https://support.claude.com/en/articles/12260368-use-incognito-chats)
+do not appear in history. Treat deleted or unavailable messages as unrecoverable
+unless independently evidenced.
+
+## What other collectors do
+
+| Method | What it can establish | Limitation for PQM |
+|---|---|---|
+| [Claude Explorer](https://github.com/davehaas/claudeExplorer) reads an [official export](https://support.claude.com/en/articles/9450526-export-your-claude-data) | A snapshot of retained account conversations, independent of which browser was open. Anthropic includes Duet chats, notes and scheduled tasks on Pro, Max and Ultra. | Settings → Privacy → Export data requires a request and emailed download. No delivery deadline. Check workspace permissions and Duet file layout. |
+| [claude-auto-backup](https://github.com/Shy-Plus/claude-auto-backup) saves on a timer and chat changes | Evidence from the browser running the script. | A conversation used elsewhere may never open there. |
+| [claude-sync](https://github.com/benthamite/claude-sync) uses a signed-in Chrome extension and local process. [claude-backup](https://github.com/twilligon/claude-backup) uses a standalone client. | Both enumerate organizations and fetch changed threads with branches. This catches replies to old conversations. [claude-takeout](https://github.com/bearspear/claude-takeout) also tracks IDs and update times locally. | Undocumented web interfaces, login expiry, [rate limits](https://github.com/yuting1214/claude-chat-export) and uncertain Duet coverage. [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) restrict automated access unless permitted. Do not build on these interfaces without permission. Review the existing automated prompt under the same terms. |
+| [Enterprise Compliance API](https://platform.claude.com/docs/en/manage-claude/compliance-content-data) | Documented updated-chat pagination and per-chat messages with sent times. | Requires authorized Enterprise access. Scope to the enrolled user and workspace. Verify Duet separately. [Analytics](https://platform.claude.com/docs/en/manage-claude/analytics-api) counts cannot provide task evidence. |
+
+## Reproduce the local check
+
+Use Python 3.12 with Auckland zone data (`tzdata` on Windows). Keep the ZIP
+under ignored `private/`. Run once per account snapshot.
+
+```powershell
+.\.venv\activity\Scripts\python.exe claude_export_probe.py private/claude.zip 2026-12-28
+.\.venv\activity\Scripts\python.exe -m unittest test_claude_export_probe test_claude_web
+```
+
+Repeat `--expect CHAT_UUID` for conversations independently known to have
+a sent turn. The probe reads only conversations.json, following the
+[observed export schema](https://github.com/ArcticWinterSturm/Cantata/blob/main/docs/CLAUDE_STORAGE.md).
+It counts distinct human message IDs within each chat on the Auckland date.
+It reports malformed records and missing expected chats with a nonzero exit.
+Zero exit only means those checks passed. It cannot classify automated prompts,
+interpret branches, inspect separate Duet files or prove full coverage.
+Synthetic tests cover duplicate records, a revisited thread, midnight, a 23-hour
+day, invalid records and ambiguous ZIPs. No real account archive was available.
+
+## Live acceptance test
+
+1. Compare the 28 December receipt with an export and a local list of known
+   sends. Include an ordinary chat, a Project, Duet, a thread started earlier
+   and updated again later, and a send from a second device. Use another day
+   for any missing cases. Include a read-only visit as a negative control.
+2. Compare each native ID, timestamp and user text locally. Investigate every
+   mismatch, including edits, retries and truncated content. Separate scheduled
+   runs and PQM prompts from human activity. Validate the Duet representation
+   explicitly. Never infer human work from a scheduled task definition.
+3. With an authorized feed, page changed chats through collection time with
+   overlap from the last successful scan. Fetch all message pages and filter
+   by message creation time between consecutive Auckland midnights. Persist
+   progress only after durable delivery. Replay after interruption and verify
+   one record per workspace, chat and message ID. Test expired access and a
+   missing page. Both must leave coverage red.
+4. Require all known sends and zero false sends or duplicates over a week
+   before trusting morning delivery. Check the existing Neon review and planner
+   by 06:00. Keep source coverage separate from Todoist matching. Use replies
+   and later corrections to assess outcomes. A prompt alone proves no completion.
