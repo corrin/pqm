@@ -102,10 +102,11 @@ These checks do not establish unattended retrieval.
    for source runs. Paths below assume the default collector directory.
    Apply `claude_receipt.sql` after the collector, chat review and review context
    schemas. Run `test_claude_export.sql` in a test database.
-2. For permitted browser collection, run
-   `"/Applications/PQM Collector.app/Contents/MacOS/PQM Collector" --claude-export-login`.
-   Sign in to the correct account and close the tab. The profile at
-   `~/.pqm-activity/claude-export-profile` contains session data.
+2. Use the enrolled Chrome profile at `~/.pqm-activity/ai-profile` (Default).
+   Missing profile files stop collection. On macOS the job opens a temporary
+   window in that profile and closes it after use. Run `--draft-check` to
+   verify the signed-in composer without submitting a prompt. On Linux
+   the collector needs exclusive use of the enrolled profile while running.
 3. Run the collector with `--claude-gmail-setup your-address@gmail.com`
    in an interactive terminal. The hidden prompt takes a Gmail app password.
    Only a successful login and read-only search replace `claude-mail.json`

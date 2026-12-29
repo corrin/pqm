@@ -126,6 +126,7 @@ class ExportTest(unittest.TestCase):
             export.mail_value(mail("Start a data export. 12345678 87654321",
                                    export.EXPORT_SUBJECT,sender),cfg,0,"code")
 
+    @patch.object(export, "MAC", False)
     def test_manifest_retry_and_duplicate_across_parts(self):
         with TemporaryDirectory() as d, patch.object(export,"neon_row") as upload, \
                 patch.object(export,"browser_context") as browser, \
@@ -239,7 +240,7 @@ class ExportTest(unittest.TestCase):
             else:
                 req.fulfill(body=html, content_type="text/html")
         with TemporaryDirectory() as d, sync_playwright() as pw:
-            browser = export.browser_context(pw, Path(d))
+            browser = pw.chromium.launch_persistent_context(d, channel="chrome", headless=True, accept_downloads=True)
             page = browser.pages[0]
             page.route("**/*",route)
             cfg = dict(CFG,sender="mail.anthropic.com",export_code_subject="Your Claude confirmation code",

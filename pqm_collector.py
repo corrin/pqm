@@ -163,9 +163,6 @@ def main():
     if len(args)==2 and args[0] in ('--claude-gmail-check','--claude-gmail-setup'):
         from claude_export import gmail_check
         return gmail_check(args[1], setup=args[0]=='--claude-gmail-setup')
-    if args == ['--claude-export-login']:
-        from claude_export import login
-        return login(ROOT)
     if args == ['--draft-check']:
         from claude_web import run
         return run(datetime.now(UTC).date().isoformat(), check_only=True)

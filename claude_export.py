@@ -18,7 +18,7 @@ from zipfile import is_zipfile
 import certifi
 
 from claude_export_probe import read_chats, review_items
-from collector import neon_row
+from collector import MAC, neon_row
 from pqm_runtime import ROOT, private_text, save_private
 
 
@@ -204,6 +204,15 @@ def set_range(page, day):
             raise ExportError("ClaudeDateMismatch")
 
 
+def request_marker(mail, cfg, pending):
+    marker = dict(since=int(time.time()), next=int(mail.response("UIDNEXT")[1][0]),
+                  validity=int(mail.response("UIDVALIDITY")[1][0]), account=cfg["account_uuid"])
+    # A lost click acknowledgement must not submit a second export on restart.
+    with pending.open("x") as stream:
+        json.dump(marker, stream)
+    return marker
+
+
 def request_export(page, day, mail, cfg, pending):
     from playwright.sync_api import TimeoutError as BrowserTimeout
     page.goto(SETTINGS, wait_until="domcontentloaded")
@@ -214,11 +223,7 @@ def request_export(page, day, mail, cfg, pending):
     button.wait_for()
     if not page.url.startswith("https://claude.ai/"):
         raise ExportError("ClaudeSignInRequired")
-    marker = dict(since=int(time.time()), next=int(mail.response("UIDNEXT")[1][0]),
-                  validity=int(mail.response("UIDVALIDITY")[1][0]), account=cfg["account_uuid"])
-    # A lost click acknowledgement must not submit a second export on restart.
-    with pending.open("x") as stream:
-        json.dump(marker, stream)
+    marker = request_marker(mail,cfg,pending)
     button.click()
     send = page.get_by_role("button", name=re.compile("^send code$", re.I))
     try:
@@ -278,40 +283,59 @@ def parts(path):
     return [(path.with_suffix(f".{i}.zip"), link) for i,link in enumerate(links)]
 
 
-def browser_context(playwright, root, login=False):
+def enrolled(root=ROOT):
+    directory = root/"ai-profile"
+    if not all((directory/name).is_file() for name in ("Local State","Default/Preferences")):
+        raise ExportError("ClaudeProfileUnavailable")
+    return directory
+
+
+def browser_context(playwright, root):
     return playwright.chromium.launch_persistent_context(
-        str(root/"claude-export-profile"), channel="chrome", headless=not login,
+        str(enrolled(root)), channel="chrome", headless=True,
+        args=["--profile-directory=Default"],
+        ignore_default_args=["--use-mock-keychain","--password-store=basic"],
         timezone_id="Pacific/Auckland", locale="en-NZ", accept_downloads=True)
 
 
-def login(root):
-    from playwright.sync_api import sync_playwright
-    with sync_playwright() as pw:
-        context = browser_context(pw, root, login=True)
-        page = context.pages[0]
-        page.goto("https://claude.ai/")
-        page.wait_for_event("close", timeout=0)
-
-
-def request_download(page, day, cfg, pending, archive):
+def export_link(page, day, cfg, pending, request):
     with mailbox(cfg) as mail:
         if pending.exists():
             marker = json.loads(pending.read_text())
             if (marker["account"] != cfg["account_uuid"] or
                     marker["validity"] != int(mail.response("UIDVALIDITY")[1][0])):
                 raise ExportError("ClaudeRequestMismatch")
+        elif request is None:
+            raise ExportError("ClaudeRequestMismatch")
         else:
-            marker = request_export(page, day, mail, cfg, pending)
-        link = wait_mail(mail, cfg, marker, "link", 180)
-    save_download(page, link, archive)
+            marker = request(page, day, mail, cfg, pending)
+        return wait_mail(mail, cfg, marker, "link", 180)
+
+
+def request_download(page, day, cfg, pending, archive):
+    link = export_link(page,day,cfg,pending,request_export)
+    save_download(page,link,archive)
 
 
 def fetch(root, day, cfg, pending, archive):
-    from playwright.sync_api import sync_playwright
     if cfg.get("automation_permitted") is not True:
         raise ExportError("ClaudeAutomationPermissionRequired")
     if cfg["sender"] != CLAUDE_MAIL and not re.fullmatch(r"[\w.+-]+@(?:anthropic\.com|claude\.ai)", cfg["sender"]):
         raise ExportError("ClaudeMailSender")
+    if MAC:
+        import claude_mac
+        link = None
+        if not archive.exists() and pending.exists():
+            link = export_link(None,day,cfg,pending,None)
+        with claude_mac.task_window() as (window, _):
+            if not archive.exists():
+                link = link or export_link(window,day,cfg,pending,claude_mac.request)
+                claude_mac.save_download(window,link,archive)
+            for part, link in parts(archive):
+                if not part.exists():
+                    claude_mac.save_download(window, link, part)
+        return
+    from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         context = browser_context(pw, root)
         try:

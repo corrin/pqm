@@ -5,61 +5,83 @@ from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
 import claude_web as web
+import claude_mac as mac
+import claude_export as export
 
 
 class ClaudeReview(unittest.TestCase):
-    def test_cleanup_only_single_tab_test_windows(self):
-        press = MagicMock(return_value=0)
-        editor = dict(AXRole='AXTextArea', AXValue='PQM draft check 123')
-        area = dict(AXRole='AXWebArea', AXURL='https://claude.ai/new', AXChildren=[
-            editor, dict(AXRole='AXButton', AXEnabled=True, AXDescription='Send')])
-        group = dict(AXRole='AXTabGroup', AXTabs=[{},{}])
-        window = dict(AXChildren=[area,group], AXCloseButton='close')
-        app = dict(AXWindows=[window])
-        web.close_test_drafts(app, dict.get, press)
-        group['AXTabs'] = [{}]
-        editor['AXValue'] += ' my edits'
-        web.close_test_drafts(app, dict.get, press)
-        press.assert_not_called()
-        editor['AXValue'] = 'PQM draft check 123'
-        web.close_test_drafts(app, dict.get, press)
-        press.assert_called_once_with('close','AXPress')
-        press.reset_mock()
-        control = dict(AXRole='AXButton',AXDescription='Close tab')
-        del group['AXTabs']
-        group['AXChildren'] = [{},dict(AXSubrole='AXTabButton', AXSelected=True, AXChildren=[control])]
-        web.close_test_drafts(app, dict.get, press)
-        press.assert_called_once_with(control,'AXPress')
+    def test_missing_profile_never_launches(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            pw = MagicMock()
+            for name in ('Local State', 'Default/Preferences'):
+                with self.assertRaisesRegex(export.ExportError,'ClaudeProfileUnavailable'):
+                    export.browser_context(pw,root)
+                pw.chromium.launch_persistent_context.assert_not_called()
+                path = root/'ai-profile'/name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            export.browser_context(pw,root)
+            call = pw.chromium.launch_persistent_context.call_args
+            self.assertEqual(call.args[0],str(root/'ai-profile'))
+            self.assertIn('--profile-directory=Default',call.kwargs['args'])
+
+    def test_only_new_window_closed_even_on_failure(self):
+        ax, chrome, lock = MagicMock(), MagicMock(), MagicMock()
+        area = dict(AXRole='AXWebArea',AXURL=mac.SETTINGS)
+        old, new = [dict(AXCloseButton=name, AXChildren=[area,dict(AXSubrole='AXTabButton')])
+                    for name in ('old','new')]
+        windows = [old]
+        ax.AXUIElementCreateApplication.return_value = dict(AXWindows=windows)
+        ax.AXUIElementPerformAction.side_effect = lambda button, action: windows.remove(new)
+        chrome.NSRunningApplication.runningApplicationWithProcessIdentifier_.return_value.bundleIdentifier.return_value = 'com.google.Chrome'
+        with patch.dict('sys.modules',AppKit=chrome, ApplicationServices=ax,wechat=MagicMock(attr=dict.get)), \
+                patch.object(mac,'enrolled',return_value=lock), patch.object(mac.os,'readlink',return_value='mac-123'), \
+                patch.object(mac.subprocess,'run',side_effect=lambda *a,**kw: windows.append(new)) as launch:
+            with self.assertRaisesRegex(RuntimeError,'timeout'):
+                with mac.task_window() as (window,_):
+                    self.assertIs(window,new)
+                    raise RuntimeError('timeout')
+            self.assertIn('--new-window',launch.call_args.args[0])
+            self.assertEqual(windows,[old])
+            ax.AXUIElementPerformAction.assert_called_once_with('new','AXPress')
+            new['AXChildren'].append(dict(AXSubrole='AXTabButton'))
+            with self.assertRaisesRegex(export.ExportError,'ClaudeWindowChanged'):
+                mac.close_window(new,dict.get,ax.AXUIElementPerformAction)
 
     def test_draft_check_cannot_submit(self):
-        ax, quartz, chrome = MagicMock(), MagicMock(), MagicMock()
         area = dict(AXRole='AXWebArea', AXURL='https://claude.ai/new', AXChildren=[
             dict(AXRole='AXTextArea', AXValue='PQM draft check 123'),
             dict(AXRole='AXButton', AXEnabled=True, AXDescription='Send')])
-        old = dict(AXRole='AXWebArea', AXURL='https://claude.ai/new', AXChildren=[
-            dict(AXRole='AXTextArea', AXValue='PQM draft check 122'),area['AXChildren'][1]])
-        ax.AXUIElementCreateApplication.return_value = {'AXMainWindow':old, 'AXWindows':[old,area]}
-        chrome.NSRunningApplication.runningApplicationWithProcessIdentifier_.return_value.bundleIdentifier.return_value = 'com.google.Chrome'
-        with TemporaryDirectory() as d, patch.object(web,'ROOT',Path(d)), \
-                patch.dict('sys.modules',AppKit=chrome, ApplicationServices=ax, Quartz=quartz,
-                           wechat=MagicMock(attr=dict.get)), patch.object(web.time,'sleep'), \
+        with patch.dict('sys.modules',wechat=MagicMock(attr=dict.get)), \
                 patch.object(web.time,'time_ns',return_value=123), \
-                patch.object(web.os,'readlink',return_value='mac-123'), patch.object(web.subprocess,'run') as launch:
+                patch.object(mac,'task_window') as task, patch.object(mac,'press') as press:
+            task.return_value.__enter__.return_value = (dict(AXChildren=[area]),area)
             self.assertEqual(web.run('2026-12-29',check_only=True),0)
-            self.assertIn('--no-first-run',launch.call_args.args[0])
-            self.assertNotIn('--new-window',launch.call_args.args[0])
-            self.assertFalse(list(Path(d).iterdir()))
-            ax.AXUIElementPerformAction.assert_not_called()
-            quartz.CGEventPostToPid.assert_not_called()
-            area['AXURL']='https://claude.ai.example.com/new'
-            with self.assertRaisesRegex(RuntimeError,'DraftUnavailable'):
+            press.assert_not_called()
+            task.return_value.__exit__.assert_called_once()
+            area['AXURL']='https://claude.ai/login'
+            with self.assertRaisesRegex(RuntimeError,'SignInRequired'):
                 web.run('2026-12-29',check_only=True)
 
-    def test_background_window_without_focus(self):
-        area = dict(AXRole='AXWebArea', AXURL='https://claude.ai/chat/uuid')
-        window = dict(AXRole='AXWindow',AXChildren=[area])
-        self.assertEqual(list(web.claude_pages({'AXWindows':[window]}, dict.get)),
-                         [(window,area,'chat')])
+    def test_pending_mail_timeout_opens_no_window(self):
+        with TemporaryDirectory() as d, patch.object(export,"MAC",True), \
+                patch.object(export,"export_link",side_effect=export.ExportError("ClaudeExportPending")), \
+                patch.object(mac,"task_window") as task:
+            pending = Path(d)/"request"
+            pending.touch()
+            cfg = dict(automation_permitted=True, sender=export.CLAUDE_MAIL)
+            with self.assertRaisesRegex(export.ExportError,"ClaudeExportPending"):
+                export.fetch(Path(d),date.today(),cfg,pending,Path(d)/"data.zip")
+            task.assert_not_called()
+
+    def test_export_redirect_and_download(self):
+        button = dict(AXRole="AXButton",AXEnabled=True,AXDescription="Send code")
+        area = dict(AXRole="AXWebArea",AXURL=mac.PRIVACY,AXChildren=[button])
+        with patch.dict("sys.modules",wechat=MagicMock(attr=dict.get)):
+            self.assertIs(mac.control(dict(AXChildren=[area]),"AXButton","Send code"),button)
+        with self.assertRaisesRegex(export.ExportError,"ClaudeDownloadOrigin"):
+            mac.save_download(None,"https://example.com/export",None)
 
     def test_auckland_window(self):
         for utc, day in [('2026-12-22T16:11Z',None),('2026-12-22T16:12Z','2026-12-22'),
