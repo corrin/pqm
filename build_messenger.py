@@ -1,4 +1,4 @@
-"""Build the Mac Messenger helper from pinned upstream releases."""
+"""Build the Messenger helper from pinned upstream releases."""
 import os
 import shutil
 from pathlib import Path
@@ -17,6 +17,7 @@ def checkout(directory, repository, tag, commit):
 
 def build():
     os.umask(0o077)
+    (ROOT/"facebook-env").mkdir(parents=True,exist_ok=True)
     with TemporaryDirectory(dir=ROOT) as work:
         src = Path(work)/"src"
         checkout(src,"m008v/fbchat-v2","v2.4.2","273de616799010601d41ec517a1c72059b0e7d90")
@@ -25,7 +26,7 @@ def build():
         # Go ignores replace directives from dependencies.
         run(["go","mod","edit","-replace=github.com/imroc/req/v3=github.com/beeper/req/v3@v3.0.0-20261112020631-42bebc180e13"],
             cwd=bridge,check=True)
-        shutil.copyfile(ROOT/"messenger_store.go",bridge/"bridge/messenger_store.go")
+        shutil.copyfile(Path(__file__).with_name("messenger_store.go"),bridge/"bridge/messenger_store.go")
         run(["go","test","-mod=mod","./bridge"],cwd=bridge,check=True,
             env=dict(os.environ, GOEXPERIMENT="jsonv2"))
         output = Path(work)/"bridge"

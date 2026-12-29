@@ -1,0 +1,93 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+import collector
+import pqm_collector as service
+from pqm_runtime import private_text, save_private
+
+
+class CollectorRuntime(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.env = dict(os.environ, PQM_DATA_DIR=folder.name)
+        self.script = str(Path(service.__file__).resolve())
+
+    def test_linux_enrolment(self):
+        with patch.object(service,"ROOT",self.root), patch.object(service,"MAC",False):
+            self.assertEqual(service.jobs(),("collector",))
+            (self.root/"discord.zip").touch()
+            self.assertEqual(service.jobs(),("imports","collector"))
+            for name in ("activity","display","claude","unknown"):
+                save_private(self.root/"collector.json",dict(jobs=[name]))
+                with self.assertRaises(ValueError):
+                    service.jobs()
+            (self.root/"claude-export.json").touch()
+            save_private(self.root/"collector.json",dict(jobs=["claude","imports"]))
+            self.assertEqual(service.jobs(),("imports","claude"))
+
+    def test_chrome_path_and_child_command(self):
+        with patch.object(collector,"MAC",False), patch.object(sys,"platform","linux"), \
+                patch.dict(os.environ,XDG_CONFIG_HOME=str(self.root)):
+            self.assertEqual(collector.chrome_root(),self.root/"google-chrome")
+        self.assertEqual(service.child_command("collector"),
+                         [sys.executable,self.script,"--job","collector"])
+        with patch.object(sys,"frozen",True,create=True):
+            self.assertEqual(service.child_command("collector"),[sys.executable,"--job","collector"])
+
+    @unittest.skipUnless(os.name=="posix","POSIX collector service")
+    def test_private_file_protection(self):
+        path = self.root/"config.json"
+        save_private(path,dict(key="fixture"))
+        self.assertEqual(json.loads(private_text(path)),dict(key="fixture"))
+        link = self.root/"link"
+        link.symlink_to(path)
+        with self.assertRaises(OSError):
+            private_text(link)
+        path.chmod(0o644)
+        with self.assertRaises(PermissionError):
+            private_text(path)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"),"Linux supervisor integration")
+    def test_service_starts_two_real_children_and_releases_lock(self):
+        import fcntl
+        host = "ep-fixture.example.neon.tech"
+        save_private(self.root/"profile.json",dict(neon_host=host))
+        save_private(self.root/"config.json",dict(computer="fixture",
+                     key=f"postgres://chat_writer@{host}/neondb"))
+        save_private(self.root/"collector.json",dict(jobs=["imports","collector"],profiles={}))
+        # A checkpointed export needs no database calls.
+        archive = self.root/"discord.zip"
+        archive.touch()
+        (self.root/"discord-content.checked").write_text(str(archive.stat().st_mtime_ns))
+        args = [sys.executable,self.script]
+        def run(*options):
+            return subprocess.run([*args,*options],cwd=self.root,env=self.env,check=True,
+                                  capture_output=True,text=True,timeout=10)
+        self.assertIn("imports collector",run("--job","check").stdout)
+        with subprocess.Popen([*args,"--serve"],cwd=self.root,env=self.env,
+                              stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True) as proc:
+            try:
+                deadline = time.monotonic()+12
+                while not (self.root/"collector-id").exists() and proc.poll() is None and time.monotonic()<deadline:
+                    time.sleep(.1)
+                self.assertIsNone(proc.poll())
+                self.assertTrue((self.root/"collector-id").exists())
+                run("--serve")
+                time.sleep(16)
+            finally:
+                proc.terminate()
+                output = proc.communicate(timeout=15)[0]
+        for name in ("imports","collector"):
+            self.assertIn(name+" exit 0",output,(self.root/(name+".log")).read_text())
+        self.assertFalse((self.root/"runs.log").exists())
+        with (self.root/"service.lock").open("a") as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)

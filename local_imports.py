@@ -1,4 +1,4 @@
-"""Import linked WhatsApp Desktop messages and the user's Discord export on macOS."""
+"""Import Discord exports and, on macOS, linked WhatsApp Desktop messages."""
 import csv
 import json
 import os
@@ -14,7 +14,7 @@ import httpx
 
 from activity import send
 from source_text import wording
-from collector import APPLE, ROOT, START, Writer
+from collector import APPLE, MAC, ROOT, START, Writer
 from pqm_runtime import config
 
 WHATSAPP = Path.home()/"Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite"
@@ -108,9 +108,10 @@ def main():
     failed = False
     with httpx.Client(timeout=60,trust_env=False) as client:
         writer = Writer(client)
-        for key,label,source,path in [
-            ("whatsapp","WhatsApp Desktop",whatsapp,WHATSAPP),
-            ("discord","Discord sent message export",discord,ROOT/"discord.zip")]:
+        sources = [("discord","Discord sent message export",discord,ROOT/"discord.zip")]
+        if MAC:
+            sources.insert(0,("whatsapp","WhatsApp Desktop",whatsapp,WHATSAPP))
+        for key,label,source,path in sources:
             checkpoint = ROOT/(key+"-content.checked")
             start = START
             end = now

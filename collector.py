@@ -254,6 +254,14 @@ def check_hooks(writer, end):
         raise RuntimeError('Coding hook check failed')
 
 
+def chrome_root():
+    if MAC:
+        return Path.home()/"Library/Application Support/Google/Chrome"
+    if sys.platform == "win32":
+        return Path(os.environ["LOCALAPPDATA"])/"Google/Chrome/User Data"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config")/"google-chrome"
+
+
 def main():
     os.umask(0o077)
     end = datetime.now(UTC)
@@ -269,7 +277,7 @@ def main():
                 failed = True
                 print(type(exc).__name__, flush=True)
 
-        if sys.platform == 'win32':
+        if prefs.get("check_hooks",sys.platform == 'win32'):
             run(check_hooks, w, end)
         if (ROOT/'strava.zip').exists():
             from workouts import workouts
@@ -284,9 +292,8 @@ def main():
         if prefs.get('home'):
             from recorder import collect
             run(collect, w, prefs['home'], end, run)
-        root = (Path.home()/'Library/Application Support/Google/Chrome' if MAC else
-                Path(os.environ['LOCALAPPDATA'])/'Google/Chrome/User Data')
-        for profile, owner in prefs['profiles'].items():
+        root = Path(prefs["chrome_root"]).expanduser() if "chrome_root" in prefs else chrome_root()
+        for profile, owner in prefs.get('profiles',{}).items():
             run(w.scan, 'chrome/'+profile, 'Chrome '+profile, 'screen',
                 visits(root/profile/'History', end, owner), START, end)
         if MAC:

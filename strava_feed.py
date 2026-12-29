@@ -30,13 +30,17 @@ def dashboard_open(app, attr):
 
 
 def sign_in(browser, profile):
-    from AppKit import NSRunningApplication
-    from ApplicationServices import AXUIElementCreateApplication, AXUIElementSetAttributeValue
     from strava_sync.browser import LOGIN_URL
-    from wechat import attr
 
     if os.path.lexists(profile/'SingletonLock'):
         raise RuntimeError('ProfileInUse')
+    if sys.platform != "darwin":
+        subprocess.run([str(browser.executable), '--user-data-dir='+str(profile),
+                        '--no-first-run','--no-default-browser-check', LOGIN_URL],check=True)
+        return
+    from AppKit import NSRunningApplication
+    from ApplicationServices import AXUIElementCreateApplication, AXUIElementSetAttributeValue
+    from wechat import attr
     proc = subprocess.Popen([str(browser.executable), '--user-data-dir='+str(profile),
                              '--no-first-run', '--no-default-browser-check', LOGIN_URL])
     app = AXUIElementCreateApplication(proc.pid)

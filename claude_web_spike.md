@@ -80,7 +80,7 @@ interpret branches, inspect separate Duet files or prove full coverage.
 Synthetic tests cover duplicate records, a revisited thread, midnight, a 23-hour
 day, invalid records and ambiguous ZIPs. No real account archive was available.
 
-## Mac export mode
+## Export mode
 
 The [Thread-Save workflow](https://github.com/utkarshsharma2002us/Thread-Save/blob/main/daily_export.py)
 informs the browser, mailbox and archive steps. PQM runs its own implementation
@@ -97,7 +97,9 @@ environment ran the controlled browser test using installed Chrome. The
 database rollback trial checked a synthetic turn in reconstruction input.
 These checks do not establish unattended retrieval.
 
-1. Install the signed build containing `claude_export.py` and Playwright.
+1. Run `python pqm_collector.py` with the options below on Linux or macOS,
+   or use the signed Mac executable. Install Playwright and Google Chrome
+   for source runs. Paths below assume the default collector directory.
    Apply `claude_receipt.sql` after the collector, chat review and review context
    schemas. Run `test_claude_export.sql` in a test database.
 2. For permitted browser collection, run

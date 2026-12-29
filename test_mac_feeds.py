@@ -9,7 +9,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from activity_watch import attempts, due
-from pqm_mac import keep_display_awake, window
+from pqm_collector import keep_display_awake, window
 from collector import START, APPLE
 from facebook_feed import fact, flush, profile_label
 from facebook_session import messenger_open
@@ -29,8 +29,8 @@ class Feeds(unittest.TestCase):
             self.assertEqual(window(job,tick),window(job,tick+timedelta(minutes=2)))
 
     def test_display_sleep_follows_ac_and_opt_in(self):
-        with patch('pqm_mac.ROOT',self.path.parent), patch('pqm_mac.subprocess.check_output') as power, \
-                patch('pqm_mac.subprocess.Popen') as start:
+        with patch('pqm_collector.ROOT',self.path.parent), patch('pqm_collector.subprocess.check_output') as power, \
+                patch('pqm_collector.subprocess.Popen') as start:
             self.assertIsNone(keep_display_awake(None))
             power.assert_not_called()
             (self.path.parent/'keep-display-awake-on-ac').touch()

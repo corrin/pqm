@@ -1,0 +1,79 @@
+# Running PQM Collector
+
+`pqm_collector.py` supervises the child processes on Linux and macOS.
+The signed Mac app runs the same entry point. Windows Task Scheduler
+continues to run `collector.py` and `foreground.py` directly.
+
+## Linux quick start
+
+Use Python 3.12 or newer with IANA timezone data. From the checkout run
+
+```sh
+umask 077
+python3 -m venv .venv/collector
+.venv/collector/bin/python -m pip install httpx certifi
+export PQM_DATA_DIR="$HOME/.pqm-activity"
+mkdir -p "$PQM_DATA_DIR"
+```
+
+Keep the data directory outside the checkout. The default on Linux and macOS
+is `~/.pqm-activity`. Windows defaults to `~/.chatlog-data`. An absolute
+`PQM_DATA_DIR` selects a separate installation for the supervisor and children.
+On Unix use directory mode 0700 and file mode 0600. These are plaintext
+files. Protect the disk and backups. Keep private values out of command
+arguments, shell startup files and service definitions.
+
+* `profile.json` holds the enrolled Neon hostname and allowed recorder hosts.
+  See `profile.example.json`. The source checkout also accepts
+  `private/profile.json` when using default paths without a runtime profile.
+* `config.json` holds `computer` and `key`, the restricted chat_writer
+  connection string for that hostname and database neondb.
+* `collector.json` selects jobs and sources. For Chrome, map each profile
+  directory to its enrolled Google ID. The collector checks ownership
+  against Local State. Linux defaults to `$XDG_CONFIG_HOME/google-chrome`
+  or `~/.config/google-chrome`. Set `chrome_root` to override it.
+* `ha-endpoint` holds the Home Assistant endpoint for the recorder when
+  configured. Session profiles, enrolment markers and local queues live
+  in the same private data directory.
+
+Example for a Linux computer collecting Chrome history
+
+```json
+{
+  "jobs": ["collector"],
+  "profiles": {"Default": "replace-with-enrolled-google-id"},
+  "check_hooks": false
+}
+```
+
+Run the dependency check, then the service. The check lists enabled jobs.
+It does not authenticate external accounts.
+
+```sh
+.venv/collector/bin/python pqm_collector.py --job check
+.venv/collector/bin/python pqm_collector.py --serve
+```
+
+For a persistent user service use this command with absolute paths under
+your session manager. Keep one supervisor per data directory. Restart it
+after changing the job list. Logs are written under the job name in the
+private directory. Time windows use Pacific/Auckland.
+
+## Choosing sources
+
+| Job | What it runs |
+|---|---|
+| collector | Chrome, configured recorder entities, queued foreground samples, Strava archive and optional coding hook checks |
+| imports | Discord archive. macOS also reads linked WhatsApp and checks WeChat. |
+| foreground | Active application sampling on macOS or an X11 desktop with xprop and a window manager publishing process IDs. Leave disabled on Wayland and headless hosts. |
+| claude | [Account export](claude_web_spike.md#export-mode) with Playwright and installed Chrome. The ordinary chat fallback requires macOS. |
+| facebook | Messenger with Playwright, installed Chrome, fbchat_v2 and the local bridge built by build_messenger.py |
+| strava | Browser sync with the strava_sync package and settings under strava-sync. Close the dedicated login browser after signing in on Linux. |
+| activity | macOS Messages, calls, Signal and contacts |
+| display | Mac virtual display helper |
+
+When `jobs` is absent the signed Mac build keeps its full schedule.
+Linux starts the collector and includes imports, Claude, Messenger or Strava
+when the respective archive, export config, owner marker or sync config exists.
+Use an explicit list to control enrolment. A host may collect only a subset
+of the sources expected by the whole deployment.

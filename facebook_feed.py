@@ -1,4 +1,4 @@
-"""Read personal Messenger events using the enrolled Mac account."""
+"""Read personal Messenger events using the enrolled account."""
 import asyncio
 import json
 import os

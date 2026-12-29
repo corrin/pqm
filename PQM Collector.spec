@@ -14,7 +14,7 @@ datas += copy_metadata('signal-export')
 
 root = Path.home()/".pqm-activity"
 a = Analysis(
-    ['pqm_mac.py'],
+    ['pqm_collector.py'],
     pathex=[str(root/"strava-sync")],
     binaries=[(str(root/"facebook-env/bridge-updated"),"."), (str(root/"pqm-display"),".")],
     datas=datas,
