@@ -77,3 +77,18 @@ Linux starts the collector and includes imports, Claude, Messenger or Strava
 when the respective archive, export config, owner marker or sync config exists.
 Use an explicit list to control enrolment. A host may collect only a subset
 of the sources expected by the whole deployment.
+
+## Morning report
+
+Apply `integration_health.sql` to the deployment database. An empty
+`collector.unused_sources` keeps all checks enabled. Only exclude a source
+if nobody in this deployment collects it. For example, an installation
+without Messages or phone calls can use
+
+```sql
+insert into collector.unused_sources(source) values ('apple'), ('calls')
+on conflict do nothing;
+```
+
+Delete the corresponding row to require a source again. A missing heartbeat
+still counts as a failure for every required source.

@@ -37,4 +37,12 @@ begin
  if pg_temp.integration_line() <> '🔴 Collection failed — ChatGPT, Chrome, Facebook Messenger, Gmail, Phone, SMS / iMessage / RCS' then
    raise exception 'Unexpected failures %', pg_temp.integration_line();
  end if;
+ insert into unused_sources(source) values ('apple'),('calls');
+ if pg_temp.integration_line() <> '🔴 Collection failed — ChatGPT, Chrome, Facebook Messenger, Gmail' then
+   raise exception 'Expected only enrolled failures %', pg_temp.integration_line();
+ end if;
+ delete from unused_sources where source='apple';
+ if not exists(select from integration_failures where label='SMS / iMessage / RCS') then
+   raise exception 'Re-enrolled source missing';
+ end if;
 end $$;
