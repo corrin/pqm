@@ -189,6 +189,64 @@ def foreground_rows(start, end):
                 yield row
 
 
+def hook_error(tool, path, end):
+    import chatlog
+    import shlex
+
+    if not path or not path.is_file():
+        return 'MissingHook'
+    settings = read(path)
+    if settings.get('disableAllHooks'):
+        return 'HooksDisabled'
+    events = ['UserPromptSubmit']
+    if chatlog.config().get('outcomes_since'):
+        events.append('Stop')
+    for event in events:
+        for group in settings.get('hooks', {}).get(event, []):
+            for hook in group.get('hooks', []):
+                command = hook.get('command', '')
+                if 'args' in hook:
+                    args = [command, *hook['args']]
+                elif 'chatlog.py' in command:
+                    args = [s.strip("'\"") for s in shlex.split(command.removeprefix('& '), posix=False)]
+                else:
+                    continue
+                if (len(args) == 4 and args[2:] == ['hook', tool]
+                        and Path(args[1]).name == 'chatlog.py'
+                        and Path(args[1]).is_file() and shutil.which(args[0])):
+                    break
+            else:
+                continue
+            break
+        else:
+            return 'Missing' + event
+    for queue in [chatlog.SPOOL, *chatlog.DATA.glob('sending-*.jsonl')]:
+        try:
+            lines = queue.read_text(encoding='utf8').splitlines()
+        except FileNotFoundError:
+            continue
+        for line in lines:
+            row = json.loads(line)
+            if row['tool'] == tool and end - datetime.fromisoformat(row['at']) > timedelta(minutes=10):
+                return 'UploadOverdue'
+    return None
+
+
+def check_hooks(writer, end):
+    import chatlog
+    paths = {tool: path for tool, path, _ in chatlog.hook_files()}
+    failed = False
+    for tool, label in [('codex', 'Codex'), ('claude-code', 'Claude Code')]:
+        try:
+            error = hook_error(tool, paths.get(tool), end)
+        except Exception as exc:
+            error = type(exc).__name__
+        writer.send(tool, label, 'scan', [None, end.isoformat(), None, error])
+        failed |= error is not None
+    if failed:
+        raise RuntimeError('Coding hook check failed')
+
+
 def main():
     os.umask(0o077)
     end = datetime.now(UTC)
@@ -204,6 +262,8 @@ def main():
                 failed = True
                 print(type(exc).__name__, flush=True)
 
+        if sys.platform == 'win32':
+            run(check_hooks, w, end)
         if (ROOT/'strava.zip').exists():
             from workouts import workouts
             run(w.scan, 'strava', 'Strava archive', 'strava', workouts(ROOT/'strava.zip',end), START, end)

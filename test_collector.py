@@ -18,6 +18,27 @@ from workouts import workouts
 
 
 class Collection(unittest.TestCase):
+    def test_hook_health_when_idle_missing_or_backlogged(self):
+        import sys
+        import chatlog
+        from collector import hook_error
+        with tempfile.TemporaryDirectory() as directory, patch.object(chatlog, 'config', return_value={}):
+            root = Path(directory)
+            path = root / 'hooks.json'
+            script = root / 'chatlog.py'
+            script.touch()
+            command = chatlog.codex_command(sys.executable, str(script), True)
+            group = [{'hooks': [{'command': command}]}]
+            path.write_text(json.dumps({'hooks': {'UserPromptSubmit': group}}))
+            with patch.object(chatlog, 'DATA', root), patch.object(chatlog, 'SPOOL', root / 'spool.jsonl'):
+                self.assertIsNone(hook_error('codex', path, START))
+                self.assertEqual(hook_error('claude-code', path, START), 'MissingUserPromptSubmit')
+                chatlog.config.return_value = {'outcomes_since': 'enabled'}
+                self.assertEqual(hook_error('codex', path, START), 'MissingStop')
+                chatlog.config.return_value = {}
+                (root / 'sending-1.jsonl').write_text(json.dumps({'at': START.isoformat(), 'tool': 'codex'}))
+                self.assertEqual(hook_error('codex', path, START + timedelta(minutes=11)), 'UploadOverdue')
+
     def test_scan_and_receipt_wire_format(self):
         calls = []
         def api(request):
