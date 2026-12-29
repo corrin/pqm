@@ -14,6 +14,8 @@ import time
 from urllib.parse import urlsplit
 from zipfile import is_zipfile
 
+import certifi
+
 from claude_export_probe import read_chats, review_items
 from collector import neon_row
 
@@ -21,6 +23,7 @@ from collector import neon_row
 SETTINGS = "https://claude.ai/new#settings/data-privacy-controls/export-data"
 READY = "your data is ready for download"
 CLAUDE_MAIL = "mail.anthropic.com"
+EXPORT_SUBJECT = "Your Claude confirmation code"
 
 
 class ExportError(Exception):
@@ -61,9 +64,15 @@ def mail_value(raw, cfg, since, kind):
                      if part.get_content_type() in ("text/plain","text/html")
                      and not part.is_attachment())
     if kind == "code":
-        if "export" not in (subject + body.lower()):
+        plain = " ".join(unescape(re.sub("<[^>]+>", " ", body)).split())
+        if "export" not in (subject + plain.lower()):
             return
-        values = set(re.findall(r"\b[0-9]{6,8}\b", unescape(re.sub("<[^>]+>", " ", body))))
+        if expected == CLAUDE_MAIL:
+            if subject != EXPORT_SUBJECT.lower() or "start a data export" not in plain.lower():
+                return
+            values = set(re.findall(r"\b[0-9]{8}\b", plain))
+        else:
+            values = set(re.findall(r"\b[0-9]{6,8}\b", plain))
     else:
         values = set()
         for link in re.findall(r"""https://[^\s"'<>]+""", unescape(body)):
@@ -75,19 +84,50 @@ def mail_value(raw, cfg, since, kind):
     raise ExportError("ClaudeAmbiguousMail")
 
 
-def mailbox(cfg):
-    password = subprocess.check_output(
-        ["/usr/bin/security","find-generic-password","-s","PQM Claude IMAP",
-         "-a",cfg["mailbox"],"-w"], timeout=10, stderr=subprocess.DEVNULL).decode().rstrip("\r\n")
-    mail = imaplib.IMAP4_SSL(cfg["imap_host"], ssl_context=ssl.create_default_context(), timeout=20)
+def connect_imap(host):
+    context = ssl.create_default_context(cafile=certifi.where())
+    return imaplib.IMAP4_SSL(host, ssl_context=context, timeout=20)
+
+
+def keychain_password(address):
     try:
-        mail.login(cfg["mailbox"], password)
+        return subprocess.check_output(
+            ["/usr/bin/security","find-generic-password","-s","PQM Claude IMAP",
+             "-a",address,"-w"], timeout=10, stderr=subprocess.DEVNULL).decode().rstrip("\r\n")
+    except (subprocess.SubprocessError, OSError):
+        raise ExportError("ClaudeMailKeychainUnavailable") from None
+
+
+def mailbox(cfg):
+    if cfg["mailbox"].lower().endswith("@gmail.com") and cfg["imap_host"] != "imap.gmail.com":
+        raise ExportError("ClaudeGmailHost")
+    mail = connect_imap(cfg["imap_host"])
+    try:
+        mail.login(cfg["mailbox"], keychain_password(cfg["mailbox"]))
         if mail.select("INBOX", readonly=True)[0] != "OK":
             raise ExportError("ClaudeInboxUnavailable")
         return mail
     except Exception:
         mail.shutdown()
         raise
+
+
+def gmail_check(address):
+    """Exercise the scheduled job's connection and search without fetching message bodies."""
+    try:
+        with mailbox(dict(imap_host="imap.gmail.com", mailbox=address)) as mail:
+            cursor = int(mail.response("UIDNEXT")[1][0])
+            int(mail.response("UIDVALIDITY")[1][0])
+            status, _ = mail.uid("SEARCH", None, "UID", f"{cursor}:*", "FROM", '"'+CLAUDE_MAIL+'"')
+            if status != "OK":
+                raise ExportError("ClaudeMailSearch")
+            print("ClaudeGmailReady", mail.sock.version())
+            return 0
+    except ExportError as exc:
+        print(str(exc))
+    except Exception as exc:
+        print("ClaudeMailCheck", type(exc).__name__)
+    return 1
 
 
 def wait_mail(mail, cfg, marker, kind, timeout):

@@ -98,6 +98,9 @@ def serve():
 def main():
     os.umask(0o077)
     args = sys.argv[1:]
+    if len(args)==2 and args[0]=='--claude-gmail-check':
+        from claude_export import gmail_check
+        return gmail_check(args[1])
     if args == ['--claude-export-login']:
         from claude_export import login
         return login(ROOT)

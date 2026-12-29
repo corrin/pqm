@@ -106,6 +106,11 @@ These checks do not establish unattended retrieval.
    `~/.pqm-activity/claude-export-profile` contains session data.
 3. Store the IMAP app password in the login Keychain as a generic password
    with service `PQM Claude IMAP` and account equal to the mailbox address.
+   For personal Gmail use `imap.gmail.com`. Test from the Mac with
+   `"/Applications/PQM Collector.app/Contents/MacOS/PQM Collector" --claude-gmail-check your-address@gmail.com`.
+   Expect `ClaudeGmailReady` before requesting a live export. This checks
+   TLS, Keychain access, login, read-only INBOX selection and UID search
+   without fetching messages or creating an export.
    The job opens INBOX read-only over verified TLS. Use a dedicated mailbox
    for export mail where possible. The credential itself may grant broader access.
 4. Configure `~/.pqm-activity/claude-export.json` with owner-only permissions.

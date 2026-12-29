@@ -2,9 +2,12 @@ from datetime import date, datetime, UTC
 from email.message import EmailMessage
 from email.utils import format_datetime
 from io import BytesIO
+import imaplib
 import json
 from pathlib import Path
+from socketserver import StreamRequestHandler, TCPServer
 from tempfile import TemporaryDirectory
+from threading import Thread
 import unittest
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
@@ -37,7 +40,63 @@ def archive_bytes(mid="msg"):
     return buf.getvalue()
 
 
+class ExportInbox(StreamRequestHandler):
+    def handle(self):
+        self.wfile.write(b"* OK test inbox\r\n")
+        searches = 0
+        for line in self.rfile:
+            tag, command = line.rstrip().split(b" ",1)
+            if command == b"CAPABILITY":
+                self.wfile.write(b"* CAPABILITY IMAP4rev1\r\n")
+            elif command == b"EXAMINE INBOX":
+                self.wfile.write(b"* 0 EXISTS\r\n* OK [UIDNEXT 1] next\r\n* OK [UIDVALIDITY 3] valid\r\n")
+            elif command == b'UID SEARCH UID 1:* FROM "mail.anthropic.com"':
+                searches += 1
+                self.wfile.write(b"* SEARCH 1\r\n" if searches == 1 else b"* SEARCH 1 2\r\n")
+            elif command in (b"UID FETCH 1 (BODY.PEEK[])", b"UID FETCH 2 (BODY.PEEK[])"):
+                uid = command.split()[2]
+                subject, body = ((export.EXPORT_SUBJECT,"Enter this code to start a data export. 12345678")
+                                 if uid == b"1" else (export.READY, LINK))
+                raw = mail(body,subject,"Anthropic <no-reply-test_123@mail.anthropic.com>")
+                self.wfile.write(b"* %s FETCH (UID %s BODY[] {%d}\r\n" % (uid,uid,len(raw))
+                                 + raw + b")\r\n")
+            elif command == b"LOGOUT":
+                self.wfile.write(b"* BYE closing\r\n")
+                return
+            elif command != b"NOOP" and not command.startswith(b"LOGIN "):
+                self.wfile.write(tag+b" BAD unexpected command\r\n")
+                continue
+            self.wfile.write(tag+b" OK done\r\n")
+
+
 class ExportTest(unittest.TestCase):
+    def test_gmail_check_reads_no_messages(self):
+        with patch.object(export,"connect_imap") as connect, \
+                patch.object(export,"keychain_password",return_value="fixture"), \
+                patch("builtins.print") as output:
+            mail_client = connect.return_value
+            mail_client.__enter__.return_value = mail_client
+            mail_client.select.return_value = ("OK", [])
+            mail_client.response.side_effect = [("UIDNEXT",[b"10"]),("UIDVALIDITY",[b"1"])]
+            mail_client.uid.return_value = ("OK",[b"9"])
+            self.assertEqual(export.gmail_check("example@gmail.com"),0)
+            connect.assert_called_once_with("imap.gmail.com")
+            mail_client.select.assert_called_once_with("INBOX",readonly=True)
+            mail_client.uid.assert_called_once_with("SEARCH",None,"UID","10:*","FROM",'"mail.anthropic.com"')
+            self.assertNotIn("fixture",str(output.call_args_list))
+            with self.assertRaisesRegex(export.ExportError,"GmailHost"):
+                export.mailbox(dict(mailbox="example@gmail.com",imap_host="example.org"))
+            connect.assert_called_once()
+
+    def test_gmail_confirmation_is_scoped_to_export(self):
+        cfg = dict(CFG,sender=export.CLAUDE_MAIL,export_code_subject=export.EXPORT_SUBJECT)
+        sender = "Anthropic <no-reply-test_123@mail.anthropic.com>"
+        for body in ("Enter this code to sign in. 12345678","Change export settings. 12345678"):
+            self.assertIsNone(export.mail_value(mail(body,export.EXPORT_SUBJECT,sender),cfg,0,"code"))
+        with self.assertRaisesRegex(export.ExportError,"Ambiguous"):
+            export.mail_value(mail("Start a data export. 12345678 87654321",
+                                   export.EXPORT_SUBJECT,sender),cfg,0,"code")
+
     def test_manifest_retry_and_duplicate_across_parts(self):
         with TemporaryDirectory() as d, patch.object(export,"neon_row") as upload, \
                 patch.object(export,"browser_context") as browser, \
@@ -154,17 +213,17 @@ class ExportTest(unittest.TestCase):
             browser = export.browser_context(pw, Path(d))
             page = browser.pages[0]
             page.route("**/*",route)
-            inbox = Mock()
-            inbox.response.side_effect = [("UIDNEXT",[b"1"]),("UIDVALIDITY",[b"3"])]
-            cfg = dict(CFG,sender="mail.anthropic.com",export_code_subject="Your Claude confirmation code")
-            inbox.uid.side_effect = lambda cmd,*args: ("OK",[b"1"] if cmd=="SEARCH" else [
-                (b"",mail("Enter this code to start a data export. 12345678",cfg["export_code_subject"],
-                          "Anthropic <no-reply-test_123@mail.anthropic.com>"))])
+            cfg = dict(CFG,sender="mail.anthropic.com",export_code_subject="Your Claude confirmation code",
+                       mailbox="test@gmail.com", imap_host="imap.gmail.com")
             marker = Path(d)/"request"
             archive = Path(d)/"export.zip"
-            export.request_export(page,date.fromisoformat(DAY),inbox,cfg,marker)
+            with TCPServer(("127.0.0.1",0), ExportInbox) as server, \
+                    patch.object(export,"keychain_password",return_value="fixture"), \
+                    patch.object(export,"connect_imap",side_effect=lambda host:
+                                 imaplib.IMAP4(*server.server_address,timeout=10)):
+                Thread(target=server.handle_request,daemon=True).start()
+                export.request_download(page,date.fromisoformat(DAY),cfg,marker,archive)
             self.assertEqual(page.title(),"12345678")
             self.assertEqual(json.loads(marker.read_text())["validity"],3)
-            export.save_download(page,LINK,archive)
             self.assertEqual(export.read_chats(archive)[0]["uuid"],"chat")
             browser.close()
