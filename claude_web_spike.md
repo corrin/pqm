@@ -27,7 +27,40 @@ unless independently evidenced.
 | [claude-sync](https://github.com/benthamite/claude-sync) uses a signed-in Chrome extension and local process. [claude-backup](https://github.com/twilligon/claude-backup) uses a standalone client. | Both enumerate organizations and fetch changed threads with branches. This catches replies to old conversations. [claude-takeout](https://github.com/bearspear/claude-takeout) also tracks IDs and update times locally. | Undocumented web interfaces, login expiry, [rate limits](https://github.com/yuting1214/claude-chat-export) and uncertain Duet coverage. [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) restrict automated access unless permitted. Do not build on these interfaces without permission. Review the existing automated prompt under the same terms. |
 | [Enterprise Compliance API](https://platform.claude.com/docs/en/manage-claude/compliance-content-data) | Documented updated-chat pagination and per-chat messages with sent times. | Requires authorized Enterprise access. Scope to the enrolled user and workspace. Verify Duet separately. [Analytics](https://platform.claude.com/docs/en/manage-claude/analytics-api) counts cannot provide task evidence. |
 
-## Reproduce the local check
+## Windows cache experiment
+
+**Reject local cache as the sole daily source.** A read-only inspection of
+Claude's IndexedDB in five Chrome profiles and Claude Desktop recovered
+real conversation trees in one Chrome profile. Two successive samples had
+17 chats and 122 distinct human turns. A later sample had 18 chats and 124
+turns. All counted turns had text and timezone-aware creation times. The
+later sample contained zero for 28 December 2026 in Auckland. It cannot
+resolve the Mac review's zero for that day.
+
+Four records showed explicit history limits. The stored message counts
+were 33 of 231, 33 of 57, 36 of 67 and 56 of 195. In each case the
+missing count matched `tree.historyWindow.floorIndex`. Even when
+`messageCount` matches the messages on disk, the chat may be incomplete.
+Chrome history contained 37 distinct chat IDs across the sampled profiles.
+All 18 recovered IDs were among them. Visits span different dates and can
+be read-only, so this ratio cannot measure message recall.
+
+To repeat the diagnostic, inspect a disposable copy of the Claude origin's
+IndexedDB LevelDB and its companion blobs. Check inline and external values,
+including Snappy-compressed Blink records. Decode the V8 payload and select
+`product=hub` records with a conversation tree. Compare `tree.messages`
+length with `tree.treeSize`. Count human messages by conversation and
+message UUID, checking `created_at` and text blocks. Exclude Code records.
+Report aggregate counts only and discard the copy.
+
+This exploratory scan used a bytewise iterator on a temporary copy, sampled
+live files and read external blobs independently. It can miss records or
+include stale versions. No matching Desktop trees surfaced with this decoder.
+Neither result establishes what another device holds. An approved account
+feed must also pass a test where a new reply in a long thread is sent on
+another device and the collector never opens that thread locally.
+
+## Reproduce the export check
 
 Use Python 3.12 with Auckland zone data (`tzdata` on Windows). Keep the ZIP
 under ignored `private/`. Run once per account snapshot.
