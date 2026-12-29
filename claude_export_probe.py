@@ -2,10 +2,12 @@
 import argparse
 from datetime import date, datetime
 import json
+import re
 from pathlib import Path
 from zipfile import ZipFile, is_zipfile
 from zoneinfo import ZoneInfo
 
+from source_text import wording
 
 NZ = ZoneInfo("Pacific/Auckland")
 
@@ -16,23 +18,27 @@ def read_chats(path):
     with ZipFile(path) as archive:
         entries = [entry for entry in archive.infolist()
                    if Path(entry.filename).name == "conversations.json"]
-        if len(entries) != 1:
-            raise ValueError("Expected one conversations.json per archive")
+        if len(entries) != 1 or entries[0].file_size > 256 * 1024**2:
+            raise ValueError("Expected one conversations.json up to 256 MiB")
         with archive.open(entries[0]) as source:
             return json.load(source)
 
 
-def inspect_day(chats, day, expected=()):
+def scan_day(chats, day, expected=(), account=None):
     if not isinstance(chats, list) or not chats:
         raise ValueError("Expected a nonempty Claude conversation list")
-    seen, active = {}, set()
+    seen, active, turns = {}, set(), []
     issues = duplicates = candidates = 0
     for chat in chats:
+        if account is not None:
+            owner = chat.get("account") if isinstance(chat, dict) else None
+            if not account or not isinstance(owner, dict) or owner.get("uuid") != account:
+                raise PermissionError("Unverified Claude account")
         if not isinstance(chat, dict) or not isinstance(chat.get("chat_messages"), list):
             issues += 1
             continue
         thread = chat.get("uuid")
-        if not isinstance(thread, str) or not thread.strip():
+        if not isinstance(thread, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", thread):
             issues += 1
             continue
         for message in chat["chat_messages"]:
@@ -42,7 +48,8 @@ def inspect_day(chats, day, expected=()):
             if message.get("sender") == "assistant":
                 continue
             mid = message.get("uuid")
-            if message.get("sender") != "human" or not isinstance(mid, str) or not mid.strip():
+            if (message.get("sender") != "human" or not isinstance(mid, str)
+                    or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", mid)):
                 issues += 1
                 continue
             try:
@@ -62,13 +69,46 @@ def inspect_day(chats, day, expected=()):
             if at.astimezone(NZ).date() == day:
                 active.add(thread)
                 candidates += 1
+                turns.append((at, thread, mid, chat.get("name"), message))
                 if message.get("truncated"):
                     issues += 1
-    return dict(day=day.isoformat(), conversations_scanned=len(chats),
+    summary = dict(day=day.isoformat(), conversations_scanned=len(chats),
                 active_chats=len(active), candidate_turns=candidates,
                 expected_chats_without_turns=len(set(expected) - active),
                 archive_duplicates=duplicates, archive_issues=issues,
                 coverage="unverified")
+    return summary, sorted(turns)
+
+
+def inspect_day(chats, day, expected=()):
+    return scan_day(chats, day, expected)[0]
+
+
+def review_items(chats, day, account):
+    if not account:
+        raise PermissionError("Missing Claude account")
+    summary, turns = scan_day(chats, day, account=account)
+    items = []
+    for at, thread, mid, name, message in turns:
+        title = wording(name).get("body", "").strip() if isinstance(name, str) else ""
+        blocks = message.get("content")
+        text = message.get("text")
+        if isinstance(blocks, list):
+            parts = [b["text"] for b in blocks if isinstance(b, dict)
+                     and b.get("type") == "text" and isinstance(b.get("text"), str)]
+            if parts:
+                text = "\n".join(parts)
+        if not isinstance(text, str) or not text.strip() or len(text) > 1000000:
+            summary["archive_issues"] += 1
+            continue
+        checked = wording(text)
+        if "withheld" in checked:
+            checked = {"withheld": "possible_credential"}
+            summary["archive_issues"] += 1
+        items.append(dict(topic=title[:240] or "Claude", source_id=thread, message_id=mid,
+                          sent_at=at.isoformat(), basis="excerpt" if message.get("truncated")
+                          else "conversation", **checked))
+    return summary, items
 
 
 if __name__ == "__main__":
