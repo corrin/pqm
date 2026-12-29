@@ -25,6 +25,21 @@ def retry_delay(name, now):
     return 300
 
 
+def keep_display_awake(proc):
+    if proc and proc.poll() is not None:
+        proc = None
+    try:
+        ac = (ROOT/'keep-display-awake-on-ac').is_file() and b"'AC Power'" in subprocess.check_output(
+            ['/usr/bin/pmset', '-g', 'batt'], timeout=3)
+        if ac and not proc:
+            return subprocess.Popen(['/usr/bin/caffeinate', '-d', '-w', str(os.getpid())])
+        if not ac and proc:
+            proc.terminate()
+    except (OSError, subprocess.SubprocessError) as exc:
+        print('display sleep', type(exc).__name__, flush=True)
+    return proc
+
+
 def serve():
     from claude_web import due_day
     import fcntl
@@ -37,7 +52,9 @@ def serve():
     children = {}
     last = {}
     retry = {}
+    awake = None
     while True:
+        awake = keep_display_awake(awake)
         now = datetime.now(UTC)
         for name in ("display","foreground","facebook","activity","imports","collector","strava","claude"):
             proc = children.get(name)
