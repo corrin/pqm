@@ -6,7 +6,7 @@ Use Pacific/Auckland for all schedules. Only one routine owns each reminder.
 |---|---|---|
 | 04:45 | Collect yesterday's Gmail message headers and snippets | "Collect PQM Gmail events" in ChatGPT, `mail_collection.md` |
 | 05:05 | Collect yesterday's user turns | "PQM daily Claude review" and "PQM daily ChatGPT review", each in its own cloud |
-| 05:12 | Search Claude history in an ordinary chat | @@collector_device@@, PQM Collector |
+| 05:12 | Collect Claude turns by configured account export or ordinary chat | @@collector_device@@, PQM Collector |
 | 06:00 | Gather yesterday's evidence, rebuild the day, plan | "pqm morning run", `morning.md` |
 | 07:30 | Collection result and ideas for today | Claude Duet "PQM morning" |
 | 10:13, 13:13, 16:13 | Interrupt only if it's worth it, else say nothing | Claude Duet "PQM daytime" |

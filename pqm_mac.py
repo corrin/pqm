@@ -98,6 +98,9 @@ def serve():
 def main():
     os.umask(0o077)
     args = sys.argv[1:]
+    if args == ['--claude-export-login']:
+        from claude_export import login
+        return login(ROOT)
     if args == ['--draft-check']:
         from claude_web import run
         return run(datetime.now(UTC).date().isoformat(), check_only=True)

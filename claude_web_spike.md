@@ -80,6 +80,76 @@ interpret branches, inspect separate Duet files or prove full coverage.
 Synthetic tests cover duplicate records, a revisited thread, midnight, a 23-hour
 day, invalid records and ambiguous ZIPs. No real account archive was available.
 
+## Mac export mode
+
+The [Thread-Save workflow](https://github.com/utkarshsharma2002us/Thread-Save/blob/main/daily_export.py)
+informs the browser, mailbox and archive steps. PQM runs its own implementation
+inside the existing Claude job. It uses a dedicated persistent Chrome profile
+without a debugging port. The [export feature](https://support.claude.com/en/articles/9450526-export-your-claude-data)
+is documented. Browser automation requires permission under the applicable
+[terms](https://www.anthropic.com/legal/consumer-terms). The live UI, mailbox,
+manifest format, timing and workspace coverage remain unverified.
+
+1. Install the signed build containing `claude_export.py` and Playwright.
+   Apply `claude_receipt.sql` after the collector, chat review and review context
+   schemas. Run `test_claude_export.sql` in a test database.
+2. For permitted browser collection, run
+   `"/Applications/PQM Collector.app/Contents/MacOS/PQM Collector" --claude-export-login`.
+   Sign in to the correct account and close the tab. The profile at
+   `~/.pqm-activity/claude-export-profile` contains session data.
+3. Store the IMAP app password in the login Keychain as a generic password
+   with service `PQM Claude IMAP` and account equal to the mailbox address.
+   The job opens INBOX read-only over verified TLS. Use a dedicated mailbox
+   for export mail where possible. The credential itself may grant broader access.
+4. Configure `~/.pqm-activity/claude-export.json` with owner-only permissions.
+   Use the account UUID from a trusted export's conversation `account.uuid`
+   and verify the exact sender and export verification subject in your mail.
+   The values below are examples. Set `automation_permitted` to true only
+   with permission for automated access. Omitting `export_code_subject`
+   disables automated code entry. A challenge then stops the request.
+
+```json
+{
+  "account_uuid": "replace-with-enrolled-account-uuid",
+  "automation_permitted": false,
+  "imap_host": "imap.example.org",
+  "mailbox": "exports@example.org",
+  "sender": "example@anthropic.com",
+  "export_code_subject": "Replace with exact export verification subject"
+}
+```
+
+5. The presence of that file selects export mode, including when permission
+   is false. For an offline-source trial, stage a **copy** of an existing
+   ZIP as `~/.pqm-activity/claude-exports/YYYY-MM-DD.zip` before running
+   `--claude-review YYYY-MM-DD`. This command writes to the configured Neon
+   database. Use the probe above for a purely local check. Remove the config
+   from the active path to select the ordinary prompt again.
+
+The requested date range runs from the target day to the following day.
+PQM checks native sent times in Pacific/Auckland and deduplicates on chat
+and message ID across parts. It accepts direct Claude download or export
+paths and JSON manifests with such links. Unknown hosts, missing account
+IDs, unsupported formats and empty results cannot certify an idle day.
+Only human text, screened titles, native identifiers and times enter the
+review. Assistant responses and files stay out of Neon. The reviewer must
+seek independent evidence of completion.
+
+The private `claude-exports` directory holds the request marker, downloaded
+ZIP or manifest, and numbered parts. A marker prevents duplicate requests.
+Retries resume waiting for fresh mail or uploading staged data. A successful
+receipt leaves a count and account marker and removes the staged downloads.
+Failures can leave sensitive archives or temporary files. Keep this directory
+private. If a request is interrupted before verification, inspect its status
+before retiring its pending marker. Links may be single-use and expire after
+24 hours. Rerun the dated job for late mail outside the scheduled window.
+Do not run overlapping exports from the same mailbox.
+
+The scheduled job reports `ClaudePartial` even after a successful upload.
+The SQL function protects existing reviews and returns no count for retained
+evidence. Look for `ClaudeReviewRetained` in that case. Deployment and
+activation require the live acceptance checks below before relying on results.
+
 ## Live acceptance test
 
 1. Compare the 28 December receipt with an export and a local list of known

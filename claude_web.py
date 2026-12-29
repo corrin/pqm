@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from urllib.parse import quote, urlsplit
 
 import httpx
-from collector import ROOT, Writer, neon_row
+from collector import ROOT, Writer, neon_row, read
 
 
 def due_day(now):
@@ -26,27 +26,35 @@ def receipt(writer, day, start):
 
 
 def collect(day):
+    from claude_export import deliver, ExportError
     day = date.fromisoformat(day).isoformat()
+    export = ROOT/"claude-export.json"
     marker = ROOT/('claude-send-'+day)
     start = datetime.now(UTC).isoformat()
     count, error = 0, None
     with httpx.Client(timeout=20,trust_env=False) as client:
         writer = Writer(client)
         try:
-            if not marker.exists():
-                run(day)
-            sent = datetime.fromtimestamp(float(marker.read_text()),UTC).isoformat()
-            for _ in range(60):
-                delivery = receipt(writer,day,sent)
-                if delivery is not None:
-                    count, coverage = delivery
-                    if coverage != 'complete':
-                        error = 'ClaudePartial' if coverage == 'partial' else 'ClaudeUnavailable'
-                    print(day,'NeonReceipt',count,coverage,flush=True)
-                    break
-                time.sleep(10)
+            if export.is_file():
+                count = deliver(ROOT, day, read(export), writer)
+                error = "ClaudePartial"
             else:
-                error = 'ClaudeReceiptMissing'
+                if not marker.exists():
+                    run(day)
+                sent = datetime.fromtimestamp(float(marker.read_text()),UTC).isoformat()
+                for _ in range(60):
+                    delivery = receipt(writer,day,sent)
+                    if delivery is not None:
+                        count, coverage = delivery
+                        if coverage != 'complete':
+                            error = 'ClaudePartial' if coverage == 'partial' else 'ClaudeUnavailable'
+                        print(day,'NeonReceipt',count,coverage,flush=True)
+                        break
+                    time.sleep(10)
+                else:
+                    error = 'ClaudeReceiptMissing'
+        except ExportError as exc:
+            error = str(exc)
         except RuntimeError as exc:
             error = str(exc) if str(exc) in ('ProfileUnavailable','SubmitUnconfirmed',
                     'SignInRequired','DraftUnavailable','WindowUnavailable','PageUnavailable') else type(exc).__name__
