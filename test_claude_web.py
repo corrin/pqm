@@ -55,6 +55,8 @@ class ClaudeReview(unittest.TestCase):
     def test_shared_prompt(self):
         prompt = web.review_prompt(Path('chat_review.md').read_text(encoding='utf8'),date(2026,12,20))
         self.assertIn("date '2026-12-20','claude'",prompt)
+        self.assertIn("chat_tool='claude'",prompt)
+        self.assertIn("(date '2026-12-20'+1)",prompt)
         self.assertNotIn('{{',prompt)
         self.assertNotIn('yesterday',prompt)
         self.assertNotIn('Downstream review',prompt)
