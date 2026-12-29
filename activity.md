@@ -10,6 +10,8 @@ Reconstruction reads public.reconstruction_input(day) in Neon. This includes pri
 
 Creating an empty `~/.pqm-activity/keep-display-awake-on-ac` file lets the supervisor hold a display sleep assertion while plugged in. Remove the file to restore normal idle display sleep. The assertion ends on battery or supervisor exit. A locked session still requires an unlock.
 
+Run the signed executable with `--draft-check` to test the dedicated Claude profile. It opens a short draft and checks for one matching editor and an enabled Send button without submitting or creating a daily send marker.
+
 Build in a private virtual environment on the Mac with Python 3.13, signal-export 3.9.4, pytypedstream 0.1.0, pyobjc-framework-Security and pyobjc-framework-ApplicationServices 13.1, httpx 0.29.0, fbchat-v2 2.4.2, Playwright 1.66.1 and PyInstaller 6.22.3. Stage the pinned strava-sync checkout, Messenger helper and compiled pqm-display in ~/.pqm-activity as specified in CONTRACT.md.
 
     python -m PyInstaller 'PQM Collector.spec'

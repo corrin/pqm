@@ -80,7 +80,7 @@ def verified_send(area, prompt, attr):
         return buttons[0]
 
 
-def run(day):
+def run(day, *, check_only=False):
     from AppKit import NSRunningApplication
     from ApplicationServices import AXUIElementCreateApplication, AXUIElementSetAttributeValue
     from ApplicationServices import AXUIElementPerformAction
@@ -88,9 +88,10 @@ def run(day):
     from wechat import attr
 
     target = date.fromisoformat(day)
-    prompt = review_prompt((ROOT/'chat_review.md').read_text(),target)
+    prompt = 'PQM draft check' if check_only else review_prompt((ROOT/'chat_review.md').read_text(),target)
     profile = ROOT/'ai-profile'
     subprocess.run(['open','-na','Google Chrome','--args','--user-data-dir='+str(profile),
+                    '--no-first-run','--no-default-browser-check',
                     '--new-window','https://claude.ai/new?q='+quote(prompt,safe='')],check=True)
     time.sleep(3)
     pid = int(os.readlink(profile/'SingletonLock').rsplit('-',1)[1])
@@ -128,6 +129,11 @@ def run(day):
             if path!='new' or pressed:
                 break
             button = verified_send(node, prompt, attr)
+            if check_only:
+                if button:
+                    print('VerifiedSendButton',flush=True)
+                    return 0
+                break
             value = str(attr(editor,'AXValue') or '') if editor else ''
             if not button and not (chrome.isActive() and editor and attr(editor,'AXRole')=='AXTextArea'
                                    and ''.join(value.split()) == ''.join(prompt.split())):

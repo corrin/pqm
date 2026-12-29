@@ -98,6 +98,9 @@ def serve():
 def main():
     os.umask(0o077)
     args = sys.argv[1:]
+    if args == ['--draft-check']:
+        from claude_web import run
+        return run(datetime.now(UTC).date().isoformat(), check_only=True)
     if len(args)==2 and args[0]=='--claude-review':
         from claude_web import collect
         return collect(args[1])

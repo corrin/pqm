@@ -2,12 +2,29 @@ import unittest
 from datetime import date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import claude_web as web
 
 
 class ClaudeReview(unittest.TestCase):
+    def test_draft_check_cannot_submit(self):
+        ax, quartz, chrome = MagicMock(), MagicMock(), MagicMock()
+        area = dict(AXRole='AXWebArea', AXURL='https://claude.ai/new', AXChildren=[
+            dict(AXRole='AXTextArea', AXValue='PQM draft check'),
+            dict(AXRole='AXButton', AXEnabled=True, AXDescription='Send')])
+        ax.AXUIElementCreateApplication.return_value = {'AXMainWindow': area}
+        chrome.NSRunningApplication.runningApplicationWithProcessIdentifier_.return_value.bundleIdentifier.return_value = 'com.google.Chrome'
+        with TemporaryDirectory() as d, patch.object(web,'ROOT',Path(d)), \
+                patch.dict('sys.modules',AppKit=chrome, ApplicationServices=ax, Quartz=quartz,
+                           wechat=MagicMock(attr=dict.get)), patch.object(web.time,'sleep'), \
+                patch.object(web.os,'readlink',return_value='mac-123'), patch.object(web.subprocess,'run') as launch:
+            self.assertEqual(web.run('2026-12-29',check_only=True),0)
+            self.assertIn('--no-first-run',launch.call_args.args[0])
+            self.assertFalse(list(Path(d).iterdir()))
+            ax.AXUIElementPerformAction.assert_not_called()
+            quartz.CGEventPostToPid.assert_not_called()
+
     def test_auckland_window(self):
         for utc, day in [('2026-12-22T16:11Z',None),('2026-12-22T16:12Z','2026-12-22'),
                          ('2026-12-22T16:45Z','2026-12-22'),('2026-12-22T16:55Z',None),
