@@ -12,6 +12,9 @@ begin
   then raise exception 'Missing partial replay'; end if;
   if collector.claude_export(d,replace(a::text,'"msg"','"other"')::jsonb,0) is not null
   then raise exception 'Lost evidence'; end if;
+  if (select count(*) from public.reconstruction_input(d)
+      where source='claude' and detail->>'body'='test') <> 1
+  then raise exception 'Expected one Claude turn in reconstruction input'; end if;
   perform public.submit_chat_review(d,'claude','complete','reviewed',a);
   if collector.claude_export(d,a,0) is not null then raise exception 'Overwrote review'; end if;
 end $test$;

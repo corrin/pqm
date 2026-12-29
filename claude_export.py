@@ -20,6 +20,7 @@ from collector import neon_row
 
 SETTINGS = "https://claude.ai/new#settings/data-privacy-controls/export-data"
 READY = "your data is ready for download"
+CLAUDE_MAIL = "mail.anthropic.com"
 
 
 class ExportError(Exception):
@@ -38,7 +39,11 @@ def mail_value(raw, cfg, since, kind):
     if not sender or len(sender.addresses) != 1:
         return
     address = sender.addresses[0].addr_spec.lower()
-    if address != cfg["sender"].lower() or address.split("@")[-1] not in ("anthropic.com","claude.ai"):
+    expected = cfg["sender"].lower()
+    if expected == CLAUDE_MAIL:
+        if not re.fullmatch(r"no-reply(?:-[a-z0-9_-]+)?@mail\.anthropic\.com", address):
+            return
+    elif address != expected or address.split("@")[-1] not in ("anthropic.com","claude.ai"):
         return
     subject = str(msg["Subject"] or "").strip().lower()
     if kind == "link":
@@ -109,12 +114,14 @@ def wait_mail(mail, cfg, marker, kind, timeout):
 
 
 def set_range(page, day):
-    custom = page.get_by_role("button", name=re.compile("^custom$", re.I))
+    custom = page.get_by_role("radio", name="Custom", exact=True)
     if not custom.is_visible():
         page.get_by_role("button", name=re.compile("^export data$", re.I)).or_(custom).first.wait_for()
         if not custom.is_visible():
             page.get_by_role("button", name=re.compile("^export data$", re.I)).click()
     custom.click()
+    if not custom.is_checked():
+        raise ExportError("ClaudeDateControls")
     fields = page.get_by_role("spinbutton")
     fields.nth(5).wait_for()
     if fields.count() != 6:
@@ -122,9 +129,9 @@ def set_range(page, day):
     expected = []
     for i in range(6):
         field = fields.nth(i)
-        label = (field.get_attribute("aria-label") or field.get_attribute("data-type") or "").lower()
-        unit = next((part for part in ("day","month","year") if part in label), None)
-        if not unit:
+        label = field.get_attribute("data-type") or field.get_attribute("aria-label") or ""
+        unit = label.lower().split(",")[0].strip()
+        if unit not in ("day","month","year"):
             raise ExportError("ClaudeDateControls")
         target = day + timedelta(days=i//3)
         value = getattr(target, unit)
@@ -165,7 +172,7 @@ def request_export(page, day, mail, cfg, pending):
         raise ExportError("ClaudeVerificationRequired")
     send.click()
     code = wait_mail(mail, cfg, marker, "code", 120)
-    field = page.locator('input[autocomplete="one-time-code"],input[inputmode="numeric"],input[name*="code" i]')
+    field = page.get_by_role("textbox", name="Confirmation code", exact=True)
     if not page.url.startswith("https://claude.ai/"):
         raise ExportError("ClaudeSignInRequired")
     field.fill(code)
@@ -246,7 +253,7 @@ def fetch(root, day, cfg, pending, archive):
     from playwright.sync_api import sync_playwright
     if cfg.get("automation_permitted") is not True:
         raise ExportError("ClaudeAutomationPermissionRequired")
-    if not re.fullmatch(r"[\w.+-]+@(?:anthropic\.com|claude\.ai)", cfg["sender"]):
+    if cfg["sender"] != CLAUDE_MAIL and not re.fullmatch(r"[\w.+-]+@(?:anthropic\.com|claude\.ai)", cfg["sender"]):
         raise ExportError("ClaudeMailSender")
     with sync_playwright() as pw:
         context = browser_context(pw, root)

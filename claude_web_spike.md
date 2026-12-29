@@ -88,7 +88,14 @@ inside the existing Claude job. It uses a dedicated persistent Chrome profile
 without a debugging port. The [export feature](https://support.claude.com/en/articles/9450526-export-your-claude-data)
 is documented. Browser automation requires permission under the applicable
 [terms](https://www.anthropic.com/legal/consumer-terms). The live UI, mailbox,
-manifest format, timing and workspace coverage remain unverified.
+manifest format, timing and workspace coverage need independent verification.
+
+On 30 December 2026 the signed-in Windows web page opened the export
+form directly. Custom was a radio control with six labelled date segments.
+A 30-day request reached the email challenge. The Kitchen MacBook build
+environment ran the controlled browser test using installed Chrome. The
+database rollback trial checked a synthetic turn in reconstruction input.
+These checks do not establish unattended retrieval.
 
 1. Install the signed build containing `claude_export.py` and Playwright.
    Apply `claude_receipt.sql` after the collector, chat review and review context
@@ -103,7 +110,9 @@ manifest format, timing and workspace coverage remain unverified.
    for export mail where possible. The credential itself may grant broader access.
 4. Configure `~/.pqm-activity/claude-export.json` with owner-only permissions.
    Use the account UUID from a trusted export's conversation `account.uuid`
-   and verify the exact sender and export verification subject in your mail.
+   and verify the sender and export verification subject in your mail.
+   The domain setting below accepts only no-reply addresses at that exact
+   domain, including the per-message suffix observed on the verification email.
    The values below are examples. Set `automation_permitted` to true only
    with permission for automated access. Omitting `export_code_subject`
    disables automated code entry. A challenge then stops the request.
@@ -114,8 +123,8 @@ manifest format, timing and workspace coverage remain unverified.
   "automation_permitted": false,
   "imap_host": "imap.example.org",
   "mailbox": "exports@example.org",
-  "sender": "example@anthropic.com",
-  "export_code_subject": "Replace with exact export verification subject"
+  "sender": "mail.anthropic.com",
+  "export_code_subject": "Your Claude confirmation code"
 }
 ```
 

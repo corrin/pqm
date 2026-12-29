@@ -135,13 +135,14 @@ class ExportTest(unittest.TestCase):
 
     def test_controlled_download_and_email_challenge(self):
         from playwright.sync_api import sync_playwright
-        fields = "".join(f'<input role="spinbutton" aria-label="{key}" '
+        fields = "".join(f'<input role="spinbutton" aria-label="{key}, {bound}" '
                          'oninput="this.setAttribute(\'aria-valuenow\',Number(this.value))">'
-                         for key in ("day","month","year")*2)
-        html = f"""<button>Custom</button>{fields}
+                         for bound in ("From","To") for key in ("day","month","year"))
+        html = f"""<label><input type="radio" onclick="dates.hidden=false">Custom</label>
+        <div hidden id="dates">{fields}</div>
         <button onclick="send.hidden=false">Export</button>
         <button hidden id="send" onclick="otp.hidden=false">Send code</button>
-        <input hidden id="otp" autocomplete="one-time-code">
+        <input hidden id="otp" aria-label="Confirmation code">
         <button onclick="document.title=otp.value">Continue</button>"""
         def route(req):
             if req.request.url == LINK:
@@ -150,17 +151,19 @@ class ExportTest(unittest.TestCase):
             else:
                 req.fulfill(body=html, content_type="text/html")
         with TemporaryDirectory() as d, sync_playwright() as pw:
-            browser = pw.chromium.launch()
-            page = browser.new_page()
+            browser = export.browser_context(pw, Path(d))
+            page = browser.pages[0]
             page.route("**/*",route)
             inbox = Mock()
             inbox.response.side_effect = [("UIDNEXT",[b"1"]),("UIDVALIDITY",[b"3"])]
+            cfg = dict(CFG,sender="mail.anthropic.com",export_code_subject="Your Claude confirmation code")
             inbox.uid.side_effect = lambda cmd,*args: ("OK",[b"1"] if cmd=="SEARCH" else [
-                (b"",mail("123456",CFG["export_code_subject"]))])
+                (b"",mail("Enter this code to start a data export. 12345678",cfg["export_code_subject"],
+                          "Anthropic <no-reply-test_123@mail.anthropic.com>"))])
             marker = Path(d)/"request"
             archive = Path(d)/"export.zip"
-            export.request_export(page,date.fromisoformat(DAY),inbox,CFG,marker)
-            self.assertEqual(page.title(),"123456")
+            export.request_export(page,date.fromisoformat(DAY),inbox,cfg,marker)
+            self.assertEqual(page.title(),"12345678")
             self.assertEqual(json.loads(marker.read_text())["validity"],3)
             export.save_download(page,LINK,archive)
             self.assertEqual(export.read_chats(archive)[0]["uuid"],"chat")
