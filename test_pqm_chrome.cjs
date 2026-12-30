@@ -1,6 +1,60 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {withWindow, probe, inbox} = require('./pqm_chrome/worker.js');
+const {visibleMessages} = require('./pqm_chrome/content.js');
+
+test('content check returns counts only and rejects ambiguous message databases',async ()=>{
+  function node(author,visible=true) {
+    return {getAttribute:()=> 'Message, sent at 21:16 by '+author+': private sample',
+      checkVisibility:()=>visible,closest:()=>null,querySelector:()=>null,innerText:'private sample'};
+  }
+  global.document={querySelectorAll:()=>[node('You'),node('Friend'),node('Hidden',false)]};
+  global.indexedDB={databases:async()=>[{name:'reverb_v1_12'},{name:'reverb_v1_34'}]};
+  assert.deepEqual(await visibleMessages(),{state:'VisibleLabelsOnly',labelled:2,outgoing:1,incoming:1,
+    withText:2,withMessageId:0,withTimestamp:0,complete:0,index:'UnavailableOrAmbiguous'});
+});
+
+test('two local records at one clock minute cannot identify the visible message',async ()=>{
+  const row={getAttribute:()=> 'Message, sent at 09:05 by You: example',
+    checkVisibility:()=>true,closest:()=>null,querySelector:()=>null,innerText:'example',
+    attributes:[],querySelectorAll:()=>[]};
+  global.document={querySelectorAll:()=>[row]};
+  let closed=false;
+  const db={
+    close:()=>{closed=true;},
+    transaction:(store,mode)=>{
+      assert.equal(store,'message');
+      assert.equal(mode,'readonly');
+      const tx={objectStore:name=>{
+        assert.equal(name,'message');
+        return {openCursor:()=>{
+          const req={};
+          let day=1;
+          function next() {
+            if (day>2) return tx.oncomplete();
+            req.result={value:{messageId:String(day),timestampMs:new Date(2026,0,day++,9,5).getTime()},
+              continue:()=>queueMicrotask(next)};
+            req.onsuccess();
+          }
+          queueMicrotask(next);
+          return req;
+        }};
+      }};
+      return tx;
+    }
+  };
+  global.indexedDB={databases:async()=>[{name:'reverb_v1_12'}],open:()=>{
+    const req={result:db};
+    queueMicrotask(()=>req.onsuccess());
+    return req;
+  }};
+  const result=await visibleMessages();
+  assert.equal(result.indexedIds,2);
+  assert.equal(result.nonUniqueMinutes,1);
+  assert.equal(result.complete,0);
+  assert.equal(result.nativeIdInMarkup,0);
+  assert.ok(closed);
+});
 
 function fixture() {
   const tabs = [{id:1,windowId:1}];

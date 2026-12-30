@@ -1,5 +1,42 @@
 # Personal Facebook Messenger feasibility
 
+## Message content check on 31 December 2026
+
+**Full text is visible in an open, restored conversation. Reliable unattended
+message capture is still unproven.** A read-only comparison found three inbox
+previews that contained an entire known message. One preview matched an
+outgoing message and showed Seen. Opening that conversation revealed four
+complete known bodies including three older messages. Three sender labels
+agreed with the stored direction and hour and minute. The comparison used
+SHA-256 of candidate text against stored bodies. No individual sender ID or
+recipient ID was verified.
+
+In the same chat, the Chrome diagnostic found five English message labels,
+three outgoing and two incoming. Three bodies were also present in the
+rendered text. None of the five labels had both a native ID and a full
+timestamp in the checked attributes. A read-only cursor in the message
+store found 556 IDs. None of the three rendered bodies matched a top-level
+`text` or `body` field there. No matching IDs appeared in the checked markup
+for those three rows. One of the three clock minutes had multiple candidates.
+Across the snapshot 103 distinct absolute minutes held multiple records.
+Do not join by minute or use message text as a unique ID.
+
+The seven missing IDs included four zero-length bodies and three nonempty
+outgoing texts. Opening the sampled conversation did not change the 39 of
+46 match count. No unread thread was selected. The check started and ended
+with zero Chrome windows and did not write to Neon.
+
+To repeat the counts-only test, leave one Facebook tab showing an already
+read conversation. In PQM Collector extension options select **Check visible
+messages**. The action runs only on request, reads the visible labels and
+the single matching message store, and returns aggregate counts to the
+options page. An absent or ambiguous database is reported separately. The
+scheduled inbox check never selects a thread.
+
+Next compare a Messenger secure storage export with the four known bodies,
+send times, authors and native IDs. Verify a phone-only send and locked
+delivery independently before enabling the daily job.
+
 ## After Messenger restoration on 31 December 2026
 
 The signed-in extension saw 14 distinct thread paths, 13 encrypted, with no
@@ -11,9 +48,7 @@ seconds for those rows. Chrome retains milliseconds.
 All seven stored messages from 30 December matched. Four from 24 December,
 two from 25 December and one from 27 December were absent. One Chrome ID
 from 22 December was absent from the Neon sample. This comparison establishes
-partial coverage of IDs and times only. Reading message bodies, resolving
-sender and conversation identity and collecting a fresh phone event without
-opening a conversation remain unverified. No rows were written.
+partial coverage of IDs and times only. No rows were written.
 
 ## Windowless alarm test
 
