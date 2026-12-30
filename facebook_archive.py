@@ -9,9 +9,11 @@ from zipfile import ZipFile
 
 def compare(path, references):
     ids = Counter()
+    id_text = {}
     bodies = Counter()
     seconds = Counter()
     totals = Counter()
+    report = None
     with ZipFile(path) as archive:
         for member in archive.infolist():
             if not member.filename.lower().endswith('.json'):
@@ -19,6 +21,11 @@ def compare(path, references):
             if member.file_size > 128 * 1024 * 1024:
                 raise ValueError('OversizedJSON')
             raw = json.loads(archive.read(member))
+            if member.filename == 'export_report.json':
+                if report is not None or not isinstance(raw, dict):
+                    raise ValueError('UnexpectedReport')
+                report = raw
+                continue
             if not isinstance(raw, dict) or 'messages' not in raw:
                 totals['other_json'] += 1
                 continue
@@ -45,16 +52,35 @@ def compare(path, references):
                 body = msg.get('text')
                 if isinstance(body, str) and body and not msg.get('isUnsent'):
                     totals['text'] += 1
-                    bodies[second, hashlib.sha256(body.encode()).hexdigest()] += 1
+                    digest = hashlib.sha256(body.encode()).hexdigest()
+                    bodies[second, digest] += 1
+                    if mid:
+                        id_text[str(mid), second] = digest
     if not totals['threads']:
         raise ValueError('NoSecureThreads')
+    if report is not None:
+        messages, threads = report.get('messages'), report.get('threads')
+        if not isinstance(messages, dict) or not isinstance(threads, dict):
+            raise ValueError('UnexpectedReport')
+        if messages.get('written') != totals['messages'] or threads.get('exported') != totals['threads']:
+            raise ValueError('ReportCountMismatch')
+        totals['failed_threads'] = threads['failed']
+        totals['decode_failures'] = messages['decodeFailures']
+        totals['excluded'] = messages['excludedDisappearingAndRaven']
+        totals['skipped'] = sum(messages['skippedByReason'].values())
+    totals['duplicate_id_seconds'] = sum(n-1 for n in ids.values())
     ref_keys = Counter((int(r['sec']), r['h']) for r in references)
     for row in references:
         totals['reference'] += 1
         sec = int(row['sec'])
         key = sec, row['h']
-        if ids[str(row['message_id']), sec] == 1:
+        identity = str(row['message_id']), sec
+        if ids[identity] == 1:
             totals['id_and_second'] += 1
+            if row['n'] and row['h'] and id_text.get(identity) == row['h']:
+                totals['id_second_and_text'] += 1
+        elif not ids[identity]:
+            totals['missing_with_text' if row['n'] else 'missing_without_text'] += 1
         if seconds[sec]:
             totals['same_second'] += 1
         if not row['h'] or not row['n']:
@@ -64,7 +90,7 @@ def compare(path, references):
         elif bodies[key]:
             totals['ambiguous_text'] += 1
         else:
-            totals['missing_text'] += 1
+            totals['no_exact_text_match'] += 1
     return dict(totals)
 
 

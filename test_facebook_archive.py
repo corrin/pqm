@@ -32,6 +32,22 @@ class ArchiveCheck(unittest.TestCase):
         self.assertNotIn('private message', str(result))
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
+    def test_report_reconciles_written_rows_and_skips(self):
+        self.run_check([self.msg])
+        report = dict(threads=dict(exported=1, failed=0),
+                      messages=dict(written=1, decodeFailures=0, excludedDisappearingAndRaven=0,
+                                    skippedByReason=dict(admin_message=1)))
+        with ZipFile(self.path, 'a') as z:
+            z.writestr('export_report.json', json.dumps(report))
+        result = compare(self.path, [self.ref, dict(self.ref, message_id='other', n=0, h=None)])
+        self.assertEqual(result['id_second_and_text'], 1)
+        self.assertEqual(result['missing_without_text'], 1)
+        self.assertEqual(result['skipped'], 1)
+        with ZipFile(self.path,'a') as z:
+            z.writestr('messages/extra.json', json.dumps(dict(threadName='Extra', participants=[], messages=[])))
+        with self.assertRaisesRegex(ValueError, 'ReportCountMismatch'):
+            compare(self.path, [self.ref])
+
     def test_repeated_body_is_ambiguous(self):
         result = self.run_check([self.msg, dict(self.msg, messageId='456')])
         self.assertEqual(result['ambiguous_text'], 1)
@@ -40,7 +56,7 @@ class ArchiveCheck(unittest.TestCase):
     def test_unsent_and_invalid_times_are_not_matches(self):
         result = self.run_check([dict(self.msg, isUnsent=True),dict(self.msg,timestamp=1)])
         self.assertEqual(result['invalid_time'], 1)
-        self.assertEqual(result['missing_text'], 1)
+        self.assertEqual(result['no_exact_text_match'], 1)
 
     def test_wrong_archive_is_not_a_quiet_day(self):
         with ZipFile(self.path, 'w') as z:

@@ -8,6 +8,27 @@ Last year and From account creation. With Messages selected and Media
 cleared, Download file requested the Facebook account password even after
 Messenger PIN restoration. No unattended export has been verified.
 
+### Live ZIP comparison on 31 December 2026
+
+Last month with media disabled yielded five one-to-one chats, 59 distinct
+message IDs, 59 sender names and 58 nonempty texts. ZIP integrity passed.
+Meta's export_report.json agreed on both counts, reported no failed threads
+or decode failures and listed one skipped admin message.
+
+* Of 46 Neon rows, 43 matched on native ID and send time to the second.
+  All 43 agreed on direction when the sender name was mapped from known
+  outgoing rows. Display names alone cannot establish durable identity.
+* All 37 nonempty reference bodies were accounted for. 35 matched exactly
+  and the two link entries contained the stored text inside longer values.
+  The three missing IDs all had empty reference bodies. Their cause remains
+  unknown. The admin skip cannot be attributed to a particular ID.
+* Of 16 additional records, 15 predated 22 December. One was an outgoing
+  text on 22 December absent from the reference set. No rows were imported.
+
+Use the archive for reconciliation. Password confirmation, export freshness,
+stable account and thread mapping, and coverage of group chats remain open
+for unattended collection. The comparison reads the ZIP in place.
+
 `facebook_archive.py` compares a local ZIP without extracting it. The
 expected schema comes from [Chat Archive's secure importer](https://github.com/Meowwy/chat-archive/blob/main/app/archive/ingest/secure.py).
 Run `python facebook_archive.py path/to/archive.zip` with a JSON array
@@ -50,9 +71,8 @@ the single matching message store, and returns aggregate counts to the
 options page. An absent or ambiguous database is reported separately. The
 scheduled inbox check never selects a thread.
 
-Next compare a Messenger secure storage export with the four known bodies,
-send times, authors and native IDs. Verify a phone-only send and locked
-delivery independently before enabling the daily job.
+Verify a phone-only send and locked delivery independently before enabling
+the daily job.
 
 ## After Messenger restoration on 31 December 2026
 
