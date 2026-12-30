@@ -1,0 +1,80 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {withWindow, probe, inbox} = require('./pqm_chrome/worker.js');
+
+function fixture() {
+  const tabs = [{id:1,windowId:1}];
+  const session = {}, local = {};
+  let id = 1;
+  const api = {
+    windows:{create:async opts=>{
+      assert.equal(opts.focused,false);
+      const tab = {id:++id,windowId:id,status:'complete'};
+      tabs.push(tab);
+      return {id,tabs:[tab]};
+    }},
+    tabs:{
+      get:async id=>tabs.find(t=>t.id===id),
+      update:async (id,props)=>Object.assign(await api.tabs.get(id),props),
+      query:async ({windowId})=>tabs.filter(t=>t.windowId===windowId),
+      remove:async id=>{assert.ok(id>1); tabs.splice(tabs.findIndex(t=>t.id===id),1);}
+    },
+    storage:{session:{get:async ()=>session,set:async v=>Object.assign(session,v),
+      remove:async key=>delete session[key]},local:{set:async v=>Object.assign(local,v)}},
+    idle:{queryState:async ()=>'locked'},
+    action:{setTitle:async ()=>{},setBadgeText:async ()=>{}},
+    scripting:{executeScript:async ({func})=>[{result:await func()}]}
+  };
+  return {api,tabs,session,local};
+}
+
+test('locked check opens only the Messenger menu and saves aggregate counts',async ()=>{
+  const {api,tabs,session,local}=fixture();
+  let clicks=0;
+  global.location=new URL('https://www.facebook.com/');
+  global.document={
+    querySelector:()=>null,
+    querySelectorAll:q=>q.startsWith('a[') ?
+      ['/messages/t/123','/messages/t/123/?x','/messages/e2ee/t/456','/messages/requests/']
+        .map(path=>({href:location.origin+path})) :
+      [{closest:()=>null,getAttribute:()=>null,click:()=>clicks++}]
+  };
+  await probe(api);
+  assert.equal(clicks,1);
+  assert.equal(local.locked.links,2);
+  assert.equal(local.locked.encryptedLinks,1);
+  assert.equal(local.locked.endDesktop,'locked');
+  assert.deepEqual(Object.keys(local.locked).sort(),['desktop','encryptedLinks','endDesktop','finished','links','started','state']);
+  assert.deepEqual(session,{});
+  assert.deepEqual(tabs,[{id:1,windowId:1}]);
+});
+
+test('a login screen or thread redirect never triggers a click',async ()=>{
+  global.location=new URL('https://www.facebook.com/login');
+  global.document={querySelector:()=>null};
+  assert.equal((await inbox()).state,'SignIn');
+  global.location=new URL('https://www.facebook.com/messages/t/123');
+  assert.equal((await inbox()).state,'UnexpectedPage');
+});
+
+test('failure and timeout leave other tabs alone',async ()=>{
+  const {api,tabs,session}=fixture();
+  await assert.rejects(withWindow(api,'a','url',async id=>{
+    tabs.push({windowId:id,id:99});
+    throw Error('failure');
+  }),/failure/);
+  await assert.rejects(withWindow(api,'a','url',()=>new Promise(()=>{}),5),/Timeout/);
+  assert.deepEqual(tabs.map(t=>t.id),[1,99]);
+  assert.deepEqual(session,{});
+});
+
+test('reclaims interrupted job and keeps concurrent jobs separate',async ()=>{
+  const {api,tabs,session}=fixture();
+  session.a={key:'a',windowId:99,tabId:99};
+  tabs.push({id:99,windowId:99});
+  await withWindow(api,'a','url',async id=>{
+    await withWindow(api,'b','url',async second=>assert.notEqual(second,id));
+    assert.deepEqual(tabs.map(t=>t.id),[1,id]);
+  });
+  assert.equal(tabs.length,1);
+});

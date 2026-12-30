@@ -42,6 +42,24 @@ extension deliveries during that lock. The Accessibility failure leaves the
 cause of the window lookup problem unresolved. Test Messenger from Chrome
 itself while locked, with no dependency on an unlocked desktop.
 
+### Run the availability probe
+
+Use Chrome's Extensions page in the normal Mac session. Choose Load unpacked
+and select `~/.pqm-activity/collector/pqm_chrome`. The PQM Collector extension
+runs on installation, again after a two-minute alarm and on toolbar click.
+Lock the desktop between checks. Open Extension options to compare desktop
+state at the start and finish with visible thread-link counts. The badge
+shows a count or an exclamation mark for an inconclusive check. Results stay
+in local extension storage. The probe has no Neon writer or hourly schedule.
+
+The probe opens an unfocused popup at Facebook home, checks the Messenger
+menu and removes its own tab. It never follows a thread link. A positive
+count establishes link visibility only. The English control labels, rendered
+link format and preservation of unread state still need live verification.
+Run `node --test test_pqm_chrome.cjs` for simulated Chrome and page checks.
+
+### Acceptance checks
+
 1. Use the regular Chrome session to inspect the Messenger list without
    selecting unread conversations. Check account identity, latest thread times,
    unread counts, pagination and any restore prompt. Repeat with the screen
