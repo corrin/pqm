@@ -6,6 +6,12 @@ Every morning, the 06:00 planner needs the previous Pacific/Auckland calendar da
 
 For every source, compare a known phone event and a known desktop event where supported. Include activity with no Chrome visit, delayed sync and events visible to multiple collectors. Check native IDs and timestamps against reconstruction and planner events. Leave unknown coverage open. Verify YouTube playback separately from watch-page visits, video runtime and tab duration.
 
+### 30 December cross-device audit
+
+* Chrome history from 15 through 30 December yielded 6,409 distinct visits. [verify_web.sql](verify_web.sql) found each ID once in reconstruction and once in planner events. Six visits arrived via sync before Windows uploaded them. The Auckland day held 125 distinct visits both before and after that upload.
+* In the initial comparison, Windows Default had 2,327 HTTP(S) visits missing from the Mac's synced history. All reached Neon via the workstation. Chrome Sync alone leaves gaps. No browser records were available for 18 December. Device use that day is unknown.
+* Claude Recents showed two ordinary chats and three scheduled entries today. One chat contained the automated review. All three personal prompt texts in the other matched the stored turns after scrolling to load the earliest turn and normalising punctuation and spacing. Three distinct message IDs reached planner events and all three had replies in reconstruction. Phone-only, Project and Duet coverage remain unverified.
+
 ## Fix these first
 
 Checks on 30 December 2026 cover the 29 December Auckland day. Counts refer to records in the planner input unless otherwise stated. A matching day does not establish unattended access.
@@ -31,7 +37,7 @@ Run the ordinary collection path now for each row. Mark each cell with a dated p
 | Discord export | Archive missing. | — | — | — |
 | Claude Code | 5 prompts and 5 outcomes. Local source files unavailable for comparison. | — | — | — |
 | Codex | 516 prompts and 234 outcomes. Local parser returned 470 prompts. Unresolved discrepancy. | — | — | — |
-| Chrome, all enrolled profiles | 30 Dec. Five sync origins supplied 3,962 eligible visits since cutoff. 3,077 matched direct visits and 885 added evidence. | — | Restart and replay matched. All three YouTube videos appeared once each in day_input events. | — |
+| Chrome, all enrolled profiles | 30 Dec. Five sync origins supplied 3,968 eligible visits since cutoff. 3,085 matched direct visits and 883 added evidence. The 5,526 workstation and 3,968 synced records matched Neon on IDs, times, duration fields, chat provider and title hashes. | — | Restart and replay matched. All three YouTube videos appeared once each in day_input events. | — |
 | Gmail, all enrolled accounts | 110 + 3 message IDs and timestamps matched. | — | — | — |
 | SMS / iMessage / RCS | 12 SMS IDs matched. No iMessage or RCS in the local day. | — | 30 Dec passed after Full Disk Access approval and restart. | — |
 | Phone | 4 call IDs, directions, durations and contact labels matched. | — | 30 Dec passed after Full Disk Access approval and restart. | — |

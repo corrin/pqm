@@ -12,6 +12,12 @@ Set `"monitor_only": true` in the server's private collector.json and omit foreg
 
 The monitor scans synced visits, while workstations send their own local visits. Check `collector.health` for scan attempts and `collector.user_screen` for merged user evidence. A fresh scan can read stale sync data. Compare known remote activity before declaring coverage. Check that the server's local visits and app samples are absent. Verify the full events array in day_input because its visits summary groups visits by site and minute.
 
+### Verify browsing history
+
+Compare each enrolled Chrome History database with its raw rows in `collector.screen`. Check individual visit IDs, exact timestamps, domains and duration fields. Count exclusions by URL scheme. On the monitor check only visits with a sync origin. On workstations check local visits. Repeat after a late upload. Direct uploads may replace synced evidence IDs while the number of visits stays constant.
+
+Run [verify_web.sql](verify_web.sql) in Neon to check the merged timeline against reconstruction and planner events for each Auckland day. A mismatch means an ID is missing or repeated in at least one stage. Zero mismatches verifies delivery from the merged view onward. It cannot detect missing source history. Check a known remote visit and the service's own history separately.
+
 ## Linux quick start
 
 Use Python 3.12 or newer with IANA timezone data. From the checkout run
