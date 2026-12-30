@@ -1,0 +1,58 @@
+# Personal Facebook Messenger feasibility
+
+## Decision on 30 December 2026
+
+Keep live collection open. Test the inbox using the same Chrome extension
+approach as ChatGPT on the Kitchen MacBook. The monitor needs history created on other devices
+while no local conversation was open. A foreground listener alone misses downtime.
+Facebook profile views and searches belong to separate browsing evidence.
+
+## Evidence
+
+* The configured Mac jobs omit Facebook. `facebook_feed.py` drains an existing
+  queue and reports `NoLiveFeed`. The queue contained zero pending items.
+  Activity for the day remains unknown from that check.
+* Neon held 46 messages across four conversations on 22–30 December Auckland
+  time. There were 29 received and 17 sent, with 41 bodies. The latest was
+  at 14:16 on 30 December. [The read-only comparison](verify_facebook.sql)
+  found all 46 once in reconstruction with matching times and once in planner
+  events by full event ID on the correct day. This measures delivery of stored
+  rows only.
+* Chrome recorded a visit to the Facebook home page at 22:03 Auckland time.
+  The desktop was locked when checked. Both Python and Swift Accessibility
+  returned application objects for the two Chrome windows. The sign-in state,
+  inbox, history restoration status and effect of opening Messenger are unknown.
+* After that visit, a read-only scan of Default's www.facebook.com IndexedDB
+  using dfindexeddb's LevelDB manifest reader excluded recovered records.
+  Store metadata identified database 4, store 3 as `message` in this snapshot.
+  The standard value decoder rejected the V8 version 16 header. A diagnostic
+  checked the typed messageId string and timestampMs double fields directly.
+  All 107 distinct pairs dated from 20 July through 7 August. Zero matched the
+  December sample. This rules out relying on that snapshot for daily collection.
+  It does not establish account identity, readable bodies or how the cache
+  behaves after opening Messenger. Store numbers and byte offsets are unsuitable
+  for a permanent reader.
+
+## Routes to test
+
+1. Use the regular Chrome session to inspect the Messenger list without
+   selecting unread conversations. Check account identity, latest thread times,
+   unread counts, pagination and any restore prompt. Repeat with the screen
+   locked. Stop if navigation automatically selects an unread conversation.
+2. Compare a previously read conversation with known phone and desktop
+   messages. Require stable message and conversation IDs, author, direction,
+   actual send time, body or attachment type and group participants. Determine
+   whether history can be read without changing read receipts. List previews
+   alone lose intermediate messages and task evidence.
+3. Compare with personal exports. [Chat Archive](https://github.com/Meowwy/chat-archive)
+   handles classic and encrypted exports separately. [Chatalysis users](https://github.com/stepva/chatalysis/issues/104)
+   report missing recent chats from Accounts Center alone. No local export
+   was available for comparison. Measure availability, native IDs and whether
+   a fresh export can finish unattended before relying on it for daily use.
+   [Meta's Page conversations endpoint](https://developers.facebook.com/docs/graph-api/reference/page/conversations/)
+   targets Page inboxes.
+4. Test an offline interval, delayed arrival across Auckland midnight, a
+   restart, a quiet day and two overlapping reads. Reconcile every known ID
+   in both day inputs before the 06:00 planner. Preserve unread state.
+   Distinguish sign-in required, history unavailable, partial pagination and
+   a complete scan with zero activity. Keep the job disabled until verified.
