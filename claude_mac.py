@@ -39,7 +39,11 @@ def navigate(window, link):
 def save_download(window, link, path):
     if not download_link(link):
         raise ExportError("ClaudeDownloadOrigin")
-    prefs = json.loads((enrolled()/"Default/Preferences").read_bytes())
+    root = enrolled()
+    profile = json.loads((root/"Local State").read_bytes())["profile"]["last_used"]
+    if profile not in ("Default",) and not (profile.startswith("Profile ") and profile[8:].isdigit()):
+        raise ExportError("ClaudeProfileUnavailable")
+    prefs = json.loads((root/profile/"Preferences").read_bytes())
     folder = Path(prefs.get("download",{}).get("default_directory",Path.home()/"Downloads"))
     before = set(folder.iterdir())
     navigate(window,link)
@@ -167,7 +171,9 @@ def confirm(window,mail,cfg,marker):
 def window_page(window, attr):
     for item,role in nodes(window,attr,chrome=True):
         if role == "AXWebArea":
-            return item, str(attr(item,"AXURL") or "")
+            url = str(attr(item,"AXURL") or "")
+            if url.startswith("https://"):
+                return item,url
     return None,""
 
 
@@ -201,7 +207,7 @@ def task_window(url=SETTINGS):
         return app
     app = running()
     old = list(attr(app,"AXWindows") or []) if app else []
-    subprocess.run(["open","-na","Google Chrome","--args","--profile-directory=Default",
+    subprocess.run(["open","-na","Google Chrome","--args",
                     "--new-window",url],check=True)
     app = app or wait_for(running)
     def opened():

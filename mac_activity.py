@@ -3,7 +3,6 @@ import argparse
 import json
 import os
 import fcntl
-import sys
 import traceback
 from urllib.parse import urlsplit
 import sqlite3
@@ -78,53 +77,12 @@ def calls(start, end):
                        from_me=flag(mine), answered=flag(answered), seconds=duration)
 
 
-def signal_messages(start, end):
-    import Security as sec
-    from sigexport.data import get_signal_database
-    query = {sec.kSecClass: sec.kSecClassGenericPassword,
-             sec.kSecAttrService: "Signal Safe Storage",
-             sec.kSecReturnData: True, sec.kSecMatchLimit: sec.kSecMatchLimitOne}
-    if not INTERACTIVE:
-        query[sec.kSecUseAuthenticationUI] = sec.kSecUseAuthenticationUIFail
-    status, value = sec.SecItemCopyMatching(query, None)
-    if status or not value:
-        print("Signal Keychain status", status)
-        raise PermissionError
-    with open(os.devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
-        try:
-            cursor = get_signal_database(LIB / "Application Support/Signal", bytes(value).decode(), None)
-        except (Exception, SystemExit):
-            raise PermissionError("Signal local database unavailable") from None
-    with closing(cursor.connection):
-        cursor.execute("pragma query_only=on")
-        for row in cursor.execute("""
-            select m.id,m.sent_at,m.conversationId,c.type,c.name,c.profileName,
-                   m.type,m.sourceServiceId,p.profileName,m.body
-            from messages m
-            left join conversations c on c.id=m.conversationId
-            left join conversations p on p.serviceId=m.sourceServiceId
-            where m.type in ('incoming','outgoing') and m.sent_at>0
-              and m.sent_at>=? and m.sent_at<? and m.conversationId is not null
-            order by m.sent_at
-            """, (int(start.timestamp()*1000) if start else 0, int(end.timestamp()*1000))):
-            mid, ms, cid, kind, name, profile, direction, sender, person, body = row
-            mine = direction == "outgoing"
-            yield dict(app="signal", message_id=mid, account_id="default", chat_id=cid,
-                       at=datetime.fromtimestamp(ms/1000, UTC).isoformat(),
-                       chat=name if kind=="group" else profile, person_id=sender,
-                       person=person, from_me=mine, is_group={"group":True,"private":False}.get(kind),
-                       chars=len(body) if body is not None else None, **wording(body))
-
-
 def main():
-    global INTERACTIVE
     parser = argparse.ArgumentParser()
-    parser.add_argument("--authorize", action="store_true")
     parser.add_argument("--send", action="store_true")
     parser.add_argument("--backfill", action="store_true")
-    parser.add_argument("--only", choices=["apple","calls","signal"])
+    parser.add_argument("--only", choices=["apple","calls"])
     args = parser.parse_args()
-    INTERACTIVE = args.authorize
     lock = (DATA/"collector.lock").open("a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     config = collector_config()
@@ -136,8 +94,7 @@ def main():
     state = json.loads(path.read_text()) if path.exists() else {}
     failed = False
     with httpx.Client(timeout=45, trust_env=False) as http:
-        for label, feed, reader in [("apple","messages",messages), ("calls","calls",calls),
-                                    ("signal","messages",signal_messages)]:
+        for label, feed, reader in [("apple","messages",messages), ("calls","calls",calls)]:
             if args.only and args.only != label:
                 continue
             try:
@@ -156,7 +113,7 @@ def main():
 def run():
     os.umask(0o077)
     with (DATA/"runs.log").open("a", buffering=1) as log, redirect_stdout(log), redirect_stderr(log):
-        print(datetime.now(UTC).isoformat(), os.getpid(), "authorization" if "--authorize" in sys.argv else "background")
+        print(datetime.now(UTC).isoformat(), os.getpid(), "background")
         try:
             main()
         except Exception as exc:

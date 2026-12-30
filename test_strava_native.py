@@ -7,17 +7,6 @@ from strava_native import handle
 
 
 class Native(unittest.TestCase):
-    def test_only_strava_dashboard_completes_login(self):
-        from strava_feed import dashboard_open
-        area = dict(AXRole='AXWebArea')
-        app = dict(AXWindows=[dict(AXChildren=[area])])
-        for url in ('https://www.strava.com/login', 'https://www.strava.com.example.org/dashboard',
-                    'http://www.strava.com/dashboard', 'https://www.strava.com/login?to=/dashboard'):
-            area['AXURL'] = url
-            self.assertFalse(dashboard_open(app, dict.get))
-        area['AXURL'] = 'https://www.strava.com/dashboard/'
-        self.assertTrue(dashboard_open(app, dict.get))
-
     def test_bind_and_replay(self):
         with tempfile.TemporaryDirectory() as d:
             owner = Path(d)/'athlete'

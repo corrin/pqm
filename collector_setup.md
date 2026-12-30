@@ -31,9 +31,9 @@ arguments, shell startup files and service definitions.
 * `collector.json` selects jobs and sources. For Chrome, map each profile
   directory to its enrolled Google ID. The collector checks ownership
   against Local State. Linux defaults to `$XDG_CONFIG_HOME/google-chrome`
-  or `~/.config/google-chrome`. Set `chrome_root` to override it.
+  or `~/.config/google-chrome`.
 * `ha-endpoint` holds the Home Assistant endpoint for the recorder when
-  configured. Session profiles, enrolment markers and local queues live
+  configured. Enrolment markers and local queues live
   in the same private data directory.
 
 Example for a Linux computer collecting Chrome history
@@ -66,15 +66,14 @@ private directory. Time windows use Pacific/Auckland.
 | collector | Chrome, configured recorder entities, queued foreground samples, Strava archive and optional coding hook checks |
 | imports | Discord archive. macOS also reads linked WhatsApp and checks WeChat. |
 | foreground | Active application sampling on macOS or an X11 desktop with xprop and a window manager publishing process IDs. Leave disabled on Wayland and headless hosts. |
-| claude | [Account export](claude_web_spike.md#export-mode) with Playwright and installed Chrome. The ordinary chat fallback requires macOS. |
-| facebook | Messenger with Playwright, installed Chrome, fbchat_v2 and the local bridge built by build_messenger.py |
-| strava | Browser sync with the strava_sync package and settings under strava-sync. Close the dedicated login browser after signing in on Linux. |
-| activity | macOS Messages, calls, Signal and contacts |
+| claude | [Account export](claude_web_spike.md#export-mode) from normal Chrome on macOS, or an existing archive. The chat prompt requires macOS. |
+| facebook | Deliver pending Messenger records only. Live collection is unavailable. |
+| activity | macOS Messages, calls and contacts |
 | display | Mac virtual display helper |
 
 When `jobs` is absent the signed Mac build keeps its full schedule.
-Linux starts the collector and includes imports, Claude, Messenger or Strava
-when the respective archive, export config, owner marker or sync config exists.
+Linux starts the collector and includes imports, Claude or queued Messenger records
+when the respective archive, export config or queue exists. Strava uses your Chrome extension or strava.zip.
 Use an explicit list to control enrolment. A host may collect only a subset
 of the sources expected by the whole deployment.
 

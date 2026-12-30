@@ -8,12 +8,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from collector import MAC, ROOT, read
+from collector import MAC, ROOT, machine_id, read
 from pqm_runtime import private_dir
 
 
 NZ = ZoneInfo("Pacific/Auckland")
-JOBS = ("display","foreground","facebook","activity","imports","collector","strava","claude")
+JOBS = ("display","foreground","facebook","activity","imports","collector","claude")
 MAC_ONLY = {"display","activity"}
 
 
@@ -23,10 +23,12 @@ def jobs():
     selected = settings.get("jobs")
     if selected is None:
         if MAC:
-            return JOBS if getattr(sys,"frozen",False) or (ROOT/"pqm-display").exists() else JOBS[1:]
+            return tuple(job for job in JOBS if
+                         (job != "display" or getattr(sys,"frozen",False) or (ROOT/"pqm-display").exists())
+                         and (job != "facebook" or (ROOT/"facebook-pending.db").exists()))
         selected = ["collector"]
-        for name, marker in (("claude","claude-export.json"),("facebook","facebook-owner"),
-                             ("imports","discord.zip"),("strava","strava-sync/config.json")):
+        for name, marker in (("claude","claude-export.json"),("facebook","facebook-pending.db"),
+                             ("imports","discord.zip"),):
             if (ROOT/marker).is_file():
                 selected.append(name)
     if not isinstance(selected,list) or not selected or any(name not in JOBS for name in selected):
@@ -48,19 +50,14 @@ def child_command(name):
 
 
 def window(name, now):
-    local = now.astimezone(NZ)
-    if name == "strava":
-        return int((now.timestamp() - 5*60 + local.utcoffset().total_seconds() - 5*3600)//43200)
-    minutes, offset = {"activity":(10,5),"imports":(30,5),"collector":(60,25)}[name]
+    minutes, offset = {"activity":(10,5),"imports":(30,5),"collector":(60,25),"facebook":(60,30)}[name]
     return int((now.timestamp()/60-offset)//minutes)
 
 
 def retry_delay(name, now):
-    if name == "facebook":
-        return 30
     if name == "claude":
         return 300 if now.astimezone(NZ).hour == 5 else 900
-    if name in ("imports","strava"):
+    if name in ("imports","facebook"):
         return 300 if now.astimezone(NZ).hour == 5 else None
     return 300
 
@@ -87,6 +84,7 @@ def serve():
             fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
+        machine_id()
         children = {}
         def stop(*args):
             raise SystemExit(0)
@@ -120,7 +118,7 @@ def supervise(enabled,children):
         for name in enabled:
             proc = children.get(name)
             if proc and proc.poll() is None:
-                if name in ("activity","imports","collector","strava","claude") and time.monotonic()-proc.started > 900:
+                if name in ("activity","imports","collector","facebook","claude") and time.monotonic()-proc.started > 900:
                     proc.kill()
                 continue
             if proc:
@@ -137,7 +135,7 @@ def supervise(enabled,children):
                 if subprocess.run(["pgrep","-x","pqm-display"],stdout=subprocess.DEVNULL).returncode == 0:
                     continue
             command = child_command(name)
-            if name not in ("display","foreground","facebook"):
+            if name not in ("display","foreground"):
                 slot = due_day(now) if name=="claude" else window(name,now)
                 if slot is None:
                     continue
@@ -158,7 +156,7 @@ def main():
     os.umask(0o077)
     private_dir(ROOT)
     args = sys.argv[1:]
-    if not MAC and args and args[0] in ("--draft-check","--permissions","--send","--authorize","--backfill","--only"):
+    if not MAC and args and args[0] in ("--draft-check","--permissions","--send","--backfill","--only"):
         raise SystemExit("This source requires macOS")
     if not MAC and args[:1] == ["--claude-review"] and not (ROOT/"claude-export.json").is_file():
         raise SystemExit("Claude requires claude-export.json on this platform")
@@ -178,19 +176,8 @@ def main():
         return strava_native.main()
     if args[0] == "--permissions":
         import wechat
-        wechat.check(prompt=True)
-        sys.argv = [sys.argv[0],"--authorize","--only","signal","--send"]
-        import mac_activity
-        return mac_activity.run()
-    if args == ["--strava-login"]:
-        import strava_feed
-        sys.argv = [sys.argv[0],"--login"]
-        return strava_feed.main()
-    if args[0] == "--facebook-login":
-        from facebook_session import session
-        session(True)
-        return
-    if args[0] in ('--send','--authorize','--backfill','--only'):
+        return wechat.check(prompt=True)
+    if args[0] in ('--send','--backfill','--only'):
         import mac_activity
         return mac_activity.run()
     if len(args)!=2 or args[0]!='--job':
@@ -247,30 +234,13 @@ def main():
         with httpx.Client(timeout=30,trust_env=False) as client:
             Writer(client).send("wechat","WeChat","scan",[None,datetime.now(UTC).isoformat(),0,error])
         return result
-    elif name == "strava":
-        import strava_feed
-        try:
-            return strava_feed.main()
-        except Exception as exc:
-            print(type(exc).__name__,flush=True)
-            return 1
     elif name == "check":
         enabled = jobs()
         if "foreground" in enabled:
             from foreground import check_desktop
             check_desktop()
         if "activity" in enabled:
-            import mac_activity, ApplicationServices, AppKit, Security, sigexport.data
-        if "strava" in enabled:
-            if not getattr(sys,"frozen",False):
-                sys.path.insert(0,str(ROOT/"strava-sync"))
-            import strava_sync.browser
-        if "facebook" in enabled:
-            from fbchat_v2._messaging._listening_e2ee import listeningE2EEEvent
-        if {"facebook","claude"}.intersection(enabled):
-            from playwright.sync_api import sync_playwright
-            with sync_playwright():
-                pass
+            import mac_activity, ApplicationServices, AppKit
         print("PQM Collector dependencies loaded", *enabled)
     else:
         raise ValueError(name)

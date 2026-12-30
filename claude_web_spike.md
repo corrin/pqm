@@ -98,15 +98,14 @@ database rollback trial checked a synthetic turn in reconstruction input.
 These checks do not establish unattended retrieval.
 
 1. Run `python pqm_collector.py` with the options below on Linux or macOS,
-   or use the signed Mac executable. Install Playwright and Google Chrome
-   for source runs. Paths below assume the default collector directory.
+   using the user account that runs the collector. Paths below assume the default collector directory.
    Apply `claude_receipt.sql` after the collector, chat review and review context
    schemas. Run `test_claude_export.sql` in a test database.
-2. Use your normal Chrome profile (Default).
+2. Use your normal Chrome profile.
    Missing profile files stop collection. On macOS the job opens a temporary
    window in that profile and closes it after use. Run `--draft-check` to
    verify the signed-in composer without submitting a prompt. On Linux
-   the collector needs exclusive use of your Chrome profile while running.
+   stage an existing account archive for import.
 3. Run the collector with `--claude-gmail-setup your-address@gmail.com`
    in an interactive terminal. The hidden prompt takes a Gmail app password.
    Only a successful login and read-only search replace `claude-mail.json`

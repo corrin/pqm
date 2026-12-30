@@ -7,7 +7,7 @@ import httpx
 
 from collector import ROOT, Writer, read
 
-SOURCES = {"apple":"Messages", "calls":"Calls", "signal":"Signal"}
+SOURCES = {"apple":"Messages", "calls":"Calls"}
 
 
 def attempts(state, lines):
@@ -16,18 +16,15 @@ def attempts(state, lines):
         checked = state.get(src, {}).get("checked")
         if checked:
             results[src] = (datetime.fromisoformat(checked), None)
-    at = code = None
+    at = None
     for line in lines:
         parts = line.split()
         if len(parts) == 3 and parts[-1] in ("background", "authorization"):
             at = datetime.fromisoformat(parts[0])
-            code = None
-        elif line.startswith("Signal Keychain status ") and parts[-1].lstrip("-").isdigit():
-            code = "Keychain" + parts[-1]
         elif at and len(parts) >= 3 and parts[0] in SOURCES and parts[2].endswith(".py"):
             src = parts[0]
             if src not in results or results[src][0] < at:
-                results[src] = at, (code if src=="signal" and code else parts[1])
+                results[src] = at, parts[1]
     return results
 
 

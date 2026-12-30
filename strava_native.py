@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import shlex
 import struct
 import sys
 from contextlib import redirect_stdout
@@ -23,7 +24,13 @@ SOURCE = 'strava-chrome'
 def install():
     target = Path.home()/'Library/Application Support/Google/Chrome/NativeMessagingHosts'
     target.mkdir(exist_ok=True, parents=True)
-    entry = Path("/Applications/PQM Collector.app/Contents/MacOS/PQM Collector")
+    if getattr(sys,"frozen",False):
+        entry = Path(sys.executable)
+    else:
+        entry = ROOT/"strava-native-host"
+        command = shlex.join([sys.executable,str(Path(__file__).resolve())])
+        entry.write_text(f'#!/bin/sh\nexec {command} "$@"\n',encoding="utf8")
+        entry.chmod(0o700)
     (target/(HOST+'.json')).write_text(json.dumps(dict(name=HOST, description='PQM Strava importer',
         path=str(entry), type='stdio', allowed_origins=[ORIGIN])))
 

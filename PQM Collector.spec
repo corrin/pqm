@@ -4,21 +4,10 @@ import json
 
 profile = Path(SPECPATH) / "private" / "profile.json"
 settings = json.loads(profile.read_text(encoding="utf8")) if profile.exists() else {}
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
-from PyInstaller.utils.hooks import copy_metadata
-
-datas = []
-datas += collect_data_files('sigexport')
-datas += copy_metadata('signal-export')
-
-
 root = Path.home()/".pqm-activity"
 a = Analysis(
     ['pqm_collector.py'],
-    pathex=[str(root/"strava-sync")],
-    binaries=[(str(root/"facebook-env/bridge-updated"),"."), (str(root/"pqm-display"),".")],
-    datas=datas,
-    hiddenimports=collect_submodules("fbchat_v2") + ["playwright.sync_api"],
+    binaries=[(str(root/"pqm-display"),".")],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

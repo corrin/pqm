@@ -15,6 +15,7 @@ from zipfile import ZipFile
 
 import claude_export as export
 import claude_web
+import claude_mac as mac
 
 
 CFG = dict(account_uuid="acct", sender="test@anthropic.com",
@@ -126,12 +127,12 @@ class ExportTest(unittest.TestCase):
             export.mail_value(mail("Start a data export. 12345678 87654321",
                                    export.EXPORT_SUBJECT,sender),cfg,0,"code")
 
-    @patch.object(export, "MAC", False)
+    @patch.object(export, "MAC", True)
     def test_manifest_retry_and_duplicate_across_parts(self):
         with TemporaryDirectory() as d, patch.object(export,"neon_row") as upload, \
-                patch.object(export,"browser_context") as browser, \
-                patch.object(export,"request_download") as request, \
-                patch.object(export,"save_download") as download:
+                patch.object(mac,"task_window") as browser, \
+                patch.object(mac,"request") as request, \
+                patch.object(mac,"save_download") as download:
             root = Path(d)
             folder = root/"claude-exports"
             folder.mkdir()
@@ -140,6 +141,7 @@ class ExportTest(unittest.TestCase):
             files = export.parts(path)
             files[0][0].write_bytes(archive_bytes())
             files[1][0].write_bytes(archive_bytes())
+            browser.return_value.__enter__.return_value = (Mock(),Mock())
             download.side_effect = lambda page,url,p: p.write_bytes(archive_bytes("reply"))
             upload.return_value = dict(n=2)
             result = export.deliver(root,DAY,dict(CFG,automation_permitted=True),Mock())
@@ -147,22 +149,22 @@ class ExportTest(unittest.TestCase):
             self.assertEqual(download.call_args.args[1],LINK+"3")
             self.assertEqual(download.call_count,1)
             request.assert_not_called()
-            browser.return_value.close.assert_called_once()
+            browser.return_value.__exit__.assert_called_once()
             self.assertEqual(len(json.loads(upload.call_args.args[-1][1])),2)
             self.assertFalse(list(folder.glob("*.zip")))
             self.assertNotIn("secret",path.with_suffix(".done").read_text())
 
     def test_pending_request_resumes_without_second_click(self):
         with TemporaryDirectory() as d, patch.object(export,"mailbox") as mailbox, \
-                patch.object(export,"request_export") as request, \
+                patch.object(mac,"request") as request, \
                 patch.object(export,"wait_mail",return_value=LINK), \
-                patch.object(export,"save_download") as save:
+                patch.object(mac,"save_download") as save:
             pending = Path(d)/"request"
             pending.write_text(json.dumps(dict(account="acct",validity=123)))
             mailbox.return_value.__enter__.return_value.response.return_value=("UIDVALIDITY",[b"123"])
-            export.request_download(Mock(),date.fromisoformat(DAY),CFG,pending,Path(d)/"archive")
+            self.assertEqual(export.export_link(None,date.fromisoformat(DAY),CFG,pending,None),LINK)
             request.assert_not_called()
-            save.assert_called_once()
+            save.assert_not_called()
 
     def test_rejected_manifest_and_wrong_account_never_upload(self):
         with TemporaryDirectory() as d, patch.object(export,"neon_row") as upload:
@@ -223,26 +225,13 @@ class ExportTest(unittest.TestCase):
             fetch.assert_not_called()
 
     def test_controlled_download_and_email_challenge(self):
-        from playwright.sync_api import sync_playwright
-        fields = "".join(f'<input role="spinbutton" aria-label="{key}, {bound}" '
-                         'oninput="this.setAttribute(\'aria-valuenow\',Number(this.value))">'
-                         for bound in ("From","To") for key in ("day","month","year"))
-        html = f"""<label><input type="radio" onclick="dates.hidden=false">Custom</label>
-        <div hidden id="dates">{fields}</div>
-        <button onclick="send.hidden=false">Export</button>
-        <button hidden id="send" onclick="otp.hidden=false">Send code</button>
-        <input hidden id="otp" aria-label="Confirmation code">
-        <button onclick="document.title=otp.value">Continue</button>"""
-        def route(req):
-            if req.request.url == LINK:
-                req.fulfill(body=archive_bytes(),content_type="application/zip",
-                            headers={"Content-Disposition":"attachment; filename=test.zip"})
-            else:
-                req.fulfill(body=html, content_type="text/html")
-        with TemporaryDirectory() as d, sync_playwright() as pw:
-            browser = pw.chromium.launch_persistent_context(d, channel="chrome", headless=True, accept_downloads=True)
-            page = browser.pages[0]
-            page.route("**/*",route)
+        with TemporaryDirectory() as d, patch.object(export,"MAC",True), patch.object(mac,"task_window") as task, \
+                patch.object(mac,"set_range"), patch.object(mac,"control",return_value=Mock()), \
+                patch.object(mac,"press"), patch.object(mac,"type_digits") as digits, \
+                patch.object(mac,"save_download") as save:
+            window = Mock()
+            task.return_value.__enter__.return_value = (window,None)
+            save.side_effect = lambda w,url,path: path.write_bytes(archive_bytes())
             cfg = dict(CFG,sender="mail.anthropic.com",export_code_subject="Your Claude confirmation code",
                        mailbox="test@gmail.com", imap_host="imap.gmail.com")
             marker = Path(d)/"request"
@@ -253,8 +242,9 @@ class ExportTest(unittest.TestCase):
                     patch.object(export,"connect_imap",side_effect=lambda host:
                                  imaplib.IMAP4(*server.server_address,timeout=10)):
                 Thread(target=server.handle_request,daemon=True).start()
-                export.request_download(page,date.fromisoformat(DAY),cfg,marker,archive)
-            self.assertEqual(page.title(),"12345678")
+                export.fetch(Path(d),date.fromisoformat(DAY),dict(cfg,automation_permitted=True),marker,archive)
+            self.assertEqual(digits.call_args.args[-1],"12345678")
+            save.assert_called_once_with(window,LINK,archive)
             self.assertEqual(json.loads(marker.read_text())["validity"],3)
             self.assertEqual(export.read_chats(archive)[0]["uuid"],"chat")
-            browser.close()
+            task.return_value.__exit__.assert_called_once()

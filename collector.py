@@ -292,7 +292,7 @@ def main():
         if prefs.get('home'):
             from recorder import collect
             run(collect, w, prefs['home'], end, run)
-        root = Path(prefs["chrome_root"]).expanduser() if "chrome_root" in prefs else chrome_root()
+        root = chrome_root()
         for profile, owner in prefs.get('profiles',{}).items():
             run(w.scan, 'chrome/'+profile, 'Chrome '+profile, 'screen',
                 visits(root/profile/'History', end, owner), START, end)

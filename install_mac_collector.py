@@ -2,24 +2,31 @@
 import os
 import plistlib
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 from strava_native import install
 
 os.umask(0o077)
 from pqm_runtime import ROOT as root
-app = Path("/Applications/PQM Collector.app/Contents/MacOS/PQM Collector")
-if not app.is_file():
-    raise FileNotFoundError(app)
+entry = Path(__file__).resolve().with_name("pqm_collector.py")
+subprocess.run([sys.executable, str(entry), "--job", "check"], check=True)
 name = "local.pqm.collector"
 domain = f"gui/{os.getuid()}"
 path = Path.home()/"Library/LaunchAgents"/f"{name}.plist"
 log = str(root/"service.log")
-spec = dict(Label=name, ProgramArguments=[str(app),"--serve"], WorkingDirectory=str(root),
+spec = dict(Label=name, ProgramArguments=[sys.executable,str(entry),"--serve"], WorkingDirectory=str(root),
             EnvironmentVariables={"PQM_DATA_DIR":str(root)},
             RunAtLoad=True, KeepAlive=True, Umask=0o077, ThrottleInterval=30,
             StandardOutPath=log, StandardErrorPath=log)
 install()
 path.write_bytes(plistlib.dumps(spec))
 subprocess.run(["launchctl","bootout",domain+"/"+name],check=False,capture_output=True)
+for _ in range(60):
+    if subprocess.run(["launchctl","print",domain+"/"+name],capture_output=True).returncode:
+        break
+    time.sleep(.25)
+else:
+    raise TimeoutError("Collector is still shutting down")
 subprocess.run(["launchctl","bootstrap",domain,str(path)],check=True)

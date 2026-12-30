@@ -34,6 +34,21 @@ class CollectorRuntime(unittest.TestCase):
             save_private(self.root/"collector.json",dict(jobs=["claude","imports"]))
             self.assertEqual(service.jobs(),("imports","claude"))
 
+    def test_no_secondary_browser_or_keychain(self):
+        root = Path(self.script).parent
+        for source in root.glob("*.py"):
+            if source.name.startswith("test_"):
+                continue
+            text = source.read_text(encoding="utf8")
+            for forbidden in ("--user-data-dir","--profile-directory","--incognito",
+                              "launch_persistent_context","SecItemCopyMatching","browser.cookies(",
+                              "--remote-debugging","use-mock-keychain","password-store=basic"):
+                self.assertNotIn(forbidden,text,msg=f"{source.name}: {forbidden}")
+        for flag in ("--facebook-login","--strava-login","--claude-export-login","--authorize"):
+            with patch.object(service,"ROOT",self.root),patch.object(sys,"argv",["collector",flag]):
+                with self.assertRaises(SystemExit):
+                    service.main()
+
     def test_chrome_path_and_child_command(self):
         with patch.object(collector,"MAC",False), patch.object(sys,"platform","linux"), \
                 patch.dict(os.environ,XDG_CONFIG_HOME=str(self.root)):

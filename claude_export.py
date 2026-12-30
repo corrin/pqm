@@ -1,5 +1,5 @@
 """Daily Claude account export through the user's Chrome profile and read-only mail."""
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from email import policy
 from email.parser import BytesParser
 from email.utils import parsedate_to_datetime
@@ -170,40 +170,6 @@ def wait_mail(mail, cfg, marker, kind, timeout):
         time.sleep(10)
 
 
-def set_range(page, day):
-    custom = page.get_by_role("radio", name="Custom", exact=True)
-    if not custom.is_visible():
-        page.get_by_role("button", name=re.compile("^export data$", re.I)).or_(custom).first.wait_for()
-        if not custom.is_visible():
-            page.get_by_role("button", name=re.compile("^export data$", re.I)).click()
-    custom.click()
-    if not custom.is_checked():
-        raise ExportError("ClaudeDateControls")
-    fields = page.get_by_role("spinbutton")
-    fields.nth(5).wait_for()
-    if fields.count() != 6:
-        raise ExportError("ClaudeDateControls")
-    expected = []
-    for i in range(6):
-        field = fields.nth(i)
-        label = field.get_attribute("data-type") or field.get_attribute("aria-label") or ""
-        unit = label.lower().split(",")[0].strip()
-        if unit not in ("day","month","year"):
-            raise ExportError("ClaudeDateControls")
-        target = day + timedelta(days=i//3)
-        value = getattr(target, unit)
-        expected.append((unit,value))
-        field.click()
-        field.press_sequentially(f"{value:02d}")
-        field.press("Tab")
-    for start in (0,3):
-        if len({u for u,v in expected[start:start+3]}) != 3:
-            raise ExportError("ClaudeDateControls")
-    for i, (_,value) in enumerate(expected):
-        if fields.nth(i).get_attribute("aria-valuenow") != str(value):
-            raise ExportError("ClaudeDateMismatch")
-
-
 def request_marker(mail, cfg, pending):
     marker = dict(since=int(time.time()), next=int(mail.response("UIDNEXT")[1][0]),
                   validity=int(mail.response("UIDVALIDITY")[1][0]), account=cfg["account_uuid"])
@@ -211,50 +177,6 @@ def request_marker(mail, cfg, pending):
     with pending.open("x") as stream:
         json.dump(marker, stream)
     return marker
-
-
-def request_export(page, day, mail, cfg, pending):
-    from playwright.sync_api import TimeoutError as BrowserTimeout
-    page.goto(SETTINGS, wait_until="domcontentloaded")
-    if urlsplit(page.url).netloc != "claude.ai" or "/login" in page.url:
-        raise ExportError("ClaudeSignInRequired")
-    set_range(page, day)
-    button = page.get_by_role("button", name=re.compile("^export$", re.I))
-    button.wait_for()
-    if not page.url.startswith("https://claude.ai/"):
-        raise ExportError("ClaudeSignInRequired")
-    marker = request_marker(mail,cfg,pending)
-    button.click()
-    send = page.get_by_role("button", name=re.compile("^send code$", re.I))
-    try:
-        send.wait_for(timeout=10000)
-    except BrowserTimeout:
-        return marker
-    if not cfg.get("export_code_subject"):
-        raise ExportError("ClaudeVerificationRequired")
-    send.click()
-    code = wait_mail(mail, cfg, marker, "code", 120)
-    field = page.get_by_role("textbox", name="Confirmation code", exact=True)
-    if not page.url.startswith("https://claude.ai/"):
-        raise ExportError("ClaudeSignInRequired")
-    field.fill(code)
-    page.get_by_role("button", name=re.compile("^continue$", re.I)).click()
-    return marker
-
-
-def save_download(page, link, path):
-    from playwright.sync_api import Error
-    if not download_link(link):
-        raise ExportError("ClaudeDownloadOrigin")
-    with page.expect_download(timeout=60000) as event:
-        try:
-            page.goto(link, wait_until="commit", timeout=45000)
-        except Error as exc:
-            if "Download is starting" not in str(exc) and "ERR_ABORTED" not in str(exc):
-                raise
-    temp = path.with_suffix(".part")
-    event.value.save_as(temp)
-    temp.replace(path)
 
 
 def parts(path):
@@ -285,17 +207,9 @@ def parts(path):
 
 def enrolled():
     directory = chrome_root()
-    if not all((directory/name).is_file() for name in ("Local State","Default/Preferences")):
+    if not (directory/"Local State").is_file():
         raise ExportError("ClaudeProfileUnavailable")
     return directory
-
-
-def browser_context(playwright):
-    return playwright.chromium.launch_persistent_context(
-        str(enrolled()), channel="chrome", headless=True,
-        args=["--profile-directory=Default"],
-        ignore_default_args=["--use-mock-keychain","--password-store=basic"],
-        timezone_id="Pacific/Auckland", locale="en-NZ", accept_downloads=True)
 
 
 def export_link(page, day, cfg, pending, request):
@@ -312,11 +226,6 @@ def export_link(page, day, cfg, pending, request):
         return wait_mail(mail, cfg, marker, "link", 180)
 
 
-def request_download(page, day, cfg, pending, archive):
-    link = export_link(page,day,cfg,pending,request_export)
-    save_download(page,link,archive)
-
-
 def fetch(root, day, cfg, pending, archive):
     if cfg.get("automation_permitted") is not True:
         raise ExportError("ClaudeAutomationPermissionRequired")
@@ -325,30 +234,16 @@ def fetch(root, day, cfg, pending, archive):
     link = None
     if not archive.exists() and pending.exists():
         link = export_link(None,day,cfg,pending,None)
-    if MAC:
-        import claude_mac
-        with claude_mac.task_window() as (window, _):
-            if not archive.exists():
-                link = link or export_link(window,day,cfg,pending,claude_mac.request)
-                claude_mac.save_download(window,link,archive)
-            for part, link in parts(archive):
-                if not part.exists():
-                    claude_mac.save_download(window, link, part)
-        return
-    from playwright.sync_api import sync_playwright
-    with sync_playwright() as pw:
-        context = browser_context(pw)
-        try:
-            page = context.pages[0]
-            if link:
-                save_download(page,link,archive)
-            elif not archive.exists():
-                request_download(page, day, cfg, pending, archive)
-            for part, link in parts(archive):
-                if not part.exists():
-                    save_download(page, link, part)
-        finally:
-            context.close()
+    if not MAC:
+        raise ExportError("ClaudeArchiveRequired")
+    import claude_mac
+    with claude_mac.task_window() as (window, _):
+        if not archive.exists():
+            link = link or export_link(window,day,cfg,pending,claude_mac.request)
+            claude_mac.save_download(window,link,archive)
+        for part, link in parts(archive):
+            if not part.exists():
+                claude_mac.save_download(window, link, part)
 
 
 def deliver(root, day, cfg, writer):

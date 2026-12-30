@@ -4,15 +4,13 @@ import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
 
 from activity_watch import attempts, due
 from pqm_collector import keep_display_awake, window
 from collector import START, APPLE
-from facebook_feed import fact, flush, profile_label
-from facebook_session import messenger_open
+from facebook_feed import flush
 from local_imports import discord, whatsapp
 
 
@@ -43,43 +41,17 @@ class Feeds(unittest.TestCase):
             keep_display_awake(proc)
             proc.terminate.assert_called_once()
 
-    def test_signal_failure_and_recovery(self):
-        state = {k:dict(checked=START.isoformat()) for k in ("apple","signal","calls")}
+    def test_messages_failure_and_recovery(self):
+        state = {k:dict(checked=START.isoformat()) for k in ("apple","calls")}
         now = START+timedelta(minutes=1)
-        lines = [now.isoformat()+" 22 background","Signal Keychain status -25320",
-                 "signal PermissionError mac_activity.py 88 "]
+        lines = [now.isoformat()+" 22 background",
+                 "apple PermissionError mac_activity.py 88 "]
         scans = attempts(state,lines)
-        self.assertEqual(scans["signal"],(now,"Keychain-25320"))
+        self.assertEqual(scans["apple"],(now,"PermissionError"))
         self.assertIsNone(scans["calls"][1])
         self.assertTrue(due(scans,now+timedelta(minutes=10)))
-        state["signal"]["checked"] = (now+timedelta(seconds=1)).isoformat()
+        state["apple"]["checked"] = (now+timedelta(seconds=1)).isoformat()
         self.assertFalse(due(attempts(state,lines),now+timedelta(minutes=10)))
-
-    def test_messenger_tab(self):
-        pages = [SimpleNamespace(url="https://www.facebook.com/"),
-                 SimpleNamespace(url="https://example.org/messages/"),
-                 SimpleNamespace(url="https://www.facebook.com/messages-other")]
-        self.assertFalse(messenger_open(pages))
-        pages.append(SimpleNamespace(url="https://www.facebook.com/messages/t/42"))
-        self.assertTrue(messenger_open(pages))
-
-    def test_profile_matches_exact_id(self):
-        profile = dict(idUser=42,nameUser="Jo",urlProfile="private")
-        self.assertEqual(profile_label("12","42",profile),dict(account_id="12",user_id="42",name="Jo"))
-        with self.assertRaises(ValueError):
-            profile_label("12","4",profile)
-
-    def test_messenger(self):
-        msg = dict(senderId=12,threadId=42,id="mid.1",text="Thanks",timestampMs=int(START.timestamp()*1000),
-                   attachments=[dict(url="secret")])
-        for kind in ("message","e2eeMessage"):
-            row = fact("12",dict(type=kind,data=msg))
-            self.assertNotIn("secret",json.dumps(row))
-            self.assertEqual(row["body"],"Thanks")
-            self.assertEqual((row["from_me"],row["chars"],row["chat_id"]),(True,6,"42"))
-        self.assertIsNone(fact("12",dict(type="typing",data=msg)))
-        with self.assertRaises(ValueError):
-            fact("12",dict(type="message",data=dict(msg,senderId=0)))
 
     def test_offline_replay(self):
         db=sqlite3.connect(":memory:")
