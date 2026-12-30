@@ -35,6 +35,13 @@ Facebook profile views and searches belong to separate browsing evidence.
 
 ## Routes to test
 
+The normal operating state is logged in with the screen locked. On 31 December
+at 07:01 the Mac was on AC with system sleep disabled and the same screen lock
+active since 21:38 on 30 December. Neon recorded successful Strava and ChatGPT
+extension deliveries during that lock. The Accessibility failure leaves the
+cause of the window lookup problem unresolved. Test Messenger from Chrome
+itself while locked, with no dependency on an unlocked desktop.
+
 1. Use the regular Chrome session to inspect the Messenger list without
    selecting unread conversations. Check account identity, latest thread times,
    unread counts, pagination and any restore prompt. Repeat with the screen
