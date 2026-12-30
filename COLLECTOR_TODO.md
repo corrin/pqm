@@ -4,15 +4,15 @@ Every morning, the 06:00 planner needs the previous Pacific/Auckland calendar da
 
 ## Fix these first
 
-Baseline from the 29 December 2026 reruns for 28 December. Recheck live state before resuming. These are open until verified against source records.
+Checks on 30 December 2026 cover the 29 December Auckland day. Counts refer to records in the planner input unless otherwise stated. A matching day does not establish unattended access.
 
 - [ ] **Claude Web** — The signed Mac review returned zero turns with partial coverage. Test direct access in the signed-in browser, including Projects, Duet and older threads revisited that day. Compare individual user turns against known conversations. Keep inaccessible conversations red.
 - [ ] **ChatGPT** — The cloud task lacked full history and returned 14 excerpts. PQM retained the earlier 16. Test direct access in the signed-in browser. Check the native conversation list and Chrome IDs, including reopened threads. Verify full user turns reach Neon and the planner without duplicates or lost evidence.
-- [ ] **Strava** — The interactive login reached the dashboard but the background session expired. Verify the existing Chrome extension in the kitchen Mac's regular profile, enrol the correct athlete if needed and compare a scheduled sync with known workouts. Repeat after Chrome restarts.
+- [ ] **Strava** Confirm a scheduled delivery after restarting Chrome. Two manual runs of the extension in normal Chrome matched both workouts since the cutoff. Each appeared once in the planner input.
 - [ ] **WeChat** — The Mac probe saw no message rows. Retest with a conversation visible. Verify stable message IDs, timestamps and usable history. The current probe only inspects controls. If the app cannot supply history, document the limitation and evaluate supported access before proposing a scope change.
 - [ ] **Discord export** — No archive was available. Verify what the existing importer covers and establish whether supported daily delivery is possible. A manually supplied archive of sent messages cannot establish continuous coverage. Keep the gap red.
 
-Only involve the user where sign-in, enrolment, permissions, disruptive testing or a scope decision actually requires them. Reuse browser windows, omit `--new-window` and close only verified PQM test tabs.
+Use normal Chrome. Close the windows created for collection. Record permission failures in the scheduled user session separately from interactive tests.
 
 ## Prove every input works
 
@@ -20,23 +20,23 @@ Run the ordinary collection path now for each row. Mark each cell with a dated p
 
 | Input | Normal | Desktop locked | Collector restarted | Reboot then login |
 |---|---|---|---|---|
-| Claude Web | — | — | — | — |
-| ChatGPT | — | — | — | — |
-| Strava | — | — | — | — |
-| WeChat | — | — | — | — |
-| Discord export | — | — | — | — |
-| Claude Code | — | — | — | — |
-| Codex | — | — | — | — |
-| Chrome, all six enrolled profiles | — | — | — | — |
-| Gmail, all enrolled accounts | — | — | — | — |
-| SMS / iMessage / RCS | — | — | — | — |
-| Phone | — | — | — | — |
-| WhatsApp | — | — | — | — |
-| Facebook Messenger | — | — | — | — |
-| Signal | — | — | — | — |
-| Contacts | — | — | — | — |
-| Home Assistant, all enrolled sensors | — | — | — | — |
-| Windows foreground | — | — | — | — |
+| Claude Web | Partial, 1 item. Full history unverified. | — | — | — |
+| ChatGPT | Partial, 2 items. Full history unverified. | — | — | — |
+| Strava | 452 listed, 2 since cutoff. Both dates and durations matched. None on 29 Dec. | — | — | — |
+| WeChat | Scheduled worker lacks Accessibility. | — | — | — |
+| Discord export | Archive missing. | — | — | — |
+| Claude Code | 5 prompts and 5 outcomes. Local source files unavailable for comparison. | — | — | — |
+| Codex | 516 prompts and 234 outcomes. Local parser returned 470 prompts. Unresolved discrepancy. | — | — | — |
+| Chrome, all enrolled profiles | 518 visit IDs matched across five enrolled profiles. | — | — | — |
+| Gmail, all enrolled accounts | 110 + 3 message IDs and timestamps matched. | — | — | — |
+| SMS / iMessage / RCS | 12 SMS IDs matched. No iMessage or RCS in the local day. | — | Scheduled Python worker denied access on 30 Dec. | — |
+| Phone | 4 call IDs, directions, durations and contact labels matched. | — | Scheduled Python worker denied access on 30 Dec. | — |
+| WhatsApp | 0 eligible records locally and in PQM. Linked phone unverified. | — | — | — |
+| Facebook Messenger | No live feed. Pending queue empty. | — | — | — |
+| Signal | 43 stored records. Reader inactive. Coverage unverified. | — | — | — |
+| Contacts | 4 of 4 call labels matched. | — | Scheduled Python worker denied access on 30 Dec. | — |
+| Home Assistant, all enrolled sensors | All 6 sources matched, 80 observation timestamps. | — | — | — |
+| Windows foreground | 575 Windows and 26 Mac span IDs matched. | — | — | — |
 
 - [ ] Compare source IDs, counts and timestamps with stored records and the resulting timeline or planner input. Verify both sides of local midnight and a genuinely quiet day. Check WhatsApp against the linked phone and Messenger against known messages. A live listener or empty local database cannot prove completeness.
 - [ ] Test records created during downtime. Verify automatic startup, retries, delayed sync and delivery exactly once before planning. Test late login after a missed collection slot. Record any login or unlock dependency.
