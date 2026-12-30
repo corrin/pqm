@@ -3,6 +3,32 @@ const assert = require('node:assert/strict');
 const {withWindow, probe, inbox} = require('./pqm_chrome/worker.js');
 const {visibleMessages} = require('./pqm_chrome/content.js');
 
+test('visible check targets only the selected site and refuses multiple tabs',async ()=>{
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const controls = {'#facebook':{},'#messenger':{},'#results':{},'#coverage':{}};
+  const queries=[], checked=[];
+  const chrome = {
+    storage:{onChanged:{addListener(){}},local:{get:async()=>({})}},
+    tabs:{query:async ({url})=>{
+      queries.push(url);
+      return url==='https://www.messenger.com/*' ? [{id:7}] : [{id:4},{id:5}];
+    }},
+    scripting:{executeScript:async ({target})=>{
+      checked.push(target.tabId);
+      return [{result:{state:'NoMessageLabels'}}];
+    }}
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve('./pqm_chrome/report.js'),'utf8'),
+    {chrome,visibleMessages,document:{querySelector:key=>controls[key]}});
+  await controls['#messenger'].onclick();
+  assert.match(controls['#coverage'].textContent,/NoMessageLabels/);
+  await controls['#facebook'].onclick();
+  assert.match(controls['#coverage'].textContent,/Found 2/);
+  assert.deepEqual(checked,[7]);
+  assert.deepEqual(queries,require('./pqm_chrome/manifest.json').host_permissions.slice().reverse());
+});
+
 test('content check returns counts only and rejects ambiguous message databases',async ()=>{
   function node(author,visible=true) {
     return {getAttribute:()=> 'Message, sent at 21:16 by '+author+': private sample',

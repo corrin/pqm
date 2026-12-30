@@ -1,5 +1,18 @@
 # Personal Facebook Messenger feasibility
 
+## Standalone Messenger
+
+On the Kitchen MacBook, [Messenger.com](https://www.messenger.com/) stayed
+on its own origin after account selection. The same Chrome profile had an
+already restored Facebook inbox, but the standalone site still requested
+the Messenger PIN. Reopening the site preserved the account selection.
+Do not assume a restored session on one origin restores the other.
+
+The extension options offer independent checks for Facebook and Messenger.com.
+Select the site with exactly one open tab showing an already read conversation.
+The checks use the selected origin's own message index and report counts only.
+The scheduled availability probe continues to target Facebook home.
+
 ## Secure storage export check
 
 The signed-in Mac reached [Download your message storage data](https://www.facebook.com/secure_storage/dyi).
@@ -65,7 +78,7 @@ outgoing texts. Opening the sampled conversation did not change the 39 of
 with zero Chrome windows and did not write to Neon.
 
 To repeat the counts-only test, leave one Facebook tab showing an already
-read conversation. In PQM Collector extension options select **Check visible
+read conversation. In PQM Collector extension options select **Check Facebook
 messages**. The action runs only on request, reads the visible labels and
 the single matching message store, and returns aggregate counts to the
 options page. An absent or ambiguous database is reported separately. The

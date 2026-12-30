@@ -9,12 +9,13 @@ async function display() {
 chrome.storage.onChanged.addListener(display);
 display();
 
-document.querySelector('#inspect').onclick = async () => {
+async function inspectSite(site) {
   const output = document.querySelector('#coverage');
+  output.textContent = 'Checking '+site;
   try {
-    const tabs = await chrome.tabs.query({url:'https://www.facebook.com/*'});
+    const tabs = await chrome.tabs.query({url:'https://www.'+site+'/*'});
     if (tabs.length !== 1) {
-      output.textContent = 'Expected one Facebook tab. Found '+tabs.length;
+      output.textContent = 'Expected one '+site+' tab. Found '+tabs.length;
       return;
     }
     const [frame] = await chrome.scripting.executeScript({target:{tabId:tabs[0].id},func:visibleMessages});
@@ -22,4 +23,6 @@ document.querySelector('#inspect').onclick = async () => {
   } catch {
     output.textContent = 'Inspection unavailable';
   }
-};
+}
+document.querySelector('#facebook').onclick = () => inspectSite('facebook.com');
+document.querySelector('#messenger').onclick = () => inspectSite('messenger.com');
