@@ -1,5 +1,22 @@
 # Personal Facebook Messenger feasibility
 
+## Secure storage export check
+
+The signed-in Mac reached [Download your message storage data](https://www.facebook.com/secure_storage/dyi).
+The page offered Last week, Last month, Last 3 months, Last 6 months,
+Last year and From account creation. With Messages selected and Media
+cleared, Download file requested the Facebook account password even after
+Messenger PIN restoration. No unattended export has been verified.
+
+`facebook_archive.py` compares a local ZIP without extracting it. The
+expected schema comes from [Chat Archive's secure importer](https://github.com/Meowwy/chat-archive/blob/main/app/archive/ingest/secure.py).
+Run `python facebook_archive.py path/to/archive.zip` with a JSON array
+on stdin. Each reference row contains `message_id`, `sec` (Unix seconds),
+`n` (body length) and `h` (hex SHA-256 of the UTF-8 body or null).
+Keep the reference rows in memory. Output contains aggregate counts only.
+A unique text and second match is comparison evidence, never a substitute
+for a native ID. Tests use generated fixtures.
+
 ## Message content check on 31 December 2026
 
 **Full text is visible in an open, restored conversation. Reliable unattended
