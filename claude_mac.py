@@ -1,4 +1,4 @@
-"""Operate a single task window in the enrolled Chrome profile on macOS."""
+"""Operate a single task window in your normal Chrome profile on macOS."""
 from contextlib import contextmanager
 import os
 import json
@@ -201,7 +201,7 @@ def task_window(url=SETTINGS):
         return app
     app = running()
     old = list(attr(app,"AXWindows") or []) if app else []
-    subprocess.run(["open","-na","Google Chrome","--args","--user-data-dir="+str(directory),"--profile-directory=Default",
+    subprocess.run(["open","-na","Google Chrome","--args","--profile-directory=Default",
                     "--new-window",url],check=True)
     app = app or wait_for(running)
     def opened():

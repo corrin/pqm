@@ -11,19 +11,19 @@ import claude_export as export
 
 class ClaudeReview(unittest.TestCase):
     def test_missing_profile_never_launches(self):
-        with TemporaryDirectory() as d:
-            root = Path(d)
+        with TemporaryDirectory() as d, patch.object(export,"chrome_root") as chrome_root:
+            root = chrome_root.return_value = Path(d)
             pw = MagicMock()
             for name in ('Local State', 'Default/Preferences'):
                 with self.assertRaisesRegex(export.ExportError,'ClaudeProfileUnavailable'):
-                    export.browser_context(pw,root)
+                    export.browser_context(pw)
                 pw.chromium.launch_persistent_context.assert_not_called()
-                path = root/'ai-profile'/name
+                path = root/name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
-            export.browser_context(pw,root)
+            export.browser_context(pw)
             call = pw.chromium.launch_persistent_context.call_args
-            self.assertEqual(call.args[0],str(root/'ai-profile'))
+            self.assertEqual(call.args[0],str(root))
             self.assertIn('--profile-directory=Default',call.kwargs['args'])
 
     def test_only_new_window_closed_even_on_failure(self):
@@ -43,6 +43,7 @@ class ClaudeReview(unittest.TestCase):
                     self.assertIs(window,new)
                     raise RuntimeError('timeout')
             self.assertIn('--new-window',launch.call_args.args[0])
+            self.assertFalse(any(arg.startswith('--user-data-dir') for arg in launch.call_args.args[0]))
             self.assertEqual(windows,[old])
             ax.AXUIElementPerformAction.assert_called_once_with('new','AXPress')
             new['AXChildren'].append(dict(AXSubrole='AXTabButton'))

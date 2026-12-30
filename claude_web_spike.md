@@ -84,7 +84,7 @@ day, invalid records and ambiguous ZIPs. No real account archive was available.
 
 The [Thread-Save workflow](https://github.com/utkarshsharma2002us/Thread-Save/blob/main/daily_export.py)
 informs the browser, mailbox and archive steps. PQM runs its own implementation
-inside the existing Claude job. It uses a dedicated persistent Chrome profile
+inside the existing Claude job. It uses your normal Chrome profile
 without a debugging port. The [export feature](https://support.claude.com/en/articles/9450526-export-your-claude-data)
 is documented. Browser automation requires permission under the applicable
 [terms](https://www.anthropic.com/legal/consumer-terms). The live UI, mailbox,
@@ -102,11 +102,11 @@ These checks do not establish unattended retrieval.
    for source runs. Paths below assume the default collector directory.
    Apply `claude_receipt.sql` after the collector, chat review and review context
    schemas. Run `test_claude_export.sql` in a test database.
-2. Use the enrolled Chrome profile at `~/.pqm-activity/ai-profile` (Default).
+2. Use your normal Chrome profile (Default).
    Missing profile files stop collection. On macOS the job opens a temporary
    window in that profile and closes it after use. Run `--draft-check` to
    verify the signed-in composer without submitting a prompt. On Linux
-   the collector needs exclusive use of the enrolled profile while running.
+   the collector needs exclusive use of your Chrome profile while running.
 3. Run the collector with `--claude-gmail-setup your-address@gmail.com`
    in an interactive terminal. The hidden prompt takes a Gmail app password.
    Only a successful login and read-only search replace `claude-mail.json`

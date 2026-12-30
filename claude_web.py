@@ -1,4 +1,4 @@
-"""Drive the dedicated Claude Chrome profile through macOS Accessibility."""
+"""Drive the user's Chrome profile through macOS Accessibility."""
 from contextlib import ExitStack
 import time
 from datetime import UTC, date, datetime, timedelta

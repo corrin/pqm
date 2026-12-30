@@ -1,4 +1,4 @@
-"""Daily Claude account export through a dedicated browser profile and read-only mail."""
+"""Daily Claude account export through the user's Chrome profile and read-only mail."""
 from datetime import UTC, date, datetime, timedelta
 from email import policy
 from email.parser import BytesParser
@@ -18,7 +18,7 @@ from zipfile import is_zipfile
 import certifi
 
 from claude_export_probe import read_chats, review_items
-from collector import MAC, neon_row
+from collector import MAC, chrome_root, neon_row
 from pqm_runtime import ROOT, private_text, save_private
 
 
@@ -283,16 +283,16 @@ def parts(path):
     return [(path.with_suffix(f".{i}.zip"), link) for i,link in enumerate(links)]
 
 
-def enrolled(root=ROOT):
-    directory = root/"ai-profile"
+def enrolled():
+    directory = chrome_root()
     if not all((directory/name).is_file() for name in ("Local State","Default/Preferences")):
         raise ExportError("ClaudeProfileUnavailable")
     return directory
 
 
-def browser_context(playwright, root):
+def browser_context(playwright):
     return playwright.chromium.launch_persistent_context(
-        str(enrolled(root)), channel="chrome", headless=True,
+        str(enrolled()), channel="chrome", headless=True,
         args=["--profile-directory=Default"],
         ignore_default_args=["--use-mock-keychain","--password-store=basic"],
         timezone_id="Pacific/Auckland", locale="en-NZ", accept_downloads=True)
@@ -337,7 +337,7 @@ def fetch(root, day, cfg, pending, archive):
         return
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
-        context = browser_context(pw, root)
+        context = browser_context(pw)
         try:
             page = context.pages[0]
             if link:
