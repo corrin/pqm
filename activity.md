@@ -1,5 +1,7 @@
 # PQM Collector
 
+The Kitchen MacBook monitors other devices. Follow the [dedicated monitor setup](collector_setup.md#dedicated-monitor) and [cross-device acceptance checks](COLLECTOR_TODO.md#cross-device-acceptance) for every integration.
+
 The Python supervisor runs as the logged-in Mac user. The only login item is ~/Library/LaunchAgents/local.pqm.collector.plist. Keep ~/.pqm-activity private. config.json contains computer and the Neon chat_writer connection string. Set its mode to 0600. Never put profiles, keys, logs, message content or exports in Git.
 
 Apply activity.sql after chatlog.sql, then events.sql after collector.sql and before live.sql. The writer has execute access to the ingestion functions. Use collector.health to check the latest attempt and last success independently. Each message key includes the app, account, conversation and message IDs. Missing conversation IDs remain null. Only a unique Address Book record ID for an observed handle can supply a contact label. Labels are untrusted data.

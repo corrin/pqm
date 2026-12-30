@@ -69,11 +69,11 @@ union all
 select s.at,s.computer,'chrome','visit',jsonb_build_array('visit',s.machine,s.source,s.event_id,extract(epoch from s.at)),
  case when s.chat_uuid is not null then jsonb_build_array(s.chat_tool,s.chat_uuid) end,
  null,null,null,null,null,null,nullif(s.open_us,0)/1000000.0,jsonb_build_array(s.machine,s.source,s.app_id),s.app,s.received_at,null,null,null,null,null,s.chat_tool,null
-from collector.screen s where s.source like 'chrome/%'
+from collector.user_screen s where s.source like 'chrome/%'
 union all
 select s.at,s.computer,'foreground','sample',jsonb_build_array('sample',s.machine,s.source,s.event_id,extract(epoch from s.at)),
  null,null,null,null,null,null,null,extract(epoch from s.end_at-s.at),null,null,s.received_at,null,null,null,null,s.app_id,s.app,null
-from collector.screen s where s.source='foreground'
+from collector.user_screen s where s.source='foreground'
 union all
 select m.at,s.computer,s.tool,'prompt',jsonb_build_array('prompt',s.id,extract(epoch from m.at)),
  jsonb_build_array(s.tool,s.computer,s.session),null,null,null,null,null,m.chars,null,null,null,

@@ -129,7 +129,7 @@ with bounds as (
  union all select 'strava',count(*) from public.exercise,period where source='strava' and start_at>=a and start_at<b
  union all select 'home',count(*) from home.history,period where at>=a and at<b
  union all select case when source like 'chrome/%' then 'chrome' else source end,count(*)
- from collector.screen,period where at>=a and at<b and (source like 'chrome/%' or source='foreground') group by 1
+ from collector.user_screen,period where at>=a and at<b and (source like 'chrome/%' or source='foreground') group by 1
  union all select s.tool,count(*) from ai_chats.messages m join ai_chats.sessions s on s.id=m.session_id
  cross join period where m.at>=a and m.at<b group by 1
  union all select case r.provider when 'claude' then 'claude-web' else r.provider end,

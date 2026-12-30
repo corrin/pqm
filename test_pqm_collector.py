@@ -21,6 +21,13 @@ class CollectorRuntime(unittest.TestCase):
         self.env = dict(os.environ, PQM_DATA_DIR=folder.name)
         self.script = str(Path(service.__file__).resolve())
 
+    def test_monitor_does_not_sample_its_desktop(self):
+        with patch.object(service,"ROOT",self.root), patch.object(service,"MAC",True):
+            for options in ({},{"jobs":["foreground","collector"]}):
+                save_private(self.root/"collector.json",dict(monitor_only=True,**options))
+                self.assertNotIn("foreground",service.jobs())
+                self.assertIn("collector",service.jobs())
+
     def test_linux_enrolment(self):
         with patch.object(service,"ROOT",self.root), patch.object(service,"MAC",False):
             self.assertEqual(service.jobs(),("collector",))

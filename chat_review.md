@@ -19,7 +19,7 @@ Collect my user turns for yesterday (the previous calendar day in Pacific/Auckla
 
 Use Neon run_sql in project @@project@@, database neondb, for this read and the submission below only. Replace YYYY-MM-DD with the NZ day. Get additional conversation IDs from enrolled Chrome visits.
 
-select distinct chat_uuid from collector.screen where chat_tool='{{provider}}' and chat_uuid is not null and at >= (date 'YYYY-MM-DD'::timestamp at time zone 'Pacific/Auckland') and at < ((date 'YYYY-MM-DD'+1)::timestamp at time zone 'Pacific/Auckland');
+select distinct chat_uuid from collector.user_screen where chat_tool='{{provider}}' and chat_uuid is not null and at >= (date 'YYYY-MM-DD'::timestamp at time zone 'Pacific/Auckland') and at < ((date 'YYYY-MM-DD'+1)::timestamp at time zone 'Pacific/Auckland');
 
 Look up each ID using the provider's native conversation tools. Follow up on threads missed by search, including old chats reopened on the target day. A visit gives no evidence of a turn or its time. Include only verified user turns for the day. Count inaccessible IDs in scope and mark partial if any are unresolved. If the query fails, continue native history collection and report the gap. Never send chat IDs to external search.
 

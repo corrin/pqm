@@ -46,7 +46,7 @@ with topics as (
   select v.machine,v.source,v.chat_tool,v.chat_uuid::text cid,v.at,b.app_id,
          lead(v.at) over w until_at,lead(v.chat_tool) over w next_tool,
          lead(v.chat_uuid::text) over w next_cid
-  from collector.screen v join public.review_browsers b using(machine,source)
+  from collector.user_screen v join public.review_browsers b using(machine,source)
   where v.at>=d::timestamp at time zone 'Pacific/Auckland'
     and v.at<(d+1)::timestamp at time zone 'Pacific/Auckland'
   window w as (partition by v.machine,v.source order by v.at,v.event_id)
@@ -69,7 +69,7 @@ where simultaneous=1 and next_count=1 and provider=next_provider and cid=next_ci
 union all
 select v.chat_tool, v.cid, p.ref, greatest(v.at,f.at),least(v.until_at,f.end_at),true
 from visits v join single_purpose p on (p.provider,p.cid)=(v.chat_tool,v.cid)
-join collector.screen f on f.machine=v.machine and f.source='foreground' and f.app_id=v.app_id
+join collector.user_screen f on f.machine=v.machine and f.source='foreground' and f.app_id=v.app_id
   and f.at<v.until_at and f.end_at>v.at and f.end_at>f.at
 where v.cid=v.next_cid and v.chat_tool=v.next_tool and v.until_at>v.at
   and v.until_at-v.at<=interval '2 minutes'

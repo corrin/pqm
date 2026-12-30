@@ -180,6 +180,10 @@ the same chat and original wording match one-to-one. Its revision, order
 and classifications stay intact. A mismatch reports `ClaudeReviewRetained`.
 Check the scheduled delivery independently before relying on its coverage.
 
+## Cross-device scope
+
+Collect every human turn in the enrolled account across the phone, kitchen computer and other devices. A native app chat may have zero Chrome visits. Use the account conversation and message IDs and creation timestamp for evidence. Browser visits can add context but cannot gate inclusion. A successful export alone does not prove that every client, Project or workspace was represented.
+
 ## Live acceptance test
 
 1. Compare the 28 December receipt with an export and a local list of known

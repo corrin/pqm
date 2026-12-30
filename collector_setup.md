@@ -1,8 +1,16 @@
 # Running PQM Collector
 
+The Kitchen MacBook is a dedicated monitor. It reads activity from other devices through account history, linked apps and Chrome Sync. Its own windows and app usage are automation.
+
 `pqm_collector.py` supervises the child processes on Linux and macOS.
-The signed Mac app runs the same entry point. Windows Task Scheduler
+The Kitchen MacBook runs the Python supervisor through launchd. Windows Task Scheduler
 continues to run `collector.py` and `foreground.py` directly.
+
+## Dedicated monitor
+
+Set `"monitor_only": true` in the server's private collector.json and omit foreground from its jobs. Keep the existing enrolled Google account and ordinary Chrome profile. Register its collector-id once in `collector.monitors(machine)` after applying collector.sql. Keep this ID across deployments. Leave monitor_only unset on workstations. Use one sync reader per account.
+
+The monitor scans synced visits, while workstations send their own local visits. Check `collector.health` for scan attempts and `collector.user_screen` for merged user evidence. A fresh scan can read stale sync data. Compare known remote activity before declaring coverage. Check that the server's local visits and app samples are absent. Verify the full events array in day_input because its visits summary groups visits by site and minute.
 
 ## Linux quick start
 

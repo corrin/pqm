@@ -1,4 +1,5 @@
 """Read only enrolled sources. A successful scan acknowledges the complete window."""
+from hashlib import sha256
 import json
 import os
 import shutil
@@ -109,19 +110,22 @@ def conversation(url):
     return None
 
 
-def visits(path, end, owner):
+def visits(path, end, owner, *, monitor_only=False):
     info = read(path.parent.parent/'Local State')['profile']['info_cache'][path.parent.name]
     if not owner or info.get('gaia_id') != owner:
         raise PermissionError('profile owner mismatch')
     query = """select v.id, v.visit_time, u.id, u.url, v.visit_duration,
-               a.total_foreground_duration, v.originator_cache_guid, u.title,
+               a.total_foreground_duration, v.originator_cache_guid, v.originator_visit_id, u.title,
                (select json_group_array(distinct term) from keyword_search_terms where url_id=u.id)
                from visits v join urls u on u.id=v.url
                left join context_annotations a on a.visit_id=v.id
                where v.visit_time>=? and v.visit_time<?"""
-    for key, when, uid, url, opened, front, origin, title, terms in snapshot(path, query, (micros(START), micros(end))):
-        if origin:
+    for key, when, uid, url, opened, front, origin, original_id, title, terms in snapshot(path, query, (micros(START), micros(end))):
+        if bool(origin) != monitor_only:
             continue
+        if origin:
+            device = sha256(origin.encode()).hexdigest()[:24]
+            key = f"sync:{device}:{original_id or 'unknown-'+str(key)}"
         try:
             u = urlsplit(url)
             host = u.hostname
@@ -282,7 +286,8 @@ def main():
         if (ROOT/'strava.zip').exists():
             from workouts import workouts
             run(w.scan, 'strava', 'Strava archive', 'strava', workouts(ROOT/'strava.zip',end), START, end)
-        if (ROOT/'foreground.db').exists():
+        monitor = prefs.get('monitor_only', False)
+        if not monitor and (ROOT/'foreground.db').exists():
             checkpoint = ROOT/'foreground.checked'
             start = datetime.fromisoformat(checkpoint.read_text()) if checkpoint.exists() else START.astimezone(UTC)
             def upload():
@@ -295,9 +300,9 @@ def main():
         root = chrome_root()
         for profile, owner in prefs.get('profiles',{}).items():
             run(w.scan, 'chrome/'+profile, 'Chrome '+profile, 'screen',
-                visits(root/profile/'History', end, owner), START, end)
+                visits(root/profile/'History', end, owner, monitor_only=monitor), START, end)
         if MAC:
-            if '--knowledge' in sys.argv:
+            if not monitor and '--knowledge' in sys.argv:
                 run(w.scan, 'knowledge', 'macOS app usage', 'screen', apps(end), START, end)
     return int(failed)
 

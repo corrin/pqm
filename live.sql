@@ -42,7 +42,7 @@ l as (   -- a light: the first and last few changes are what getting up and goin
     select x.* from home.readings x join home.sensors s on s.id = x.sensor_id, t
     where x.at >= t.a and x.at < t.b and s.metric_id = 'light' and x.state in ('on', 'off')
       and (extract(hour from x.at at time zone 'Pacific/Auckland') < 10 or extract(hour from x.at at time zone 'Pacific/Auckland') >= 20)),
-v as (select distinct on (date_bin('1 min', c.at, '2026-01-01'), c.app) c.* from collector.screen c, t
+v as (select distinct on (date_bin('1 min', c.at, '2026-01-01'), c.app) c.* from collector.user_screen c, t
     where c.source like 'chrome/%' and c.at >= t.a and c.at < t.b order by date_bin('1 min', c.at, '2026-01-01'), c.app, c.at),
 j(k, v) as (
     select 'reconciliation', public.reconciliation(d)
@@ -54,7 +54,7 @@ j(k, v) as (
         cross join lateral (select count(*) hits,
           to_char(min(at) at time zone 'Pacific/Auckland','HH24:MI:SS') first_visit,
           to_char(max(at) at time zone 'Pacific/Auckland','HH24:MI:SS') last_visit
-          from collector.screen,t where at>=t.a and at<t.b and chat_tool=r.provider
+          from collector.user_screen,t where at>=t.a and at<t.b and chat_tool=r.provider
             and chat_uuid::text=item->>'source_id') v where r.day=d)
     union all select 'things', (select jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'name', name)) from things)
     union all select 'roles', (select jsonb_agg(to_jsonb(x)) from roles x)

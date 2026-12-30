@@ -37,7 +37,7 @@ select o.at,jsonb_build_array('outcome',o.id),o.tool,
 from ai_chats.outcomes o,bounds where o.at>=a and o.at<b
 union all
 select s.at,jsonb_build_array('visit',s.machine,s.source,s.event_id,extract(epoch from s.at)),'chrome',to_jsonb(s)
-from collector.screen s,bounds where s.source like 'chrome/%' and s.at>=a and s.at<b
+from collector.user_screen s,bounds where s.source like 'chrome/%' and s.at>=a and s.at<b
 union all
 select e.email_ts,jsonb_build_array('email',e.account,e.id),'gmail',to_jsonb(e)
 from activity.email e,bounds where e.email_ts>=a and e.email_ts<b
@@ -51,7 +51,7 @@ select (item->>'sent_at')::timestamptz,jsonb_build_array('review',r.provider,r.d
    'automated',case when proposal.ref='purpose:automation' then true end,
    'visit_ids',(select jsonb_agg(jsonb_build_array('visit',v.machine,v.source,v.event_id,extract(epoch from v.at))
                                   order by v.at,v.machine,v.source,v.event_id)
-                from collector.screen v,bounds
+                from collector.user_screen v,bounds
                 where v.at>=a and v.at<b and v.source like 'chrome/%'
                   and v.chat_tool=r.provider and v.chat_uuid::text=item->>'source_id')))
 from public.chat_reviews r cross join lateral jsonb_array_elements(r.items) with ordinality q(item,n)

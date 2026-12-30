@@ -21,9 +21,10 @@ def jobs():
     path = ROOT/"collector.json"
     settings = read(path) if path.exists() else {}
     selected = settings.get("jobs")
+    available = tuple(j for j in JOBS if j != "foreground" or not settings.get("monitor_only"))
     if selected is None:
         if MAC:
-            return tuple(job for job in JOBS if
+            return tuple(job for job in available if
                          (job != "display" or getattr(sys,"frozen",False) or (ROOT/"pqm-display").exists())
                          and (job != "facebook" or (ROOT/"facebook-pending.db").exists()))
         selected = ["collector"]
@@ -37,7 +38,7 @@ def jobs():
         raise ValueError("Display and Apple activity require macOS")
     if not MAC and "claude" in selected and not (ROOT/"claude-export.json").is_file():
         raise ValueError("Claude requires claude-export.json on this platform")
-    return tuple(name for name in JOBS if name in selected)
+    return tuple(name for name in available if name in selected)
 
 
 def child_command(name):

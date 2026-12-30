@@ -1,6 +1,10 @@
 # PQM collector reliability checklist
 
-Every morning, the 06:00 planner needs the previous Pacific/Auckland calendar day's records. The 07:30 PQM morning draft is the only notification channel. Keep one collection system. No dashboard, parallel collector, separate alerts or historical backfill project. Mac app usage is out of scope.
+Every morning, the 06:00 planner needs the previous Pacific/Auckland calendar day's records. The 07:30 PQM morning draft is the only notification channel. Keep one collection system. No dashboard, parallel collector, separate alerts or historical backfill project. The Kitchen MacBook is the unattended monitor. Test user activity from other devices.
+
+## Cross-device acceptance
+
+For every source, compare a known phone event and a known desktop event where supported. Include activity with no Chrome visit, delayed sync and events visible to multiple collectors. Check native IDs and timestamps against reconstruction and planner events. Leave unknown coverage open. Verify YouTube playback separately from watch-page visits, video runtime and tab duration.
 
 ## Fix these first
 
@@ -27,7 +31,7 @@ Run the ordinary collection path now for each row. Mark each cell with a dated p
 | Discord export | Archive missing. | — | — | — |
 | Claude Code | 5 prompts and 5 outcomes. Local source files unavailable for comparison. | — | — | — |
 | Codex | 516 prompts and 234 outcomes. Local parser returned 470 prompts. Unresolved discrepancy. | — | — | — |
-| Chrome, all enrolled profiles | 518 visit IDs matched across five enrolled profiles. | — | — | — |
+| Chrome, all enrolled profiles | 30 Dec. Five sync origins supplied 3,962 eligible visits since cutoff. 3,077 matched direct visits and 885 added evidence. | — | Restart and replay matched. All three YouTube videos appeared once each in day_input events. | — |
 | Gmail, all enrolled accounts | 110 + 3 message IDs and timestamps matched. | — | — | — |
 | SMS / iMessage / RCS | 12 SMS IDs matched. No iMessage or RCS in the local day. | — | 30 Dec passed after Full Disk Access approval and restart. | — |
 | Phone | 4 call IDs, directions, durations and contact labels matched. | — | 30 Dec passed after Full Disk Access approval and restart. | — |
@@ -36,7 +40,7 @@ Run the ordinary collection path now for each row. Mark each cell with a dated p
 | Signal | 43 stored records. Reader inactive. Coverage unverified. | — | — | — |
 | Contacts | 4 of 4 call labels matched. | — | 30 Dec passed after Full Disk Access approval and restart. | — |
 | Home Assistant, all enrolled sensors | All 6 sources matched, 80 observation timestamps. | — | — | — |
-| Windows foreground | 575 Windows and 26 Mac span IDs matched. | — | — | — |
+| Windows foreground | Verify Windows spans alone. Exclude all monitoring Mac samples. | — | — | — |
 
 - [ ] Compare source IDs, counts and timestamps with stored records and the resulting timeline or planner input. Verify both sides of local midnight and a genuinely quiet day. Check WhatsApp against the linked phone and Messenger against known messages. A live listener or empty local database cannot prove completeness.
 - [ ] Test records created during downtime. Verify automatic startup, retries, delayed sync and delivery exactly once before planning. Test late login after a missed collection slot. Record any login or unlock dependency.

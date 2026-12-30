@@ -62,6 +62,23 @@ create table if not exists collector.screen (
 );
 alter table collector.screen add column if not exists title text, add column if not exists withheld text,
  add column if not exists search_terms jsonb;
+create table if not exists collector.monitors (machine uuid primary key);
+create index if not exists screen_visit_match on collector.screen(at,event_id,app)
+ where source like 'chrome/%';
+create or replace view collector.user_screen as
+select s.machine,
+ case when s.event_id like 'sync:%' then 'Chrome Sync '||split_part(s.event_id,':',2) else s.computer end as computer,
+ s.source,s.label,s.event_id,s.at,s.app_id,s.app,s.end_at,s.open_us,s.foreground_us,
+ s.chat_tool,s.chat_uuid,s.received_at,s.title,s.withheld,s.search_terms
+from collector.screen s
+where not exists (select from collector.monitors m where m.machine=s.machine)
+   or (s.source like 'chrome/%' and s.event_id like 'sync:%'
+       and not exists (
+         select from collector.screen d
+         where d.source like 'chrome/%' and d.at=s.at and d.app=s.app
+           and d.event_id=split_part(s.event_id,':',3)
+           and not exists (select from collector.monitors m where m.machine=d.machine)
+       ));
 create or replace view collector.health as
 select distinct on (machine,source) machine,computer,source,label,until_at,samples,error,received_at,
  max(until_at) filter(where error is null) over(partition by machine,source) last_success

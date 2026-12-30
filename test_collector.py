@@ -105,7 +105,7 @@ class Collection(unittest.TestCase):
                 {'profile':{'info_cache':{'Default':{'gaia_id':'mine'}}}}))
             db = sqlite3.connect(p)
             db.executescript("""
-              create table visits(id,visit_time,url,visit_duration,originator_cache_guid);
+              create table visits(id,visit_time,url,visit_duration,originator_cache_guid,originator_visit_id);
               create table urls(id,url,title);
               create table keyword_search_terms(url_id,term);
               insert into keyword_search_terms values(1,'map workspace'),(1,'map workspace');
@@ -113,8 +113,9 @@ class Collection(unittest.TestCase):
               insert into urls values(1,'https://random.example.co.nz/token?login=secret','private message');
               insert into context_annotations values(1,1234567);
             """)
-            db.executemany('insert into visits values(?,?,?,?,?)',
-                           [(1,micros(START),1,0,''),(2,micros(START),1,99,'foreign')])
+            db.executemany('insert into visits values(?,?,?,?,?,?)',
+                           [(1,micros(START),1,0,'',0),(2,micros(START),1,99,'phone',27),
+                            (3,micros(START),1,99,'desktop',27)])
             db.commit()
             db.close()
             end = START+timedelta(days=1)
@@ -123,6 +124,14 @@ class Collection(unittest.TestCase):
             row, = visits(p,end,'mine')
             self.assertEqual(row,['1','2026-12-14T11:00:00+00:00','chrome:1','example.co.nz',None,0,1234567,
                                   None,None,'private message',None,['map workspace']])
+
+            synced = list(visits(p,end,'mine',monitor_only=True))
+            self.assertEqual(len(synced),2)
+            self.assertNotEqual(synced[0][0],synced[1][0])
+            for visit in synced:
+                self.assertRegex(visit[0],r'^sync:[0-9a-f]{24}:27$')
+                self.assertEqual(visit[1:],row[1:5]+[99,None]+row[7:])
+            self.assertEqual(synced,list(visits(p,end,'mine',monitor_only=True)))
 
     def test_brush_sends_only_state_changes(self):
         rows = [[i,i,state] for i,state in enumerate(['idle','running','running','idle','charging'])]
