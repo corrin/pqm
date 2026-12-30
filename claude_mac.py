@@ -9,7 +9,6 @@ import time
 from datetime import timedelta
 
 from claude_export import SETTINGS, ExportError, wait_mail, download_link, enrolled, parts
-from urllib.parse import urlsplit
 
 PRIVACY = SETTINGS.rsplit("/",1)[0]
 EXPORT_PAGES = (SETTINGS,PRIVACY)
@@ -190,10 +189,13 @@ def close_window(window, attr, press):
 @contextmanager
 def task_window(url=SETTINGS):
     from AppKit import NSRunningApplication
+    from Quartz import CGSessionCopyCurrentDictionary
     from ApplicationServices import (AXUIElementCreateApplication, AXUIElementPerformAction,
                                      AXUIElementSetAttributeValue)
     from wechat import attr
     directory = enrolled()
+    if (CGSessionCopyCurrentDictionary() or {}).get("CGSSessionScreenIsLocked"):
+        raise ExportError("ClaudeDesktopLocked")
     lock = directory/"SingletonLock"
     def running():
         if not lock.is_symlink():
@@ -206,27 +208,46 @@ def task_window(url=SETTINGS):
         AXUIElementSetAttributeValue(app,"AXEnhancedUserInterface",True)
         return app
     app = running()
-    old = list(attr(app,"AXWindows") or []) if app else []
-    if any(attr(window,"AXRole") != "AXWindow" for window in old):
+    old = attr(app,"AXWindows") if app else []
+    if old is None or any(attr(window,"AXRole") != "AXWindow" for window in old):
         raise ExportError("ClaudeWindowsUnavailable")
+    old = list(old)
     subprocess.run(["open","-na","Google Chrome","--args",
                     "--new-window",url],check=True)
     app = app or wait_for(running)
+    def matches(current):
+        if current == url:
+            return True
+        if not url.startswith("https://claude.ai/"):
+            return False
+        if current.startswith("https://claude.ai/login"):
+            return True
+        if url == SETTINGS:
+            return current in EXPORT_PAGES
+        return current.split("#",1)[0] == "https://claude.ai/new"
+
+    # Chrome exposes AXDocument before the page's accessibility tree is ready.
+    window = None
     def opened():
-        for window in attr(app,"AXWindows") or []:
-            if window not in old:
-                area, current = window_page(window,attr)
-                if (current == url or current in EXPORT_PAGES or
-                        (urlsplit(current).path == "/new" and current.startswith("https://claude.ai/new") and url != SETTINGS)
-                        or current.startswith("https://claude.ai/login")):
-                    return window,area
+        nonlocal window
+        for candidate in attr(app,"AXWindows") or []:
+            if candidate in old or (window is not None and candidate != window):
+                continue
+            if attr(candidate,"AXRole") != "AXWindow":
+                continue
+            if matches(str(attr(candidate,"AXDocument") or "")):
+                window = candidate
+            area, current = window_page(candidate,attr)
+            if matches(current):
+                window = candidate
+                return area
         return None
-    window,area = wait_for(opened)
     try:
+        area = wait_for(opened)
         if window_page(window,attr)[1].startswith("https://claude.ai/login"):
             raise ExportError("ClaudeSignInRequired")
         yield window,area
     finally:
-        if window in (attr(app,"AXWindows") or []):
+        if window is not None and window in (attr(app,"AXWindows") or []):
             close_window(window,attr,AXUIElementPerformAction)
             wait_for(lambda: window not in (attr(app,"AXWindows") or []),5)

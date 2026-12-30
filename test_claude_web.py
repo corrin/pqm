@@ -27,7 +27,9 @@ class ClaudeReview(unittest.TestCase):
         ax.AXUIElementCreateApplication.return_value = dict(AXWindows=windows)
         ax.AXUIElementPerformAction.side_effect = lambda button, action: windows.remove(new)
         chrome.NSRunningApplication.runningApplicationWithProcessIdentifier_.return_value.bundleIdentifier.return_value = 'com.google.Chrome'
-        with patch.dict('sys.modules',AppKit=chrome, ApplicationServices=ax,wechat=MagicMock(attr=dict.get)), \
+        quartz = MagicMock()
+        quartz.CGSessionCopyCurrentDictionary.return_value = {}
+        with patch.dict('sys.modules',AppKit=chrome, Quartz=quartz, ApplicationServices=ax,wechat=MagicMock(attr=dict.get)), \
                 patch.object(mac,'enrolled',return_value=lock), patch.object(mac.os,'readlink',return_value='mac-123'), \
                 patch.object(mac.subprocess,'run',side_effect=lambda *a,**kw: windows.append(new)) as launch:
             with self.assertRaisesRegex(RuntimeError,'timeout'):
@@ -46,6 +48,35 @@ class ClaudeReview(unittest.TestCase):
                 with mac.task_window():
                     self.fail('inaccessible windows')
             launch.assert_called_once()
+            windows.clear()
+            quartz.CGSessionCopyCurrentDictionary.return_value = {'CGSSessionScreenIsLocked':True}
+            with self.assertRaisesRegex(export.ExportError,'ClaudeDesktopLocked'):
+                with mac.task_window():
+                    self.fail('locked desktop')
+            launch.assert_called_once()
+
+    def test_timeout_before_page_ready_closes_only_matching_document(self):
+        ax, chrome = MagicMock(), MagicMock()
+        tab = dict(AXSubrole='AXTabButton')
+        def window(name, url):
+            return dict(AXRole='AXWindow',AXCloseButton=name,AXDocument=url,AXChildren=[tab])
+        old = window('old',mac.SETTINGS)
+        other = window('other','https://example.org/')
+        owned = window('owned',mac.SETTINGS)
+        windows = [old]
+        ax.AXUIElementCreateApplication.return_value = dict(AXWindows=windows)
+        ax.AXUIElementPerformAction.side_effect = lambda button,action: windows.remove(owned)
+        chrome.NSRunningApplication.runningApplicationWithProcessIdentifier_.return_value.bundleIdentifier.return_value = 'com.google.Chrome'
+        with patch.dict('sys.modules',AppKit=chrome,ApplicationServices=ax,wechat=MagicMock(attr=dict.get),
+                        Quartz=MagicMock(CGSessionCopyCurrentDictionary=lambda:{})), \
+                patch.object(mac,'enrolled',return_value=MagicMock()), patch.object(mac.os,'readlink',return_value='mac-123'), \
+                patch.object(mac.subprocess,'run',side_effect=lambda *a,**kw: windows.extend([other,owned])), \
+                patch.object(mac.time,'monotonic',side_effect=[0,1,30,31,32]), patch.object(mac.time,'sleep'):
+            with self.assertRaisesRegex(export.ExportError,'ClaudeControlUnavailable'):
+                with mac.task_window():
+                    self.fail('page unavailable')
+            self.assertEqual(windows,[old,other])
+            ax.AXUIElementPerformAction.assert_called_once_with('owned','AXPress')
 
     def test_draft_check_cannot_submit(self):
         area = dict(AXRole='AXWebArea', AXURL='https://claude.ai/new', AXChildren=[
