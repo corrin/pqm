@@ -5,7 +5,7 @@ async function release(api, owner) {
   await api.storage.session.remove(owner.key);
 }
 
-async function withWindow(api, key, url, inspect, timeout = 20000) {
+async function withWindow(api, key, url, inspect, {timeout = 20000, save} = {}) {
   const previous = (await api.storage.session.get(key))[key];
   if (previous) await release(api, previous);
   const win = await api.windows.create({url:'about:blank', focused:false, type:'popup'});
@@ -17,7 +17,9 @@ async function withWindow(api, key, url, inspect, timeout = 20000) {
     const limit = new Promise((_, reject) => {
       timer = setTimeout(() => reject(Error('Timeout')), timeout);
     });
-    return await Promise.race([inspect(owner.tabId), limit]);
+    const result = await Promise.race([inspect(owner.tabId), limit]);
+    if (save) await save(result);
+    return result;
   } finally {
     clearTimeout(timer);
     await release(api, owner);
@@ -69,9 +71,14 @@ async function inbox() {
 async function probe(api) {
   const started = Date.now();
   const desktop = await api.idle.queryState(60);
-  let result;
+  async function save(result) {
+    const report = {started, desktop, ...result, finished:Date.now(), endDesktop:await api.idle.queryState(60)};
+    await api.storage.local.set({[desktop]:report});
+    await api.action.setTitle({title:'PQM Messenger · '+desktop+' · '+result.state});
+    await api.action.setBadgeText({text:result.state === 'ThreadLinksVisible' ? String(result.links) : '!'});
+  }
   try {
-    result = await withWindow(api, 'facebook', 'https://www.facebook.com/', async tabId => {
+    await withWindow(api, 'facebook', 'https://www.facebook.com/', async tabId => {
       for (let i=0; i<24; i++) {
         const tab = await api.tabs.get(tabId);
         if (tab.status === 'complete' && tab.url?.startsWith('https://www.facebook.com/')) {
@@ -81,14 +88,10 @@ async function probe(api) {
         await new Promise(resolve => setTimeout(resolve, 250));
       }
       return {state:'PageUnavailable'};
-    });
+    }, {save});
   } catch (error) {
-    result = {state:error.message === 'Timeout' ? 'Timeout' : 'WindowOrScriptFailed'};
+    await save({state:error.message === 'Timeout' ? 'Timeout' : 'WindowOrScriptFailed'});
   }
-  const report = {started, desktop, ...result, finished:Date.now(), endDesktop:await api.idle.queryState(60)};
-  await api.storage.local.set({[desktop]:report});
-  await api.action.setTitle({title:'PQM Messenger · '+desktop+' · '+result.state});
-  await api.action.setBadgeText({text:result.state === 'ThreadLinksVisible' ? String(result.links) : '!'});
 }
 
 if (typeof chrome === 'undefined') module.exports = {withWindow, inbox, probe};

@@ -88,9 +88,24 @@ test('failure and timeout leave other tabs alone',async ()=>{
     tabs.push({windowId:id,id:99});
     throw Error('failure');
   }),/failure/);
-  await assert.rejects(withWindow(api,'a','url',()=>new Promise(()=>{}),5),/Timeout/);
+  await assert.rejects(withWindow(api,'a','url',()=>new Promise(()=>{}),{timeout:5}),/Timeout/);
   assert.deepEqual(tabs.map(t=>t.id),[1,99]);
   assert.deepEqual(session,{});
+});
+
+test('a windowless start records the report before closing the last tab',async ()=>{
+  const {api,tabs,local}=fixture();
+  tabs.length=0;
+  const remove=api.tabs.remove;
+  let saved=false;
+  api.tabs.remove=async id=>{
+    saved=local.locked?.state==='ThreadLinksVisible';
+    await remove(id);
+  };
+  api.scripting.executeScript=async ()=>[{result:{state:'ThreadLinksVisible',links:2}}];
+  await probe(api);
+  assert.ok(saved);
+  assert.equal(tabs.length,0);
 });
 
 test('reclaims interrupted job and keeps concurrent jobs separate',async ()=>{

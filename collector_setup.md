@@ -26,6 +26,14 @@ Compare each enrolled Chrome History database with its raw rows in `collector.sc
 
 Run [verify_web.sql](verify_web.sql) in Neon to check the merged timeline against reconstruction and planner events for each Auckland day. A mismatch means an ID is missing or repeated in at least one stage. Zero mismatches verifies delivery from the merged view onward. It cannot detect missing source history. Check a known remote visit and the service's own history separately.
 
+## Chrome window lifecycle
+
+Keep normal Chrome running for the extension alarms. Zero open windows is
+the baseline on the monitoring Mac. Each browser job owns its temporary
+window and leaves existing windows alone. Save results before closing the
+last tab. Test from zero windows and with an unrelated window already open,
+including timeouts. Quitting Chrome stops the extension workers.
+
 ## ChatGPT account sync
 
 The Mac runs PQM ChatGPT in the user's normal Chrome. A Chrome alarm runs hourly while Chrome is running. Startup, installation and clicking the extension also start a run. The native host exits when the run ends. No ChatGPT tab or separate listener is required.
