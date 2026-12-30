@@ -27,6 +27,7 @@ with bounds as (
  ('signal','Signal',90), ('whatsapp','WhatsApp',60), ('contacts','Contacts',90),
  ('facebook','Facebook Messenger',15), ('wechat','WeChat',60),
  ('discord','Discord export',1440), ('codex','Codex',1440),
+ ('chatgpt','ChatGPT',90),
  ('claude-code','Claude Code',1440), ('claude-web','Claude Web',1500),
  ('strava','Strava',1500), ('foreground','Foreground',1440),
  ('chrome','Chrome',90), ('home','Home Assistant',90)
@@ -38,6 +39,7 @@ with bounds as (
  from required r left join current_scans h on
    (case when r.source='chrome' then h.source like 'chrome/%'
          when r.source='strava' then h.source='strava-chrome'
+         when r.source='chatgpt' then h.source='chatgpt-web'
          when r.source='foreground' then h.source='foreground' and exists
            (select from current_scans w where w.machine=h.machine and w.source='codex')
          else h.source=r.source end)

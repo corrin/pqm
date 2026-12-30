@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "PQM ChatGPT",
+  "version": "1.0.0",
+  "description": "Send changed conversations from the enrolled account to PQM Collector.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApqKks6tnKzPzUjkwtXEqmy5OrxXjbkAe+oYNVkdKhp0U1MBEQfFp8uJjoMgYRb9accpXujsYwqUlOToqJYRE7m2ueUy5SPMCGT3nUTGGBBbJhaWk6WWx8BbKjKYcYt/gk5LnysTt4n4gN4A2xU+8sf4anUTgJEZCux8H9tQjuZUeSaERPTJFCtgRjGWM4qxEs5K/ZFGJUhAEphnORQqDtxjqto+mKAODFKsAIE+Hlv7gg2uYE3d3ChxeVwYV4mn96vNOuk//OUVyLrQd/fMR2aVp1tetIAAnJQIbvOgRzKBeW9KUUHkCSxVHPqSkWt/jQ+5XmEzem0jLfECKHtqpvwIDAQAB",
+  "permissions": [
+    "alarms",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://chatgpt.com/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "Sync ChatGPT with PQM"
+  }
+}

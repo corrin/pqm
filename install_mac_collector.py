@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from strava_native import install
+from chatgpt_native import install as install_chatgpt
 
 os.umask(0o077)
 from pqm_runtime import ROOT as root
@@ -21,6 +22,7 @@ spec = dict(Label=name, ProgramArguments=[sys.executable,str(entry),"--serve"], 
             RunAtLoad=True, KeepAlive=True, Umask=0o077, ThrottleInterval=30,
             StandardOutPath=log, StandardErrorPath=log)
 install()
+install_chatgpt()
 path.write_bytes(plistlib.dumps(spec))
 subprocess.run(["launchctl","bootout",domain+"/"+name],check=False,capture_output=True)
 for _ in range(60):

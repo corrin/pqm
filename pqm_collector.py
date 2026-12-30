@@ -173,6 +173,9 @@ def main():
     if not args or args==["--serve"]:
         return serve()
     if args[0].startswith("chrome-extension://"):
+        import chatgpt_native
+        if args[0] == chatgpt_native.ORIGIN:
+            return chatgpt_native.main()
         import strava_native
         return strava_native.main()
     if args[0] == "--permissions":

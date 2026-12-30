@@ -2,7 +2,7 @@
 insert into health(source,machine,computer,last_success,until_at,received_at)
 select source,'00000000-0000-0000-0000-000000000001','host',now(),now(),now()
 from unnest(array['apple','calls','signal','whatsapp','contacts','facebook',
- 'discord','strava-chrome','codex','claude-code','claude-web','chrome/Default','sensor','foreground']) source;
+ 'discord','strava-chrome','codex','claude-code','claude-web','chatgpt-web','chrome/Default','sensor','foreground']) source;
 insert into status(computer,source,latest_event) values ('host','foreground',now());
 insert into sensors(registry_id) values ('sensor');
 insert into mail_checks(day,accounts) values ((now() at time zone 'Pacific/Auckland' - interval '6 hours')::date-1,1);
