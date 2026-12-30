@@ -1,6 +1,12 @@
 # ChatGPT history spike
 
-## Decision
+## Account sync acceptance
+
+The [deployed collector](collector_setup.md#chatgpt-account-sync) runs separately from these read-only probes. On 30 December 2026 the live preview identified 87 relevant conversations among 422 listed entries. The first upload yielded 416 distinct timed user turns in 68 conversations since the 15 December cutoff. Two turns carried Project IDs, 390 had visible replies and 197 had no same-day Chrome visit. Both reconstruction and planner contained every timed ID once. The repeat run selected 12 chats and replayed 67 turns with unchanged totals.
+
+On 29 December both prior excerpts gained native timestamps. The account feed supplied 36 timed turns that day, including 35 replies. Across the reporting period, 48 legacy entries remained untimed. Keep coverage partial until reconciled. Absence of a Chrome visit cannot identify which client sent a message.
+
+## Initial probe decision
 
 Keep the current review partial. Browser text alone cannot date work reliably. Use native message times and IDs from a verified structured source. Keep the account inventory independent of browser visits so that app-only chats can enter the timeline. Compare a real account export with the existing review before changing ingestion. Keep automated jobs out of the human timeline. No new scheduled job or Neon writes are part of this spike.
 

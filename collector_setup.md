@@ -26,6 +26,19 @@ Compare each enrolled Chrome History database with its raw rows in `collector.sc
 
 Run [verify_web.sql](verify_web.sql) in Neon to check the merged timeline against reconstruction and planner events for each Auckland day. A mismatch means an ID is missing or repeated in at least one stage. Zero mismatches verifies delivery from the merged view onward. It cannot detect missing source history. Check a known remote visit and the service's own history separately.
 
+## ChatGPT account sync
+
+The Mac runs PQM ChatGPT in the user's normal Chrome. A Chrome alarm runs hourly while Chrome is running. Startup, installation and clicking the extension also start a run. The native host exits when the run ends. No ChatGPT tab or separate listener is required.
+
+1. Apply chatgpt_sync.sql after the chat review and proposal schemas. Apply integration_health.sql for the morning check. Run test_chatgpt_sync.sql as a single statement to verify enrichment, replay and planner input using a self-reverting fixture.
+2. Keep chatgpt_native.py and chatgpt_chrome beside the other collector sources. Register the native host with the collector Python environment using `python chatgpt_native.py --install`. The Mac installer also registers it.
+3. Check the signed-in account and enrolled Chrome Default profile. For a counts-only preview create an empty `chatgpt-preview` in the private PQM data directory. Load the chatgpt_chrome folder as an unpacked extension once. Preserve its manifest key so Chrome's native messaging origin stays stable. The first run requires at least two matching chat IDs in the account and synced Chrome history. Remove the preview marker after a successful preview and click PQM ChatGPT to ingest.
+4. Inspect `chatgpt-status.json` for progress and `collector.health` for source `chatgpt-web`. A completed upload means that selected conversations were processed. Verify the day separately. The account hash and acknowledged conversation versions live in `chatgpt-sync.json` under the private data directory. Reload the extension after worker code changes. A wrong-account error requires checking the active account.
+
+Chrome reads the active and archived listings in update order through the collection cutoff and pages through Projects. It passes only the selected branch's visible user and assistant text and metadata to the native host. Session credentials stay in the worker. The first run covers changes since 15 December 2026, then refetches changed chats and a rolling 48 hours of recently updated chats. A failed run leaves the previous checkpoint intact. PQM keeps original timestamps for Auckland days, screens sensitive text and preserves prior evidence on replay. It cannot recover deleted or temporary chats, unselected branches, unsupported non-text messages or inaccessible workspaces. Scheduled messages are filtered where identifiable. A reviewed purpose remains the authority for automation.
+
+The scheduling and inventory design draws on [chatgpt-sync](https://github.com/benthamite/chatgpt-sync). The web interface is undocumented and can change. Check account eligibility and [OpenAI's terms](https://openai.com/policies/terms-of-use/) before deploying. The consumer terms restrict automated extraction.
+
 ## Linux quick start
 
 Use Python 3.12 or newer with IANA timezone data. From the checkout run
