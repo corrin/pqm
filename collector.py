@@ -1,5 +1,5 @@
 """Read only enrolled sources. A successful scan acknowledges the complete window."""
-from hashlib import sha256
+from chrome_devices import devices, local_origins, origin_id
 import json
 import os
 import shutil
@@ -110,10 +110,23 @@ def conversation(url):
     return None
 
 
-def visits(path, end, owner, *, monitor_only=False):
+def check_owner(path, owner):
     info = read(path.parent.parent/'Local State')['profile']['info_cache'][path.parent.name]
     if not owner or info.get('gaia_id') != owner:
         raise PermissionError('profile owner mismatch')
+
+
+def register_chrome(writer, path, owner, monitor):
+    check_owner(path, owner)
+    local = local_origins(path.parent)
+    clients = devices(path.parent) if monitor else {}
+    neon_row(writer.client, writer.key,
+             'select collector.register_chrome($1,$2,array(select jsonb_array_elements_text($3::jsonb)),$4::jsonb)',
+             [writer.machine,'chrome/'+path.parent.name,json.dumps(local),json.dumps(clients)])
+
+
+def visits(path, end, owner, *, monitor_only=False):
+    check_owner(path, owner)
     query = """select v.id, v.visit_time, u.id, u.url, v.visit_duration,
                a.total_foreground_duration, v.originator_cache_guid, v.originator_visit_id, u.title,
                (select json_group_array(distinct term) from keyword_search_terms where url_id=u.id)
@@ -124,7 +137,7 @@ def visits(path, end, owner, *, monitor_only=False):
         if bool(origin) != monitor_only:
             continue
         if origin:
-            device = sha256(origin.encode()).hexdigest()[:24]
+            device = origin_id(origin)
             key = f"sync:{device}:{original_id or 'unknown-'+str(key)}"
         try:
             u = urlsplit(url)
@@ -299,6 +312,7 @@ def main():
             run(collect, w, prefs['home'], end, run)
         root = chrome_root()
         for profile, owner in prefs.get('profiles',{}).items():
+            run(register_chrome, w, root/profile/'History', owner, monitor)
             run(w.scan, 'chrome/'+profile, 'Chrome '+profile, 'screen',
                 visits(root/profile/'History', end, owner, monitor_only=monitor), START, end)
         if MAC:

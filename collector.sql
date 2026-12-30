@@ -63,19 +63,42 @@ create table if not exists collector.screen (
 alter table collector.screen add column if not exists title text, add column if not exists withheld text,
  add column if not exists search_terms jsonb;
 create table if not exists collector.monitors (machine uuid primary key);
+create table if not exists collector.chrome_devices (
+ origin text primary key check(origin ~ '^[0-9a-f]{24}$'),
+ machine uuid, source text, name text, os text, form text
+);
+create or replace function collector.register_chrome(m uuid,s text,local_ids text[],devices jsonb)
+returns void language plpgsql security definer set search_path=pg_catalog as $$
+begin
+ if s not like 'chrome/%' then raise exception 'Expected Chrome profile'; end if;
+ insert into collector.chrome_devices(origin,machine,source)
+ select distinct id,m,s from unnest(local_ids) id
+ on conflict(origin) do update set machine=m,source=s;
+ insert into collector.chrome_devices(origin,name,os,form)
+ select key,nullif(value->>0,''),nullif(value->>1,''),nullif(value->>2,'')
+ from jsonb_each(devices)
+ on conflict(origin) do update set name=excluded.name,os=excluded.os,form=excluded.form;
+end $$;
+revoke all on function collector.register_chrome(uuid,text,text[],jsonb) from public;
+grant execute on function collector.register_chrome(uuid,text,text[],jsonb) to chat_writer;
 create index if not exists screen_visit_match on collector.screen(at,event_id,app)
  where source like 'chrome/%';
 create or replace view collector.user_screen as
 select s.machine,
- case when s.event_id like 'sync:%' then 'Chrome Sync '||split_part(s.event_id,':',2) else s.computer end as computer,
+ case when s.event_id like 'sync:%' then
+ coalesce(nullif(concat_ws(' / ',device.name,device.os,device.form),''),'Chrome Sync '||split_part(s.event_id,':',2))
+ else s.computer end as computer,
  s.source,s.label,s.event_id,s.at,s.app_id,s.app,s.end_at,s.open_us,s.foreground_us,
  s.chat_tool,s.chat_uuid,s.received_at,s.title,s.withheld,s.search_terms
 from collector.screen s
+left join collector.chrome_devices device on s.event_id like 'sync:%'
+ and device.origin=split_part(s.event_id,':',2)
 where not exists (select from collector.monitors m where m.machine=s.machine)
    or (s.source like 'chrome/%' and s.event_id like 'sync:%'
+       and not exists (select from collector.monitors m where m.machine=device.machine)
        and not exists (
          select from collector.screen d
-         where d.source like 'chrome/%' and d.at=s.at and d.app=s.app
+         where d.machine=device.machine and d.source=device.source and d.at=s.at
            and d.event_id=split_part(s.event_id,':',3)
            and not exists (select from collector.monitors m where m.machine=d.machine)
        ));

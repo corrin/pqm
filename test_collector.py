@@ -18,6 +18,27 @@ from workouts import workouts
 
 
 class Collection(unittest.TestCase):
+    def test_chrome_device_registration(self):
+        from collector import register_chrome
+        from chrome_devices import origin_id
+        with tempfile.TemporaryDirectory() as tmp:
+            profile=Path(tmp)/'Default'
+            profile.mkdir()
+            (profile.parent/'Local State').write_text(json.dumps(
+                {'profile':{'info_cache':{'Default':{'gaia_id':'mine'}}}}))
+            (profile/'Preferences').write_text(json.dumps({'sync':{
+                'local_device_guids_with_timestamp':[{'cache_guid':'local-guid'}]}}))
+            writer=Mock()
+            labels={origin_id('remote-guid'):['iPhone','iOS','phone']}
+            with patch('collector.devices',return_value=labels) as devices, patch('collector.neon_row') as send:
+                with self.assertRaises(PermissionError):
+                    register_chrome(writer,profile/'History','other',True)
+                register_chrome(writer,profile/'History','mine',False)
+                devices.assert_not_called()
+                self.assertEqual(send.call_args.args[-1][2:],[json.dumps([origin_id('local-guid')]),'{}'])
+                register_chrome(writer,profile/'History','mine',True)
+                self.assertEqual(json.loads(send.call_args.args[-1][-1]),labels)
+
     def test_scheduled_upload_without_another_prompt(self):
         import chatlog
         from collector import check_hooks

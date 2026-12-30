@@ -8,6 +8,10 @@ continues to run `collector.py` and `foreground.py` directly.
 
 ## Dedicated monitor
 
+Install Snappy development headers on the monitor (`brew install snappy` on macOS or `libsnappy-dev` on Debian). Install `dfindexeddb==20260210` and `protobuf==7.37.1` into the supervisor's Python environment. With Homebrew, set `CPLUS_INCLUDE_PATH="$(brew --prefix)/include"` and `LIBRARY_PATH="$(brew --prefix)/lib"` for the pip install. Workstations only need the standard library for Chrome device registration.
+
+Deploy the tables and registration function in collector.sql before switching the user_screen view. Run the collector on each workstation and the monitor to populate collector.chrome_devices before enabling device-based matching on an existing installation. Each hourly job refreshes the mappings. The monitor reads Chrome's DeviceInfo records without opening another browser or locking the database. Keep history sync enabled on each device. Missing device names leave the visit under its hashed origin until Chrome supplies the mapping.
+
 Set `"monitor_only": true` in the server's private collector.json and omit foreground from its jobs. Keep the existing enrolled Google account and ordinary Chrome profile. Register its collector-id once in `collector.monitors(machine)` after applying collector.sql. Keep this ID across deployments. Leave monitor_only unset on workstations. Use one sync reader per account.
 
 The monitor scans synced visits, while workstations send their own local visits. Check `collector.health` for scan attempts and `collector.user_screen` for merged user evidence. A fresh scan can read stale sync data. Compare known remote activity before declaring coverage. Check that the server's local visits and app samples are absent. Verify the full events array in day_input because its visits summary groups visits by site and minute.

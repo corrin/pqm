@@ -8,6 +8,8 @@ For every source, compare a known phone event and a known desktop event where su
 
 ### 30 December cross-device audit
 
+* Device attribution replay matched 6,461 unique visits across 16 Auckland days. All 90 iPhone visits carried the phone label in both reconstruction and planner events. Of 4,020 synced visits, 3,102 matched the originating workstation. The remaining 918 included 17 visits with no matching Chrome device name. The checks establish delivery of recorded visits. They cannot measure phone visits that never synced.
+
 * Chrome history from 15 through 30 December yielded 6,409 distinct visits. [verify_web.sql](verify_web.sql) found each ID once in reconstruction and once in planner events. Six visits arrived via sync before Windows uploaded them. The Auckland day held 125 distinct visits both before and after that upload.
 * In the initial comparison, Windows Default had 2,327 HTTP(S) visits missing from the Mac's synced history. All reached Neon via the workstation. Chrome Sync alone leaves gaps. No browser records were available for 18 December. Device use that day is unknown.
 * Claude Recents showed two ordinary chats and three scheduled entries today. One chat contained the automated review. All three personal prompt texts in the other matched the stored turns after scrolling to load the earliest turn and normalising punctuation and spacing. Three distinct message IDs reached planner events and all three had replies in reconstruction. Phone-only, Project and Duet coverage remain unverified.
