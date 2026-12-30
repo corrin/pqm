@@ -21,7 +21,7 @@ class ClaudeReview(unittest.TestCase):
     def test_only_new_window_closed_even_on_failure(self):
         ax, chrome, lock = MagicMock(), MagicMock(), MagicMock()
         area = dict(AXRole='AXWebArea',AXURL=mac.SETTINGS)
-        old, new = [dict(AXCloseButton=name, AXChildren=[area,dict(AXSubrole='AXTabButton')])
+        old, new = [dict(AXRole='AXWindow',AXCloseButton=name, AXChildren=[area,dict(AXSubrole='AXTabButton')])
                     for name in ('old','new')]
         windows = [old]
         ax.AXUIElementCreateApplication.return_value = dict(AXWindows=windows)
@@ -41,6 +41,11 @@ class ClaudeReview(unittest.TestCase):
             new['AXChildren'].append(dict(AXSubrole='AXTabButton'))
             with self.assertRaisesRegex(export.ExportError,'ClaudeWindowChanged'):
                 mac.close_window(new,dict.get,ax.AXUIElementPerformAction)
+            windows[:] = [dict(AXRole='AXApplication')]
+            with self.assertRaisesRegex(export.ExportError,'ClaudeWindowsUnavailable'):
+                with mac.task_window():
+                    self.fail('inaccessible windows')
+            launch.assert_called_once()
 
     def test_draft_check_cannot_submit(self):
         area = dict(AXRole='AXWebArea', AXURL='https://claude.ai/new', AXChildren=[

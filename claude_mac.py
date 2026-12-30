@@ -207,6 +207,8 @@ def task_window(url=SETTINGS):
         return app
     app = running()
     old = list(attr(app,"AXWindows") or []) if app else []
+    if any(attr(window,"AXRole") != "AXWindow" for window in old):
+        raise ExportError("ClaudeWindowsUnavailable")
     subprocess.run(["open","-na","Google Chrome","--args",
                     "--new-window",url],check=True)
     app = app or wait_for(running)
