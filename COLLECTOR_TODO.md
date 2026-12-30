@@ -20,21 +20,21 @@ Run the ordinary collection path now for each row. Mark each cell with a dated p
 
 | Input | Normal | Desktop locked | Collector restarted | Reboot then login |
 |---|---|---|---|---|
-| Claude Web | Partial, 1 item. Full history unverified. | — | — | — |
+| Claude Web | Partial, 1 item. Export contains 3 candidate turns. | — | 30 Dec Composer check passed. History still partial. | — |
 | ChatGPT | Partial, 2 items. Full history unverified. | — | — | — |
 | Strava | 452 listed, 2 since cutoff. Both dates and durations matched. None on 29 Dec. | — | — | — |
-| WeChat | Scheduled worker lacks Accessibility. | — | — | — |
+| WeChat | Conversation list visible, message history inaccessible. | — | 30 Dec Accessibility granted, only conversation list visible. | — |
 | Discord export | Archive missing. | — | — | — |
 | Claude Code | 5 prompts and 5 outcomes. Local source files unavailable for comparison. | — | — | — |
 | Codex | 516 prompts and 234 outcomes. Local parser returned 470 prompts. Unresolved discrepancy. | — | — | — |
 | Chrome, all enrolled profiles | 518 visit IDs matched across five enrolled profiles. | — | — | — |
 | Gmail, all enrolled accounts | 110 + 3 message IDs and timestamps matched. | — | — | — |
-| SMS / iMessage / RCS | 12 SMS IDs matched. No iMessage or RCS in the local day. | — | Scheduled Python worker denied access on 30 Dec. | — |
-| Phone | 4 call IDs, directions, durations and contact labels matched. | — | Scheduled Python worker denied access on 30 Dec. | — |
-| WhatsApp | 0 eligible records locally and in PQM. Linked phone unverified. | — | — | — |
+| SMS / iMessage / RCS | 12 SMS IDs matched. No iMessage or RCS in the local day. | — | 30 Dec passed after Full Disk Access approval and restart. | — |
+| Phone | 4 call IDs, directions, durations and contact labels matched. | — | 30 Dec passed after Full Disk Access approval and restart. | — |
+| WhatsApp | 0 eligible records locally and in PQM. Linked phone unverified. | — | 30 Dec Desktop read passed. | — |
 | Facebook Messenger | No live feed. Pending queue empty. | — | — | — |
 | Signal | 43 stored records. Reader inactive. Coverage unverified. | — | — | — |
-| Contacts | 4 of 4 call labels matched. | — | Scheduled Python worker denied access on 30 Dec. | — |
+| Contacts | 4 of 4 call labels matched. | — | 30 Dec passed after Full Disk Access approval and restart. | — |
 | Home Assistant, all enrolled sensors | All 6 sources matched, 80 observation timestamps. | — | — | — |
 | Windows foreground | 575 Windows and 26 Mac span IDs matched. | — | — | — |
 

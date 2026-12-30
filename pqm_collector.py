@@ -232,8 +232,8 @@ def main():
         except Exception as exc:
             error = type(exc).__name__
         with httpx.Client(timeout=30,trust_env=False) as client:
-            Writer(client).send("wechat","WeChat","scan",[None,datetime.now(UTC).isoformat(),0,error])
-        return result
+            Writer(client).send("wechat","WeChat","scan",[None,datetime.now(UTC).isoformat(),None,error])
+        return result or int(bool(error))
     elif name == "check":
         enabled = jobs()
         if "foreground" in enabled:

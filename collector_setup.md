@@ -79,6 +79,19 @@ of the sources expected by the whole deployment.
 
 ## Morning report
 
+The first line names each problem and its reason. Inspect the current reporting
+day with `select * from collector.integration_status order by label`.
+`stored` counts records for that Auckland day. A failed, missing, stale or
+partial check leaves coverage unknown even if records exist. `checked_empty`
+means the scan found no stored records within its scope. For example, the
+WhatsApp check covers the linked desktop database. A hook check only
+confirms that the hook is available. Contacts have no daily event count.
+
+WeChat checks accessibility controls. Seeing the conversation list alone
+cannot confirm message delivery. An inactive reader should report
+`NoLiveFeed` when retired. To retire a single Chrome directory, record its
+machine UUID and source in `collector.retired_profiles`. Preserve the scans.
+
 Apply `integration_health.sql` to the deployment database. An empty
 `collector.unused_sources` keeps all checks enabled. Only exclude a source
 if nobody in this deployment collects it. For example, an installation

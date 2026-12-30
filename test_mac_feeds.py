@@ -15,6 +15,23 @@ from local_imports import discord, whatsapp
 
 
 class Feeds(unittest.TestCase):
+    def test_wechat_probe_never_certifies_an_empty_inbox(self):
+        import sys
+        from unittest.mock import MagicMock
+        with patch.dict(sys.modules,AppKit=MagicMock(),ApplicationServices=MagicMock()):
+            import wechat
+            with patch.object(wechat,"AXIsProcessTrustedWithOptions",return_value=True), \
+                    patch.object(wechat,"publish"), patch.object(wechat,"inspect") as inspect:
+                for lists,bubbles,truncated,result in [
+                    ([],0,False,"WeChatMessageViewUnavailable"),
+                    (["session_list"],0,False,"WeChatConversationListOnly"),
+                    (["chat_message_list"],0,False,"WeChatHistoryUnverified"),
+                    (["chat_message_list"],0,True,"WeChatInspectionIncomplete"),
+                    (["chat_message_list"],1,False,"WeChatMessageIDsUnavailable")]:
+                    inspect.return_value = dict(state="Inspected",lists=lists,
+                                                counts=dict(bubble=bubbles),truncated=truncated)
+                    self.assertEqual(wechat.check(),result)
+
     def setUp(self):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)

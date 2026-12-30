@@ -76,4 +76,12 @@ def check(prompt=False):
     publish(info)
     if info["state"] != "Inspected":
         return info["state"]
-    return "NoMessageIdentifiers" if info["counts"].get("bubble") else "NoMessageRows"
+    if info["counts"].get("bubble"):
+        return "WeChatMessageIDsUnavailable"
+    if info["truncated"]:
+        return "WeChatInspectionIncomplete"
+    if "chat_message_list" in info["lists"]:
+        return "WeChatHistoryUnverified"
+    if "session_list" in info["lists"]:
+        return "WeChatConversationListOnly"
+    return "WeChatMessageViewUnavailable"
