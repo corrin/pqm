@@ -2,8 +2,11 @@
 <meta charset="utf-8">
 <title>PQM Messenger check</title>
 <h1>Messenger availability</h1>
-<p>Latest check for each desktop state. Link counts only measure visible inbox links. No message history is imported.</p>
+<p>Latest sync for each desktop state. Pending messages remain queued for verification.</p>
 <pre id="results"></pre>
+<button id="replay">Verify a previously sent message without uploading</button>
+<button id="incoming">Verify a previously received message without uploading</button>
+<pre id="verification"></pre>
 <h2>Visible message check</h2>
 <p>Choose the site with an already open conversation. The check compares visible labels with local message metadata. It never selects a chat or saves message text.</p>
 <button id="facebook">Check Facebook messages</button>

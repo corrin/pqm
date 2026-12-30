@@ -1,12 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {withWindow, probe, inbox} = require('./pqm_chrome/worker.js');
+const {withWindow, sync} = require('./pqm_chrome/worker.js');
+const {selectReadChat,renderedThread}=require('./pqm_chrome/sync.js');
 const {visibleMessages,earlierMessages} = require('./pqm_chrome/content.js');
 
 test('visible check targets only the selected site and refuses multiple tabs',async ()=>{
   const fs = require('node:fs');
   const vm = require('node:vm');
-  const controls = {'#facebook':{},'#messenger':{},'#earlier':{},'#results':{},'#coverage':{}};
+  const controls = {'#facebook':{},'#messenger':{},'#earlier':{},'#results':{},'#coverage':{},'#replay':{},'#incoming':{}};
   const queries=[], checked=[];
   const chrome = {
     storage:{onChanged:{addListener(){}},local:{get:async()=>({})}},
@@ -126,58 +127,22 @@ function fixture() {
   return {api,tabs,session,local};
 }
 
-test('locked check opens only the Messenger menu and saves aggregate counts',async ()=>{
-  const {api,tabs,session,local}=fixture();
-  let clicks=0;
-  const control = visible=>({
-    closest(selector){return selector.includes('button') ? this : null;},
-    checkVisibility:()=>visible,getAttribute:()=>null,
-    click:()=>{assert.ok(visible);clicks++;}
-  });
-  global.location=new URL('https://www.facebook.com/');
-  global.document={
-    querySelector:()=>null,
-    querySelectorAll:q=>q.startsWith('button,') ? [] : q.startsWith('a[') ?
-      ['/messages/t/123','/messages/t/123/?x','/messages/e2ee/t/456','/messages/requests/']
-        .map(path=>({href:location.origin+path})) :
-      [control(false),control(true)]
-  };
-  await probe(api);
-  assert.equal(clicks,1);
-  assert.equal(local.locked.links,2);
-  assert.equal(local.locked.encryptedLinks,1);
-  assert.equal(local.locked.endDesktop,'locked');
-  assert.deepEqual(Object.keys(local.locked).sort(),['desktop','encryptedLinks','endDesktop','finished','links','started','state']);
-  assert.deepEqual(session,{});
-  assert.deepEqual(tabs,[{id:1,windowId:1}]);
+test('unread or ambiguous conversations are never opened',async ()=>{
+  global.location=new URL('https://www.messenger.com/');
+  const link={origin:location.origin,pathname:'/e2ee/t/123/',innerText:'Friend\nUnread',
+    closest:()=>null,checkVisibility:()=>true,querySelectorAll:()=>[],click:()=>assert.fail()};
+  global.document={querySelectorAll:()=>[link]};
+  assert.equal((await selectReadChat('Friend')).state,'Unread');
+  global.document.querySelectorAll=()=>[link,{...link,pathname:'/t/234/'}];
+  assert.equal((await selectReadChat('Friend')).state,'UnknownPeer');
 });
 
-test('a PIN prompt takes precedence over visible conversation links',async ()=>{
-  global.location=new URL('https://www.facebook.com/');
-  global.document={
-    querySelector:q=>q.startsWith('[role="dialog"]') ? global.document : null,
-    querySelectorAll:q=>q.startsWith('button,') ? [{textContent:'Forgot PIN?'}] :
-      [{href:'https://www.facebook.com/messages/e2ee/t/123'}]
-  };
-  assert.deepEqual(await inbox(),{state:'RestorePrompt',links:1,encryptedLinks:1});
-});
-
-test('a login screen or thread redirect never triggers a click',async ()=>{
-  global.location=new URL('https://www.facebook.com/login');
-  global.document={querySelector:()=>null};
-  assert.equal((await inbox()).state,'SignIn');
-  global.location=new URL('https://www.facebook.com/messages/t/123');
-  assert.equal((await inbox()).state,'UnexpectedPage');
-});
-
-test('a throttled background page reports missing navigation before window timeout',async t=>{
-  let now=0;
-  t.mock.method(Date,'now',()=>now);
-  t.mock.method(global,'setTimeout',fn=>{now+=1000;fn();});
-  global.location=new URL('https://www.facebook.com/');
-  global.document={querySelector:()=>null,querySelectorAll:()=>[]};
-  assert.equal((await inbox()).state,'NavigationUnavailable');
-  assert.equal(now,11000);
+test('message capture refuses redirected pages and requires labelled text',()=>{
+  global.location=new URL('https://www.messenger.com/e2ee/t/123/');
+  global.document={querySelectorAll:()=>[{getAttribute:()=> 'Message sent Friday 7:12 by You: Test',
+    closest:()=>null,checkVisibility:()=>true}]};
+  assert.equal(renderedThread('/t/234').state,'WrongPage');
+  assert.deepEqual(renderedThread('/e2ee/t/123').messages,[{author:'You',clock:'07:12',text:'Test'}]);
 });
 
 test('failure and timeout leave other tabs alone',async ()=>{
@@ -197,13 +162,33 @@ test('a windowless start records the report before closing the last tab',async (
   const remove=api.tabs.remove;
   let saved=false;
   api.tabs.remove=async id=>{
-    saved=local.locked?.state==='ThreadLinksVisible';
+    saved=local.locked?.state==='Synced';
     await remove(id);
   };
-  api.scripting.executeScript=async ()=>[{result:{state:'ThreadLinksVisible',links:2}}];
-  await probe(api);
+  global.snapshotIndex=()=>({groups:[],account:'1'});
+  api.runtime={sendNativeMessage:async (_,msg)=>msg.kind==='plan'?{jobs:[]}:{recent:2,added:0,pending:0}};
+  await sync(api);
   assert.ok(saved);
   assert.equal(tabs.length,0);
+});
+
+test('an unread chat reaches the native host as pending without opening it',async ()=>{
+  const {api,tabs,local}=fixture();
+  global.snapshotIndex=()=>({groups:[[['7',1000]]],account:'1'});
+  global.selectReadChat=()=>({state:'Unread'});
+  const calls=[];
+  api.runtime={sendNativeMessage:async (host,msg)=>{
+    assert.equal(host,'nz.pqm.messenger');
+    calls.push(msg.kind);
+    if (msg.kind==='plan') return {jobs:[{chat:'2',peer:'Friend',need:2}]};
+    assert.deepEqual(msg.captures,{'2':{state:'Unread'}});
+    return {recent:1,added:0,pending:1,error:'Unread'};
+  }};
+  await sync(api);
+  assert.deepEqual(calls,['plan','finish']);
+  assert.equal(local.locked.state,'Unread');
+  assert.equal(local.locked.pending,1);
+  assert.equal(tabs.length,1);
 });
 
 test('reclaims interrupted job and keeps concurrent jobs separate',async ()=>{

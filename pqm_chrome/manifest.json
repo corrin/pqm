@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "PQM Collector",
-  "description": "Check Messenger inbox availability in the current Chrome session.",
-  "version": "0.1.0",
-  "permissions": ["alarms", "background", "idle", "scripting", "storage"],
+  "description": "Sync Messenger messages with PQM using the signed-in Chrome session.",
+  "version": "1.0.0",
+  "permissions": ["alarms", "background", "idle", "scripting", "storage", "nativeMessaging"],
   "host_permissions": ["https://www.facebook.com/*", "https://www.messenger.com/*"],
   "background": {"service_worker": "worker.js"},
-  "action": {"default_title": "Check Messenger availability"},
+  "action": {"default_title": "Sync Messenger with PQM"},
   "options_page": "report.html"
 }

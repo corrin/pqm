@@ -3,11 +3,17 @@ async function display() {
   document.querySelector('#results').textContent = Object.values(reports)
     .sort((a,b)=>b.started-a.started)
     .map(r=>[new Date(r.started).toLocaleString(),r.desktop+' → '+r.endDesktop,r.state,
-      r.links ? r.links+' links ('+r.encryptedLinks+' encrypted paths)' : ''].join('  '))
+      r.recent===undefined ? '' : r.recent+' in window, '+r.added+' added, '+r.pending+' pending'].join('  '))
     .join('\n') || 'Awaiting first check';
 }
 chrome.storage.onChanged.addListener(display);
 display();
+for (const kind of ['replay','incoming']) document.querySelector('#'+kind).onclick = async () => {
+  const output=document.querySelector('#verification');
+  output.textContent='Checking a previously collected message';
+  const result=await chrome.runtime.sendMessage(kind);
+  output.textContent=JSON.stringify(result);
+};
 
 async function inspectSite(site, func=visibleMessages) {
   const output = document.querySelector('#coverage');

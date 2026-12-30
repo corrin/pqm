@@ -13,7 +13,7 @@ from pqm_runtime import private_dir
 
 
 NZ = ZoneInfo("Pacific/Auckland")
-JOBS = ("display","foreground","facebook","activity","imports","collector","claude")
+JOBS = ("display","foreground","activity","imports","collector","claude")
 MAC_ONLY = {"display","activity"}
 
 
@@ -25,10 +25,9 @@ def jobs():
     if selected is None:
         if MAC:
             return tuple(job for job in available if
-                         (job != "display" or getattr(sys,"frozen",False) or (ROOT/"pqm-display").exists())
-                         and (job != "facebook" or (ROOT/"facebook-pending.db").exists()))
+                         (job != "display" or getattr(sys,"frozen",False) or (ROOT/"pqm-display").exists()))
         selected = ["collector"]
-        for name, marker in (("claude","claude-export.json"),("facebook","facebook-pending.db"),
+        for name, marker in (("claude","claude-export.json"),
                              ("imports","discord.zip"),):
             if (ROOT/marker).is_file():
                 selected.append(name)
@@ -51,14 +50,14 @@ def child_command(name):
 
 
 def window(name, now):
-    minutes, offset = {"activity":(10,5),"imports":(30,5),"collector":(60,25),"facebook":(60,30)}[name]
+    minutes, offset = {"activity":(10,5),"imports":(30,5),"collector":(60,25)}[name]
     return int((now.timestamp()/60-offset)//minutes)
 
 
 def retry_delay(name, now):
     if name == "claude":
         return 300 if now.astimezone(NZ).hour == 5 else 900
-    if name in ("imports","facebook"):
+    if name == "imports":
         return 300 if now.astimezone(NZ).hour == 5 else None
     return 300
 
@@ -119,7 +118,7 @@ def supervise(enabled,children):
         for name in enabled:
             proc = children.get(name)
             if proc and proc.poll() is None:
-                if name in ("activity","imports","collector","facebook","claude") and time.monotonic()-proc.started > 900:
+                if name in ("activity","imports","collector","claude") and time.monotonic()-proc.started > 900:
                     proc.kill()
                 continue
             if proc:
@@ -221,9 +220,6 @@ def main():
     elif name == "collector":
         import collector
         return collector.main()
-    elif name == "facebook":
-        import facebook_feed
-        return facebook_feed.main()
     elif name == "imports":
         import local_imports
         result = local_imports.main()

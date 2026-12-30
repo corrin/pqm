@@ -2,12 +2,11 @@
 import json
 import sqlite3
 from contextlib import closing
-from datetime import UTC, datetime
 
 import httpx
 
 from activity import send
-from collector import ROOT, Writer
+from collector import ROOT
 from pqm_runtime import config
 
 
@@ -26,7 +25,9 @@ def main():
     if not queue.is_file():
         return 0
     with closing(sqlite3.connect(queue)) as db, httpx.Client(timeout=45,trust_env=False) as client:
-        count = flush(db,client,config())
-        Writer(client).send("facebook","Messenger","scan",
-                            [None,datetime.now(UTC).isoformat(),count,"NoLiveFeed"])
+        flush(db,client,config())
     return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

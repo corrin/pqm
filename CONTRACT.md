@@ -115,7 +115,7 @@ One supervisor runs under local.pqm.collector. Check service.log for exits, runs
 * The supervisor checks every ten minutes at :05, :15 and so on. It retries failed sources and requests a morning refresh between 05:10 and 05:45. Apple covers iMessage, SMS and RCS.
 * **imports** runs at :05 and :35. WhatsApp Desktop needs a linked phone and a locally synced ChatStorage.sqlite. The read-only query imports direct and group message metadata for recognised message types. It skips unknown types and broadcasts. It rechecks four days and replays from 15 December at 05:05 and 05:35. A local scan does not establish that the phone has synced.
 * **Discord** reads only the owner's sent messages from a personal Discord data package at ~/.pqm-activity/discord.zip. Include Account and Messages. Replacing the file triggers a replay. The ZIP timestamp bounds the import, and Discord may have prepared the export earlier. There is no live incoming DM feed. Never treat export coverage as a continuous connection.
-* **facebook** retries messages in the existing private queue. No live Messenger reader is active. Treat coverage as incomplete.
+* **facebook** uses the ordinary Chrome session at Messenger.com hourly. It reconciles 48 hours of indexed messages against enrolled direct chats, extends the window across outages and retries pending IDs. Unread or unverified messages remain pending. Success covers the visible web index only. Message identity includes the account, chat and native message ID.
 
 ### Closed lid
 

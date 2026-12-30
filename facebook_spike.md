@@ -1,4 +1,32 @@
-# Personal Facebook Messenger feasibility
+# Personal Facebook Messenger
+
+## Hourly collection on 31 December 2026
+
+The Mac uses [the enrolled Chrome extension](collector_setup.md#personal-messenger)
+at Messenger.com. It checks the native index at startup and hourly. The
+48-hour window extends back to the last completed scan after downtime.
+Unresolved IDs stay pending. An indexed thread needs known message IDs,
+a unique read chat and an ordered sequence matching an earlier message.
+The reader checks the full minute containing the first missing message and
+scrolls up to four times to find the overlap. A rejected match leaves the
+message pending. The health check becomes stale after 90 minutes.
+
+The secure storage ZIP contained 59 IDs. Ten predated the 15 December
+cutoff. Of the 49 in scope, 43 matched stored rows and six were added.
+Three existing messages absent from the ZIP were preserved. Replaying the
+six added zero rows. [Verification](verify_facebook.sql) found all 52 once
+in both daily inputs. The live index matched 45 known records, seven in
+the last 48 hours, across an enrolment of four direct chats. Zero pending
+means no unresolved IDs in the scan. History missing from the index is
+invisible to this check.
+
+Incoming and outgoing replays each withheld one known message in memory
+and recovered its text and direction against the indexed timestamp.
+Both checks preserved the initial Chrome windows. A fresh phone-originated
+message during a locked hourly scan remains unverified. New threads without
+known IDs, groups and unsupported content need separate verification.
+
+## Feasibility notes
 
 ## Standalone Messenger
 
@@ -11,7 +39,7 @@ Do not assume a restored session on one origin restores the other.
 The extension options offer independent checks for Facebook and Messenger.com.
 Select the site with exactly one open tab showing an already read conversation.
 The checks use the selected origin's own message index and report counts only.
-The scheduled availability probe continues to target Facebook home.
+The hourly scan targets Messenger.com.
 
 ### Live comparison after restoring Messenger.com
 
@@ -110,7 +138,7 @@ read conversation. In PQM Collector extension options select **Check Facebook
 messages**. The action runs only on request, reads the visible labels and
 the single matching message store, and returns aggregate counts to the
 options page. An absent or ambiguous database is reported separately. The
-scheduled inbox check never selects a thread.
+manual inspection reads the selected thread.
 
 Verify a phone-only send and locked delivery independently before enabling
 the daily job.
@@ -136,7 +164,7 @@ the two-minute alarm started after 120.067 seconds without intervention.
 The window count went from zero to one to zero. The extension saved 11
 encrypted links before closing. The variation from 14 visible links on the
 first check rules out using that list as a completeness measure. Repeat while
-locked and after restart. This is a one-shot alarm for the spike.
+locked and after restart. This test used a one-shot alarm.
 
 ## Before Messenger restoration
 
@@ -160,7 +188,7 @@ Facebook profile views and searches belong to separate browsing evidence.
 ## Evidence
 
 * The configured Mac jobs omit Facebook. `facebook_feed.py` drains an existing
-  queue and reports `NoLiveFeed`. The queue contained zero pending items.
+  queue on manual invocation. The queue contained zero pending items.
   Activity for the day remains unknown from that check.
 * Neon held 46 messages across four conversations on 22–30 December Auckland
   time. There were 29 received and 17 sent, with 41 bodies. The latest was
@@ -192,42 +220,11 @@ extension deliveries during that lock. The Accessibility failure leaves the
 cause of the window lookup problem unresolved. Test Messenger from Chrome
 itself while locked, with no dependency on an unlocked desktop.
 
-### Run the availability probe
+### Remaining checks
 
-Use Chrome's Extensions page in the normal Mac session. Choose Load unpacked
-and select `~/.pqm-activity/collector/pqm_chrome`. The PQM Collector extension
-runs on installation, again after a two-minute alarm and on toolbar click.
-Lock the desktop between checks. Open Extension options to compare desktop
-state at the start and finish with visible thread-link counts. The badge
-shows a count or an exclamation mark for a prompt or inconclusive check. Results stay
-in local extension storage. The probe has no Neon writer or hourly schedule.
-
-The probe opens an unfocused popup at Facebook home, checks the Messenger
-menu and removes its own tab. It never follows a thread link. A positive
-count establishes link visibility only. The English control labels, rendered
-link format and preservation of unread state still need live verification.
-Run `node --test test_pqm_chrome.cjs` for simulated Chrome and page checks.
-
-### Acceptance checks
-
-1. Use the regular Chrome session to inspect the Messenger list without
-   selecting unread conversations. Check account identity, latest thread times,
-   unread counts, pagination and any restore prompt. Repeat with the screen
-   locked. Stop if navigation automatically selects an unread conversation.
-2. Compare a previously read conversation with known phone and desktop
-   messages. Require stable message and conversation IDs, author, direction,
-   actual send time, body or attachment type and group participants. Determine
-   whether history can be read without changing read receipts. List previews
-   alone lose intermediate messages and task evidence.
-3. Compare with personal exports. [Chat Archive](https://github.com/Meowwy/chat-archive)
-   handles classic and encrypted exports separately. [Chatalysis users](https://github.com/stepva/chatalysis/issues/104)
-   report missing recent chats from Accounts Center alone. No local export
-   was available for comparison. Measure availability, native IDs and whether
-   a fresh export can finish unattended before relying on it for daily use.
-   [Meta's Page conversations endpoint](https://developers.facebook.com/docs/graph-api/reference/page/conversations/)
-   targets Page inboxes.
-4. Test an offline interval, delayed arrival across Auckland midnight, a
-   restart, a quiet day and two overlapping reads. Reconcile every known ID
-   in both day inputs before the 06:00 planner. Preserve unread state.
-   Distinguish sign-in required, history unavailable, partial pagination and
-   a complete scan with zero activity. Keep the job disabled until verified.
+Verify an hourly scan while the Mac is locked. Compare a fresh phone event
+with its native ID, author, body, time and both Auckland day inputs. Check
+unread state before opening on the phone and confirm the next scan collects
+the message after it is read. Repeat across downtime and an Auckland date
+boundary. Compare with a fresh export to measure gaps in the web index.
+Run `node --test test_pqm_chrome.cjs` for simulated browser checks.

@@ -25,7 +25,7 @@ with bounds as (
 ), required(source,label,minutes) as (
  values ('apple','SMS / iMessage / RCS',90), ('calls','Phone',90),
  ('signal','Signal',90), ('whatsapp','WhatsApp',60), ('contacts','Contacts',90),
- ('facebook','Facebook Messenger',15), ('wechat','WeChat',60),
+ ('facebook','Facebook Messenger',90), ('wechat','WeChat',60),
  ('discord','Discord export',1440), ('codex','Codex',1440),
  ('chatgpt','ChatGPT',90),
  ('claude-code','Claude Code',1440), ('claude-web','Claude Web',1500),
@@ -76,6 +76,10 @@ with bounds as (
   when 'WhatsAppDatabaseMissing' then 'desktop database missing'
   when 'PermissionError' then 'access denied'
   when 'OperationalError' then 'database read failed'
+  when 'Unread' then 'unread Messenger chats deferred'
+  when 'UnmappedHistory' then 'Messenger history lacks a verified chat match'
+  when 'UnverifiedSequence' then 'Messenger message order unverified'
+  when 'ChatUnavailable' then 'Messenger chat unavailable'
   when 'NoLiveFeed' then 'live reader inactive'
   when 'ClaudePartial' then 'partial conversation coverage'
   when 'ClaudeAutomationOnly' then 'only automated prompts found, coverage unverified'
@@ -145,14 +149,14 @@ with bounds as (
 )
 select day,source,label,checked_at,stored,
  case when state='checked' and stored=0 and source in
- ('apple','calls','gmail','strava','whatsapp','chrome','home','chatgpt','claude-web')
+ ('apple','calls','gmail','strava','whatsapp','chrome','home','chatgpt','claude-web','facebook')
  then 'checked_empty' else state end status,
  coalesce(reason,case
   when source='contacts' then 'contact lookup completed'
   when source in ('codex','claude-code') then 'hook check only, prompt completeness unverified'
   when source='whatsapp' then 'desktop database checked, phone sync unverified'
   when source='discord' then 'sent-message archive only'
-  when source='facebook' then 'connection check only, history unverified'
+  when source='facebook' then 'Messenger web index checked, enrolled direct chats only'
   when stored=0 then 'check completed, no records in scope'
   else 'check completed' end) detail
 from results;

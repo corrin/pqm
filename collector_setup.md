@@ -112,15 +112,50 @@ private directory. Time windows use Pacific/Auckland.
 | imports | Discord archive. macOS also reads linked WhatsApp and checks WeChat. |
 | foreground | Active application sampling on macOS or an X11 desktop with xprop and a window manager publishing process IDs. Leave disabled on Wayland and headless hosts. |
 | claude | [Account export](claude_web_spike.md#export-mode) from normal Chrome on macOS, or an existing archive. The chat prompt requires macOS. |
-| facebook | Deliver pending Messenger records only. Live collection is unavailable. |
 | activity | macOS Messages, calls and contacts |
 | display | Mac virtual display helper |
 
 When `jobs` is absent the signed Mac build keeps its full schedule.
-Linux starts the collector and includes imports, Claude or queued Messenger records
-when the respective archive, export config or queue exists. Strava uses your Chrome extension or strava.zip.
+Linux starts the collector and includes imports or Claude when the respective
+archive or export config exists. Strava uses your Chrome extension or strava.zip.
 Use an explicit list to control enrolment. A host may collect only a subset
 of the sources expected by the whole deployment.
+
+## Personal Messenger
+
+Chrome schedules Messenger independently of the supervisor. Remove `facebook`
+from explicit job lists. If a host has undelivered items in `facebook-pending.db`,
+run `python facebook_feed.py` once before enrolment.
+
+1. In ordinary Chrome, sign in at https://www.messenger.com/ and restore
+   history there. The reader expects English labels and Auckland local time.
+2. Use the secure storage ZIP and the existing numeric account identifier
+   in `~/.pqm-activity/facebook-owner`. Pipe the JSON array from this query
+   to `python messenger_sync.py --preview PATH_TO_ZIP` using the collector
+   environment. Check the counts, then repeat with `--enroll`. This requires
+   known messages from the same account to verify the owner and chat IDs.
+
+   ```sql
+   select json_agg(r) from (
+     select account_id, chat_id, message_id, person_id, from_me,
+            floor(extract(epoch from at))::bigint as sec
+     from messages.sent_received where app='facebook' order by at
+   ) r;
+   ```
+
+3. Run `python messenger_native.py --install` (included in the Mac installer).
+   Load or reload the adjacent `pqm_chrome` folder unpacked in that Chrome
+   profile. The native host registration depends on the absolute folder path.
+   Leave Chrome running in the background for hourly alarms.
+4. Check Extension options and `~/.pqm-activity/messenger-status.json`.
+   The two replay buttons test held-out messages without uploading. The private
+   `messenger-sync.json` holds enrolment, message IDs, timestamps, text hashes
+   and pending work. Keep this file across upgrades.
+
+The reader opens its own popup and closes its tab on completion. It only
+selects chats with a positive read indication. Unread chats wait until read.
+New chats without matching history, groups and ambiguous sequences require
+review. See [coverage and checks](facebook_spike.md).
 
 ## Morning report
 

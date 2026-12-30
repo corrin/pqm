@@ -26,84 +26,111 @@ async function withWindow(api, key, url, inspect, {timeout = 20000, save} = {}) 
   }
 }
 
-// Executed in the Facebook home page. Never follow a conversation link.
-async function inbox() {
-  const wait = () => new Promise(resolve => setTimeout(resolve, 400));
-  let opened = false, checkedAt = 0;
-  let restore = false;
-  const deadline = Date.now()+11000;
-  while (Date.now() < deadline) {
-    if (location.origin !== 'https://www.facebook.com') return {state:'Redirect'};
-    if (document.querySelector('input[type=password]') || location.pathname.startsWith('/login'))
-      return {state:'SignIn'};
-    if (location.pathname !== '/') return {state:'UnexpectedPage'};
-    const panel = document.querySelector('[role="dialog"][aria-label*="Messenger" i], [role="dialog"][aria-label="Chats" i]');
-    const root = panel || document;
-    if (opened || panel) {
-      if (!checkedAt) checkedAt = Date.now();
-      restore ||= Boolean(document.querySelector('input[aria-label*="PIN" i], input[placeholder*="PIN" i], [aria-label="Restore chat history" i], [aria-label="Sync now" i]')) ||
-        [...document.querySelectorAll('button,[role="button"]')].some(n=>/^forgot (your )?pin\??$/i.test(n.textContent.trim()));
-      const paths = new Set();
-      for (const link of root.querySelectorAll('a[href*="/messages/"]')) {
-        const u = new URL(link.href);
-        if (u.origin === location.origin && /^\/messages\/(?:e2ee\/)?t\/[^/]+\/?$/.test(u.pathname))
-          paths.add(u.pathname.replace(/\/$/,''));
-      }
-      if (paths.size && (restore || Date.now()-checkedAt>=3000)) return {state:restore ? 'RestorePrompt' : 'ThreadLinksVisible', links:paths.size,
-        encryptedLinks:[...paths].filter(p => p.includes('/e2ee/')).length};
-    } else {
-      const buttons = [...new Set([...document.querySelectorAll('[aria-label="Messenger"][aria-haspopup="dialog"]')]
-        .map(n=>n.closest('[role="button"],button'))
-        .filter(n=>n && !n.closest('a,[aria-hidden="true"]') && n.checkVisibility({visibilityProperty:true,opacityProperty:true})))];
-      if (buttons.length === 1) {
-        if (buttons[0].getAttribute('aria-expanded') !== 'true') buttons[0].click();
-        opened = true;
-      }
-    }
-    await wait();
-  }
-  if (restore) return {state:'RestorePrompt'};
-  if (opened) return {state:'InboxUnverified'};
-  return {state:document.querySelector('[role="navigation"], [role="banner"]') ?
-    'ControlUnavailable' : 'NavigationUnavailable'};
+const host='nz.pqm.messenger';
+const home='https://www.messenger.com/';
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+
+async function capture(api,tabId,func,...args) {
+  const [frame]=await api.scripting.executeScript({target:{tabId},func,args});
+  if (frame?.result===undefined) throw Error('BrowserFailure');
+  return frame.result;
 }
 
-async function probe(api) {
-  const started = Date.now();
-  const desktop = await api.idle.queryState(60);
+async function ready(api,tabId) {
+  for (let i=0;i<40;i++) {
+    const tab=await api.tabs.get(tabId);
+    if (tab.status==='complete' && tab.url?.startsWith(home)) return;
+    await pause(300);
+  }
+  throw Error('InboxUnavailable');
+}
+
+async function collect(api,tabId,signal,audit=false) {
+  const run=(func,...args)=>{
+    signal.throwIfAborted();
+    return capture(api,tabId,func,...args);
+  };
+  await ready(api,tabId);
+  const snapshot=await run(snapshotIndex);
+  if (snapshot.error) throw Error(snapshot.error);
+  const plan=await api.runtime.sendNativeMessage(host,{kind:'plan',snapshot,audit});
+  if (plan.failed) return plan;
+  const captures={};
+  for (const [index,job] of plan.jobs.entries()) {
+    signal.throwIfAborted();
+    if (index) {
+      await api.tabs.update(tabId,{url:home});
+      await ready(api,tabId);
+      await pause(3000);
+    }
+    const selected=await run(selectReadChat,job.peer);
+    if (selected.state!=='Opened') {
+      captures[job.chat]=selected;
+      continue;
+    }
+    await pause(3500);
+    let thread=await run(renderedThread,selected.path);
+    for (let i=0;i<4 && thread.state==='Captured' && thread.messages.length<job.need;i++) {
+      const status=await run(earlierMessages);
+      if (status.state==='ConversationChanged') break;
+      await pause(750);
+      const page=await run(renderedThread,selected.path);
+      if (page.state!=='Captured' || !thread.messages.length) break;
+      const key=JSON.stringify(thread.messages[0]);
+      const pos=page.messages.findIndex(msg=>JSON.stringify(msg)===key);
+      if (pos<=0 || page.messages.filter(msg=>JSON.stringify(msg)===key).length!==1) break;
+      thread.messages.unshift(...page.messages.slice(0,pos));
+    }
+    captures[job.chat]=thread;
+  }
+  signal.throwIfAborted();
+  return api.runtime.sendNativeMessage(host,{kind:'finish',snapshot,captures,audit});
+}
+
+async function sync(api) {
+  const started=Date.now(), desktop=await api.idle.queryState(60);
+  const controller=new AbortController();
   async function save(result) {
-    const report = {started, desktop, ...result, finished:Date.now(), endDesktop:await api.idle.queryState(60)};
+    const state=result.error || (result.recent ? 'Synced' : 'NoRecentIndexedMessages');
+    const report={started,desktop,...result,state,finished:Date.now(),endDesktop:await api.idle.queryState(60)};
     await api.storage.local.set({[desktop]:report});
-    await api.action.setTitle({title:'PQM Messenger · '+desktop+' · '+result.state});
-    await api.action.setBadgeText({text:result.state === 'ThreadLinksVisible' ? String(result.links) : '!'});
+    await api.action.setTitle({title:'PQM Messenger · '+state});
+    await api.action.setBadgeText({text:result.error?'!':''});
   }
   try {
-    await withWindow(api, 'facebook', 'https://www.facebook.com/', async tabId => {
-      for (let i=0; i<24; i++) {
-        const tab = await api.tabs.get(tabId);
-        if (tab.status === 'complete' && tab.url?.startsWith('https://www.facebook.com/')) {
-          const [frame] = await api.scripting.executeScript({target:{tabId}, func:inbox});
-          return frame?.result || {state:'NoResult'};
-        }
-        await new Promise(resolve => setTimeout(resolve, 250));
-      }
-      return {state:'PageUnavailable'};
-    }, {save});
-  } catch (error) {
-    await save({state:error.message === 'Timeout' ? 'Timeout' : 'WindowOrScriptFailed'});
+    await withWindow(api,'messenger',home,id=>collect(api,id,controller.signal),{timeout:150000,save});
+  } catch (e) {
+    controller.abort();
+    const reason=/^[A-Za-z]{1,40}$/.test(e.message)?e.message:'BrowserFailure';
+    const failure=await api.runtime.sendNativeMessage(host,{kind:'failure',reason})
+      .catch(()=>({error:'NativeHostUnavailable'}));
+    await save(failure);
   }
 }
 
-if (typeof chrome === 'undefined') module.exports = {withWindow, inbox, probe};
+if (typeof chrome==='undefined') module.exports={withWindow,sync};
 else {
+  importScripts('sync.js','content.js');
   let running;
-  function start() {
-    return running ??= probe(chrome).finally(() => {running = null;});
+  const start=()=>running ??= sync(chrome).finally(()=>{running=null;});
+  async function schedule() {
+    if (!await chrome.alarms.get('messenger')) await chrome.alarms.create('messenger',{periodInMinutes:60});
+    await start();
   }
-  chrome.runtime.onInstalled.addListener(() => {
-    chrome.alarms.create('locked-check', {delayInMinutes:2});
-    start();
-  });
-  chrome.alarms.onAlarm.addListener(a => {if (a.name === 'locked-check') start();});
+  chrome.runtime.onInstalled.addListener(schedule);
+  chrome.runtime.onStartup.addListener(schedule);
+  chrome.alarms.onAlarm.addListener(a=>{if(a.name==='messenger') start();});
   chrome.action.onClicked.addListener(start);
+  chrome.runtime.onMessage.addListener((message,sender,respond)=>{
+    if (!['replay','incoming'].includes(message) || sender.url!==chrome.runtime.getURL('report.html')) return;
+    if (running) {
+      respond({error:'Busy'});
+      return;
+    }
+    const controller=new AbortController();
+    running=withWindow(chrome,'messenger',home,id=>collect(chrome,id,controller.signal,message),
+      {timeout:60000}).then(respond,()=>respond({error:'CheckFailed'}))
+      .finally(()=>{controller.abort(); running=null;});
+    return true;
+  });
 }

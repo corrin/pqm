@@ -3,7 +3,7 @@
 with messages as (
  select (at at time zone 'Pacific/Auckland')::date d, at,
  jsonb_build_array('message',app,account_id,chat_id,message_id) id
- from messages.sent_received where app='facebook' and at >= timestamptz '2026-12-22 00:00:00+13'
+ from messages.sent_received where app='facebook' and at >= timestamptz '2026-12-15 00:00:00+13'
 ), days as (select distinct d from messages),
 r as (select d,id,at,count(*) n from days cross join lateral public.reconstruction_input(d)
  where source='facebook' and id->>0='message' group by 1,2,3),

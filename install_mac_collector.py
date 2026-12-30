@@ -8,6 +8,7 @@ from pathlib import Path
 
 from strava_native import install
 from chatgpt_native import install as install_chatgpt
+from messenger_native import install as install_messenger
 
 os.umask(0o077)
 from pqm_runtime import ROOT as root
@@ -23,6 +24,7 @@ spec = dict(Label=name, ProgramArguments=[sys.executable,str(entry),"--serve"], 
             StandardOutPath=log, StandardErrorPath=log)
 install()
 install_chatgpt()
+install_messenger()
 path.write_bytes(plistlib.dumps(spec))
 subprocess.run(["launchctl","bootout",domain+"/"+name],check=False,capture_output=True)
 for _ in range(60):
