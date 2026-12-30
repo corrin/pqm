@@ -74,4 +74,32 @@ async function visibleMessages() {
   return report;
 }
 
-if (typeof module !== 'undefined') module.exports = {visibleMessages};
+// Advance only the message list in the already selected standalone conversation.
+async function earlierMessages() {
+  const start = location.href;
+  if (location.origin !== 'https://www.messenger.com' || !/^\/(?:e2ee\/)?t\/[^/]+\/?$/.test(location.pathname))
+    return {state:'SelectConversation'};
+  const lists = new Set();
+  for (const message of document.querySelectorAll('[aria-label*="sent" i]')) {
+    if (!/\bsent\b.*\d{1,2}:\d{2}/i.test(message.getAttribute('aria-label')) ||
+        message.closest('[aria-hidden="true"]') || !message.checkVisibility()) continue;
+    for (let p=message.parentElement; p && p!==document.body; p=p.parentElement) {
+      if (p.scrollHeight>p.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(p).overflowY)) {
+        lists.add(p);
+        break;
+      }
+    }
+  }
+  if (lists.size !== 1) return {state:'NoUniqueMessageList', lists:lists.size};
+  const [list] = lists;
+  const height = list.scrollHeight;
+  list.scrollTop = getComputedStyle(list).flexDirection === 'column-reverse' ? -height : 0;
+  for (let i=0; i<12; i++) {
+    await new Promise(resolve=>setTimeout(resolve,250));
+    if (location.href!==start || !list.isConnected) return {state:'ConversationChanged'};
+    if (list.scrollHeight>height) return {state:'ListGrew'};
+  }
+  return {state:'NoGrowthObserved'};
+}
+
+if (typeof module !== 'undefined') module.exports = {visibleMessages, earlierMessages};

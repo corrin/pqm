@@ -44,7 +44,7 @@ Run the ordinary collection path now for each row. Mark each cell with a dated p
 | SMS / iMessage / RCS | 12 SMS IDs matched. No iMessage or RCS in the local day. | — | 30 Dec passed after Full Disk Access approval and restart. | — |
 | Phone | 4 call IDs, directions, durations and contact labels matched. | — | 30 Dec passed after Full Disk Access approval and restart. | — |
 | WhatsApp | 0 eligible records locally and in PQM. Linked phone unverified. | — | 30 Dec Desktop read passed. | — |
-| Facebook Messenger | [31 Dec probe](facebook_spike.md). Cache matched 39 of 46 IDs. Manual secure export matched 43 IDs and times and accounted for all 37 nonempty bodies. One extra outgoing text on 22 Dec. Password confirmation required in this run. | Locked extension check pending. | — | — |
+| Facebook Messenger | [31 Dec probe](facebook_spike.md). Manual secure export matched 43 of 46 Neon IDs. Messenger.com matched 55 of 59 export IDs and times. One read thread yielded 20 of 20 texts across two views. Native ID mapping remains open. | Locked extension check pending. | — | — |
 | Signal | 43 stored records. Reader inactive. Coverage unverified. | — | — | — |
 | Contacts | 4 of 4 call labels matched. | — | 30 Dec passed after Full Disk Access approval and restart. | — |
 | Home Assistant, all enrolled sensors | All 6 sources matched, 80 observation timestamps. | — | — | — |

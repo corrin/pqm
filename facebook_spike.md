@@ -13,6 +13,34 @@ Select the site with exactly one open tab showing an already read conversation.
 The checks use the selected origin's own message index and report counts only.
 The scheduled availability probe continues to target Facebook home.
 
+### Live comparison after restoring Messenger.com
+
+On the unlocked Mac the inbox showed 16 distinct thread links. The standalone
+message store matched 55 of the 59 exported IDs and millisecond timestamps.
+The four missing entries were three texts and one media record on 24 December,
+all in one conversation. They were still absent after scrolling a different
+conversation. The store grew from 479 to 494 distinct IDs during the checks.
+
+The test used a single thread whose latest preview matched a known outgoing
+message marked Seen. Its 25 exported IDs and timestamps were all in the
+standalone index. The initial JavaScript check counted 15 labels, 13 with
+rendered text. No checked markup provided the corresponding native ID or
+full timestamp. Eight of the 13 clock labels matched multiple index records.
+
+The **Scroll up in the open Messenger.com chat** action moves only the
+selected thread's message list. It never opens another conversation. Older
+rows appeared while newer rows left the page. A separate comparison on the
+Mac combined the before and after Accessibility snapshots with the local
+ZIP. All 20 distinct text bodies matched after whitespace normalization,
+including sender direction and displayed send minute. Four of five link
+records had an exact URL token match. The fifth had only a partial URL
+match. This is a single-thread feasibility test. The extension does not
+assign text to native IDs or import it into Neon.
+
+For the next test, use an already read conversation containing missing
+records and measure whether loading older pages restores their IDs. Verify
+identity independently before applying this to unattended collection.
+
 ## Secure storage export check
 
 The signed-in Mac reached [Download your message storage data](https://www.facebook.com/secure_storage/dyi).

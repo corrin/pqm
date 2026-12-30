@@ -9,7 +9,7 @@ async function display() {
 chrome.storage.onChanged.addListener(display);
 display();
 
-async function inspectSite(site) {
+async function inspectSite(site, func=visibleMessages) {
   const output = document.querySelector('#coverage');
   output.textContent = 'Checking '+site;
   try {
@@ -18,7 +18,7 @@ async function inspectSite(site) {
       output.textContent = 'Expected one '+site+' tab. Found '+tabs.length;
       return;
     }
-    const [frame] = await chrome.scripting.executeScript({target:{tabId:tabs[0].id},func:visibleMessages});
+    const [frame] = await chrome.scripting.executeScript({target:{tabId:tabs[0].id},func});
     output.textContent = JSON.stringify(frame.result);
   } catch {
     output.textContent = 'Inspection unavailable';
@@ -26,3 +26,4 @@ async function inspectSite(site) {
 }
 document.querySelector('#facebook').onclick = () => inspectSite('facebook.com');
 document.querySelector('#messenger').onclick = () => inspectSite('messenger.com');
+document.querySelector('#earlier').onclick = () => inspectSite('messenger.com',earlierMessages);

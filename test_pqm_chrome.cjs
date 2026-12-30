@@ -1,12 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {withWindow, probe, inbox} = require('./pqm_chrome/worker.js');
-const {visibleMessages} = require('./pqm_chrome/content.js');
+const {visibleMessages,earlierMessages} = require('./pqm_chrome/content.js');
 
 test('visible check targets only the selected site and refuses multiple tabs',async ()=>{
   const fs = require('node:fs');
   const vm = require('node:vm');
-  const controls = {'#facebook':{},'#messenger':{},'#results':{},'#coverage':{}};
+  const controls = {'#facebook':{},'#messenger':{},'#earlier':{},'#results':{},'#coverage':{}};
   const queries=[], checked=[];
   const chrome = {
     storage:{onChanged:{addListener(){}},local:{get:async()=>({})}},
@@ -20,13 +20,31 @@ test('visible check targets only the selected site and refuses multiple tabs',as
     }}
   };
   vm.runInNewContext(fs.readFileSync(require.resolve('./pqm_chrome/report.js'),'utf8'),
-    {chrome,visibleMessages,document:{querySelector:key=>controls[key]}});
+    {chrome,visibleMessages,earlierMessages,document:{querySelector:key=>controls[key]}});
   await controls['#messenger'].onclick();
   assert.match(controls['#coverage'].textContent,/NoMessageLabels/);
   await controls['#facebook'].onclick();
   assert.match(controls['#coverage'].textContent,/Found 2/);
   assert.deepEqual(checked,[7]);
-  assert.deepEqual(queries,require('./pqm_chrome/manifest.json').host_permissions.slice().reverse());
+  assert.deepEqual(queries.sort(),require('./pqm_chrome/manifest.json').host_permissions.slice().sort());
+});
+
+test('scroll requires a standalone thread and a single message list',async ()=>{
+  global.location=new URL('https://www.messenger.com/');
+  assert.equal((await earlierMessages()).state,'SelectConversation');
+  global.location=new URL('https://www.messenger.com/e2ee/t/123/');
+  const item=()=>({getAttribute:()=> 'Message sent at 12:01',closest:()=>null,checkVisibility:()=>true,
+    parentElement:{scrollHeight:900,clientHeight:200,scrollTop:500,isConnected:true}});
+  const first=item(), second=item();
+  global.getComputedStyle=()=>({overflowY:'auto'});
+  global.document={querySelectorAll:()=>[first,second]};
+  assert.equal((await earlierMessages()).state,'NoUniqueMessageList');
+  assert.equal(first.parentElement.scrollTop,500);
+  global.document.querySelectorAll=()=>[first];
+  const result=earlierMessages();
+  first.parentElement.scrollHeight=1200;
+  assert.equal((await result).state,'ListGrew');
+  assert.equal(first.parentElement.scrollTop,0);
 });
 
 test('content check returns counts only and rejects ambiguous message databases',async ()=>{
