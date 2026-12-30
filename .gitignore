@@ -244,6 +244,7 @@ timeline-????-??-??.html
 !*.example.json
 !strava_chrome/manifest.json
 !chatgpt_chrome/manifest.json
+!pqm_chrome/manifest.json
 *.sqlite*
 *.db
 *.zip

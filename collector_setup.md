@@ -33,6 +33,8 @@ the baseline on the monitoring Mac. Each browser job owns its temporary
 window and leaves existing windows alone. Save results before closing the
 last tab. Test from zero windows and with an unrelated window already open,
 including timeouts. Quitting Chrome stops the extension workers.
+The PQM Collector extension uses the background permission to keep the
+Chrome profile available for alarms after the last window closes.
 
 ## ChatGPT account sync
 

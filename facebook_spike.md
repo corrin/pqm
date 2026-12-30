@@ -1,6 +1,31 @@
 # Personal Facebook Messenger feasibility
 
-## Live check on 31 December 2026
+## After Messenger restoration on 31 December 2026
+
+The signed-in extension saw 14 distinct thread paths, 13 encrypted, with no
+restore prompt. The normal Chrome message store contained 556 distinct
+ID and time pairs. Of 46 known Facebook messages in Neon, 39 matched by
+native message ID and Auckland send time to the second. Neon holds whole
+seconds for those rows. Chrome retains milliseconds.
+
+All seven stored messages from 30 December matched. Four from 24 December,
+two from 25 December and one from 27 December were absent. One Chrome ID
+from 22 December was absent from the Neon sample. This comparison establishes
+partial coverage of IDs and times only. Reading message bodies, resolving
+sender and conversation identity and collecting a fresh phone event without
+opening a conversation remain unverified. No rows were written.
+
+## Windowless alarm test
+
+On the unlocked Mac, two alarms were overdue with zero Chrome windows and
+started when another Chrome window opened. With Chrome's background permission
+the two-minute alarm started after 120.067 seconds without intervention.
+The window count went from zero to one to zero. The extension saved 11
+encrypted links before closing. The variation from 14 visible links on the
+first check rules out using that list as a completeness measure. Repeat while
+locked and after restart. This is a one-shot alarm for the spike.
+
+## Before Messenger restoration
 
 The installed extension opened the signed-in menu on the unlocked, idle Mac.
 It detected a restore prompt and 11 distinct encrypted thread paths. An
@@ -10,8 +35,7 @@ directly. This leaves ID mapping unresolved. The list changes as it loads.
 No conversation was selected and no messages were imported.
 
 Chrome returned to the same original ChatGPT window after success and timeout.
-The locked desktop check remains open. Verify history access after the owner
-completes Messenger restoration in normal Chrome.
+The locked desktop check remains open.
 
 ## Decision on 30 December 2026
 
