@@ -18,6 +18,10 @@ The monitor scans synced visits, while workstations send their own local visits.
 
 ### Verify browsing history
 
+Each profile starts with all retained visits since 15 December 2026 NZ time. Subsequent hourly scans query the last 48 hours and any newly inserted older visits, including delayed phone sync. After longer downtime the window extends to the previous successful scan. Neon keeps earlier records. The collector still snapshots the SQLite file before querying it.
+
+The private per-profile checkpoint records the last acknowledged end time and highest local visit ID. A change of machine, owner, monitor role or History file identity triggers a fresh scan. A failed batch or scan receipt leaves the checkpoint unchanged. For a full replay remove the corresponding `chrome-<profile hash>.json` checkpoint while the job is idle.
+
 Compare each enrolled Chrome History database with its raw rows in `collector.screen`. Check individual visit IDs, exact timestamps, domains and duration fields. Count exclusions by URL scheme. On the monitor check only visits with a sync origin. On workstations check local visits. Repeat after a late upload. Direct uploads may replace synced evidence IDs while the number of visits stays constant.
 
 Run [verify_web.sql](verify_web.sql) in Neon to check the merged timeline against reconstruction and planner events for each Auckland day. A mismatch means an ID is missing or repeated in at least one stage. Zero mismatches verifies delivery from the merged view onward. It cannot detect missing source history. Check a known remote visit and the service's own history separately.

@@ -17,7 +17,7 @@ from uuid import uuid4
 import httpx
 from source_text import wording
 from pqm_profile import PROFILE
-from pqm_runtime import ROOT, config as collector_config
+from pqm_runtime import ROOT, config as collector_config, save_private
 
 MAC = sys.platform == 'darwin'
 START = datetime.fromisoformat('2026-12-15T00:00:00+13:00')
@@ -125,15 +125,38 @@ def register_chrome(writer, path, owner, monitor):
              [writer.machine,'chrome/'+path.parent.name,json.dumps(local),json.dumps(clients)])
 
 
-def visits(path, end, owner, *, monitor_only=False):
+def scan_chrome(writer, path, end, owner, monitor):
+    profile = path.parent.name
+    checkpoint = ROOT / ('chrome-' + origin_id(profile) + '.json')
+    identity = [writer.machine, origin_id(owner or ''), monitor, path.stat().st_ino if path.exists() else None]
+    state = read(checkpoint) if checkpoint.exists() else {}
+    start = START
+    if state.get('identity') == identity:
+        last = datetime.fromisoformat(state['until'])
+        start = max(START, min(last, end - timedelta(hours=48)))
+    else:
+        state = dict(identity=identity, last_id=0)
+    rows = visits(path, end, owner, monitor_only=monitor, start=start, state=state)
+    writer.scan('chrome/'+profile, 'Chrome '+profile, 'screen', rows, start, end)
+    state['until'] = end.isoformat()
+    save_private(checkpoint, state)
+
+
+def visits(path, end, owner, *, monitor_only=False, start=START, state=None):
     check_owner(path, owner)
     query = """select v.id, v.visit_time, u.id, u.url, v.visit_duration,
                a.total_foreground_duration, v.originator_cache_guid, v.originator_visit_id, u.title,
                (select json_group_array(distinct term) from keyword_search_terms where url_id=u.id)
                from visits v join urls u on u.id=v.url
                left join context_annotations a on a.visit_id=v.id
-               where v.visit_time>=? and v.visit_time<?"""
-    for key, when, uid, url, opened, front, origin, original_id, title, terms in snapshot(path, query, (micros(START), micros(end))):
+               where (v.visit_time>=? and v.visit_time<?)
+                  or (v.id>? and v.visit_time>=? and v.visit_time<?)"""
+    # A synced visit can arrive today with an original timestamp days earlier.
+    last_id = state['last_id'] if state is not None else None
+    args = (micros(start), micros(end), last_id, micros(START), micros(start))
+    for key, when, uid, url, opened, front, origin, original_id, title, terms in snapshot(path, query, args):
+        if state is not None:
+            state['last_id'] = max(state['last_id'], key)
         if bool(origin) != monitor_only:
             continue
         if origin:
@@ -313,8 +336,7 @@ def main():
         root = chrome_root()
         for profile, owner in prefs.get('profiles',{}).items():
             run(register_chrome, w, root/profile/'History', owner, monitor)
-            run(w.scan, 'chrome/'+profile, 'Chrome '+profile, 'screen',
-                visits(root/profile/'History', end, owner, monitor_only=monitor), START, end)
+            run(scan_chrome, w, root/profile/'History', end, owner, monitor)
         if MAC:
             if not monitor and '--knowledge' in sys.argv:
                 run(w.scan, 'knowledge', 'macOS app usage', 'screen', apps(end), START, end)

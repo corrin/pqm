@@ -154,6 +154,58 @@ class Collection(unittest.TestCase):
                 self.assertEqual(visit[1:],row[1:5]+[99,None]+row[7:])
             self.assertEqual(synced,list(visits(p,end,'mine',monitor_only=True)))
 
+    def test_chrome_window_retry_and_late_sync(self):
+        from collector import scan_chrome
+        with tempfile.TemporaryDirectory() as tmp, patch('collector.ROOT',Path(tmp)):
+            p = Path(tmp)/'Default'/'History'
+            p.parent.mkdir()
+            (p.parent.parent/'Local State').write_text(json.dumps(
+                {'profile':{'info_cache':{'Default':{'gaia_id':'mine'}}}}))
+            db = sqlite3.connect(p)
+            db.executescript("""
+              create table visits(id integer primary key,visit_time,url,visit_duration,originator_cache_guid,originator_visit_id);
+              create table urls(id,url,title);
+              create table keyword_search_terms(url_id,term);
+              create table context_annotations(visit_id,total_foreground_duration);
+              insert into urls values(1,'https://example.org','page');
+            """)
+            def add(i,hour):
+                db.execute("insert into visits values(?,?,1,0,'phone',?)",
+                           (i,micros(START+timedelta(hours=hour)),i))
+                db.commit()
+            writer = Writer.__new__(Writer)
+            writer.machine = 'test'
+            def scan(hour,fail=False):
+                ids=[]
+                def send(source,label,kind,data):
+                    if kind=='screen':
+                        ids.extend(int(row[0].split(':')[-1]) for row in data)
+                    elif fail:
+                        raise RuntimeError('receipt failed')
+                    else:
+                        self.assertIsNone(data[-1])
+                        self.assertEqual(data[2],len(ids))
+                writer.send = send
+                scan_chrome(writer,p,START+timedelta(hours=hour),'mine',True)
+                return sorted(ids)
+            try:
+                add(1,1)
+                add(2,52)
+                add(3,53)
+                add(4,101)
+                self.assertEqual(scan(100),[1,2,3])
+                self.assertEqual(scan(101),[3])
+                add(5,5)
+                with self.assertRaises(RuntimeError):
+                    scan(102,fail=True)
+                self.assertEqual(scan(102),[4,5])
+                self.assertEqual(scan(103),[4])
+                add(6,110)
+                self.assertEqual(scan(200),[6])
+                self.assertEqual(scan(201),[])
+            finally:
+                db.close()
+
     def test_brush_sends_only_state_changes(self):
         rows = [[i,i,state] for i,state in enumerate(['idle','running','running','idle','charging'])]
         self.assertEqual(list(changes(rows,'brushing',None,None)),[rows[i] for i in (0,1,3,4)])
