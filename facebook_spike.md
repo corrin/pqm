@@ -1,5 +1,18 @@
 # Personal Facebook Messenger feasibility
 
+## Live check on 31 December 2026
+
+The installed extension opened the signed-in menu on the unlocked, idle Mac.
+It detected a restore prompt and 11 distinct encrypted thread paths. An
+independent Accessibility check found a PIN field and a Forgot PIN button.
+None of the 12 link suffixes in that check matched the four stored chat IDs
+directly. This leaves ID mapping unresolved. The list changes as it loads.
+No conversation was selected and no messages were imported.
+
+Chrome returned to the same original ChatGPT window after success and timeout.
+The locked desktop check remains open. Verify history access after the owner
+completes Messenger restoration in normal Chrome.
+
 ## Decision on 30 December 2026
 
 Keep live collection open. Test the inbox using the same Chrome extension
@@ -49,7 +62,7 @@ and select `~/.pqm-activity/collector/pqm_chrome`. The PQM Collector extension
 runs on installation, again after a two-minute alarm and on toolbar click.
 Lock the desktop between checks. Open Extension options to compare desktop
 state at the start and finish with visible thread-link counts. The badge
-shows a count or an exclamation mark for an inconclusive check. Results stay
+shows a count or an exclamation mark for a prompt or inconclusive check. Results stay
 in local extension storage. The probe has no Neon writer or hourly schedule.
 
 The probe opens an unfocused popup at Facebook home, checks the Messenger

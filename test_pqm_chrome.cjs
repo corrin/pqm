@@ -31,13 +31,18 @@ function fixture() {
 test('locked check opens only the Messenger menu and saves aggregate counts',async ()=>{
   const {api,tabs,session,local}=fixture();
   let clicks=0;
+  const control = visible=>({
+    closest(selector){return selector.includes('button') ? this : null;},
+    checkVisibility:()=>visible,getAttribute:()=>null,
+    click:()=>{assert.ok(visible);clicks++;}
+  });
   global.location=new URL('https://www.facebook.com/');
   global.document={
     querySelector:()=>null,
-    querySelectorAll:q=>q.startsWith('a[') ?
+    querySelectorAll:q=>q.startsWith('button,') ? [] : q.startsWith('a[') ?
       ['/messages/t/123','/messages/t/123/?x','/messages/e2ee/t/456','/messages/requests/']
         .map(path=>({href:location.origin+path})) :
-      [{closest:()=>null,getAttribute:()=>null,click:()=>clicks++}]
+      [control(false),control(true)]
   };
   await probe(api);
   assert.equal(clicks,1);
@@ -49,12 +54,32 @@ test('locked check opens only the Messenger menu and saves aggregate counts',asy
   assert.deepEqual(tabs,[{id:1,windowId:1}]);
 });
 
+test('a PIN prompt takes precedence over visible conversation links',async ()=>{
+  global.location=new URL('https://www.facebook.com/');
+  global.document={
+    querySelector:q=>q.startsWith('[role="dialog"]') ? global.document : null,
+    querySelectorAll:q=>q.startsWith('button,') ? [{textContent:'Forgot PIN?'}] :
+      [{href:'https://www.facebook.com/messages/e2ee/t/123'}]
+  };
+  assert.deepEqual(await inbox(),{state:'RestorePrompt',links:1,encryptedLinks:1});
+});
+
 test('a login screen or thread redirect never triggers a click',async ()=>{
   global.location=new URL('https://www.facebook.com/login');
   global.document={querySelector:()=>null};
   assert.equal((await inbox()).state,'SignIn');
   global.location=new URL('https://www.facebook.com/messages/t/123');
   assert.equal((await inbox()).state,'UnexpectedPage');
+});
+
+test('a throttled background page reports missing navigation before window timeout',async t=>{
+  let now=0;
+  t.mock.method(Date,'now',()=>now);
+  t.mock.method(global,'setTimeout',fn=>{now+=1000;fn();});
+  global.location=new URL('https://www.facebook.com/');
+  global.document={querySelector:()=>null,querySelectorAll:()=>[]};
+  assert.equal((await inbox()).state,'NavigationUnavailable');
+  assert.equal(now,11000);
 });
 
 test('failure and timeout leave other tabs alone',async ()=>{
