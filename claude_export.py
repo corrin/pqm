@@ -199,7 +199,21 @@ def parts(path):
             if value not in links:
                 links.append(value)
 
-    visit(json.loads(path.read_bytes()))
+    manifest = json.loads(path.read_bytes())
+    if isinstance(manifest, dict) and "data_files" in manifest:
+        files = manifest["data_files"]
+        if (not isinstance(files, list) or manifest.get("total_files") != len(files)
+                or any(not isinstance(f, dict) or not f.get("category") for f in files)):
+            raise ExportError("ClaudeInvalidManifest")
+        conversations = [f for f in files if f["category"] == "conversations"]
+        for i, item in enumerate(conversations):
+            if item.get("part") != i or not isinstance(item.get("export_url"), str):
+                raise ExportError("ClaudeInvalidManifest")
+            visit(item["export_url"])
+        if len(links) != len(conversations):
+            raise ExportError("ClaudeInvalidManifest")
+    else:
+        visit(manifest)
     if not 1 <= len(links) <= 32:
         raise ExportError("ClaudeInvalidManifest")
     return [(path.with_suffix(f".{i}.zip"), link) for i,link in enumerate(links)]

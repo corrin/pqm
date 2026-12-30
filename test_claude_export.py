@@ -166,6 +166,19 @@ class ExportTest(unittest.TestCase):
             request.assert_not_called()
             save.assert_not_called()
 
+    def test_account_manifest_only_downloads_conversations(self):
+        with TemporaryDirectory() as d:
+            path = Path(d)/"day.zip"
+            files = [dict(category=kind,part=part,export_url=LINK+str(i))
+                     for i,(kind,part) in enumerate([("light_metadata",0),("projects",0),
+                                                     ("conversations",0),("conversations",1)])]
+            path.write_text(json.dumps(dict(total_files=4,data_files=files)))
+            self.assertEqual([url for _,url in export.parts(path)],[LINK+"2",LINK+"3"])
+            files.pop(2)
+            path.write_text(json.dumps(dict(total_files=3,data_files=files)))
+            with self.assertRaisesRegex(export.ExportError,"InvalidManifest"):
+                export.parts(path)
+
     def test_rejected_manifest_and_wrong_account_never_upload(self):
         with TemporaryDirectory() as d, patch.object(export,"neon_row") as upload:
             root = Path(d)
