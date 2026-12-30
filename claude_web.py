@@ -39,7 +39,7 @@ def collect(day):
         try:
             if export.is_file():
                 count = deliver(ROOT, day, read(export), writer)
-                error = "ClaudePartial"
+                error = "ClaudePartial" if count else "ClaudeAutomationOnly"
             else:
                 if not marker.exists():
                     run(day, windows=windows)

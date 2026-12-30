@@ -50,7 +50,7 @@ with bounds as (
 ), scans as (
  select t.source,t.label,t.until_at checked_at,
  case
-  when t.error in ('ClaudePartial','ClaudeReviewRetained') then 'partial'
+  when t.error in ('ClaudePartial','ClaudeReviewRetained','ClaudeAutomationOnly') then 'partial'
   when t.error is not null then 'failed'
   when t.until_at is null or t.last_success is null then 'missing'
   when t.last_success > now()+interval '5 minutes' then 'failed'
@@ -76,6 +76,7 @@ with bounds as (
   when 'OperationalError' then 'database read failed'
   when 'NoLiveFeed' then 'live reader inactive'
   when 'ClaudePartial' then 'partial conversation coverage'
+  when 'ClaudeAutomationOnly' then 'only automated prompts found, coverage unverified'
   when 'ClaudeReviewRetained' then 'prior review retained'
   when 'ClaudeExportPending' then 'export pending'
   when 'ClaudeSignInRequired' then 'sign-in required'
@@ -131,8 +132,10 @@ with bounds as (
  from collector.screen,period where at>=a and at<b and (source like 'chrome/%' or source='foreground') group by 1
  union all select s.tool,count(*) from ai_chats.messages m join ai_chats.sessions s on s.id=m.session_id
  cross join period where m.at>=a and m.at<b group by 1
- union all select case provider when 'claude' then 'claude-web' else provider end,jsonb_array_length(items)
- from public.chat_reviews join period using(day) where provider in ('claude','chatgpt')
+ union all select case r.provider when 'claude' then 'claude-web' else r.provider end,
+   jsonb_array_length(r.items) - (select count(*) from public.current_proposals cp
+     where cp.day=r.day and cp.provider=r.provider and cp.ref='purpose:automation')
+ from public.chat_reviews r join period using(day) where r.provider in ('claude','chatgpt')
 ), results as (
  select p.day,s.*,case when s.source<>'contacts' then coalesce(c.n,0) end stored
  from summary s cross join period p left join counts c using(source)

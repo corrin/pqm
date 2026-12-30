@@ -20,13 +20,20 @@ create table public.chat_review_attempts (
   foreign key (day,provider) references public.chat_reviews(day,provider)
 );
 
-create or replace function public.submit_chat_review(d date, p text, c text, s text, a jsonb)
-returns timestamptz language plpgsql as $$
-declare item jsonb; receipt timestamptz; disposition text := 'stored'; attempt_time timestamptz;
+create or replace function public.validate_chat_items(d date, a jsonb) returns void
+language plpgsql set search_path=pg_catalog as $$
+declare item jsonb;
 begin
   for item in select value from jsonb_array_elements(a) loop
     if jsonb_typeof(item) <> 'object'
-       or item - array['topic','basis','source_id','possible_done','possible_new','ref','sent_at','message_id','body','withheld'] <> '{}'
+       or item - array['topic','basis','source_id','possible_done','possible_new','ref','sent_at','message_id','body','withheld','project_id','reply_id','reply_at','reply_body'] <> '{}'
+       or (item ? 'project_id' and (not item ? 'source_id' or item->>'project_id' !~ '^[A-Za-z0-9_-]{1,128}$'))
+       or (item ?| array['reply_id','reply_at','reply_body'] and (
+           not item ?& array['sent_at','body','message_id','reply_id','reply_at','reply_body']
+           or item->>'reply_id' !~ '^[A-Za-z0-9_-]{1,128}$'
+           or item->>'reply_id'=item->>'message_id'
+           or item->>'reply_at' !~ '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$'
+           or (item->>'reply_at')::timestamptz < (item->>'sent_at')::timestamptz))
        or (item ? 'withheld' and (item->>'withheld'<>'possible_credential' or item ? 'body'))
        or (item ? 'body' and item->>'basis'='title')
        or (item ? 'message_id' and (not item ? 'source_id' or item->>'message_id' !~ '^[A-Za-z0-9_-]{1,128}$'))
@@ -36,13 +43,20 @@ begin
        or not (item ?& array['topic','basis'])
        or item->>'basis' not in ('title','excerpt','conversation')
        or exists (select from jsonb_each(item) f where jsonb_typeof(f.value)<>'string'
-                  or length(trim(item->>f.key)) not between 1 and (case when f.key='body' then 1000000 else 240 end))
+                  or length(trim(item->>f.key)) not between 1 and (case when f.key='body' then 1000000 when f.key='reply_body' then 32000 else 240 end))
        or (item ? 'source_id' and (item->>'source_id') !~ '^[A-Za-z0-9_-]{1,128}$')
     then raise exception 'Invalid review item'; end if;
   end loop;
   if exists (select from jsonb_array_elements(a) i where i ? 'message_id'
              group by i->>'source_id', i->>'message_id' having count(*)>1)
   then raise exception 'Duplicate message ID'; end if;
+end $$;
+
+create or replace function public.submit_chat_review(d date, p text, c text, s text, a jsonb)
+returns timestamptz language plpgsql as $$
+declare receipt timestamptz; disposition text := 'stored'; attempt_time timestamptz;
+begin
+  perform public.validate_chat_items(d,a);
   insert into public.chat_reviews as r(day,provider,coverage,scope,items)
     values(d,p,c,s,a)
     on conflict(day,provider) do update
@@ -55,7 +69,9 @@ begin
         where old_turn ? 'body' and not exists (
           select 1 from jsonb_array_elements(a) new_turn
           where (old_turn->>'source_id',old_turn->>'message_id',old_turn->>'body')
-            is not distinct from (new_turn->>'source_id',new_turn->>'message_id',new_turn->>'body')))
+            is not distinct from (new_turn->>'source_id',new_turn->>'message_id',new_turn->>'body')
+            and (not old_turn ? 'reply_body' or new_turn @> jsonb_build_object(
+                 'reply_body',old_turn->>'reply_body','reply_id',old_turn->>'reply_id','reply_at',old_turn->>'reply_at'))))
     returning submitted_at into receipt;
   if receipt is not null then
     insert into public.review_proposals(day,provider,revision,position,ref)

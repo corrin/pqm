@@ -72,6 +72,24 @@ class ExportInbox(StreamRequestHandler):
 
 
 class ExportTest(unittest.TestCase):
+    def test_automation_only_is_not_a_verified_empty_day(self):
+        with TemporaryDirectory() as d, patch.object(export,"neon_row") as upload, \
+                patch.object(claude_web,"ROOT",Path(d)), patch.object(claude_web,"Writer") as writer:
+            root = Path(d)
+            (root/"claude-export.json").write_text(json.dumps(CFG))
+            folder = root/"claude-exports"
+            folder.mkdir(mode=0o700)
+            chats = [dict(uuid="chat",account=dict(uuid="acct"),chat_messages=[dict(
+                uuid="auto",sender="human",created_at=DAY+"T01:00:00Z",
+                content=[dict(type="injected_prompt_block",injection_source="client_hidden_context",
+                              prompt="scheduled task")])])]
+            with ZipFile(folder/(DAY+".zip"),"w") as archive:
+                archive.writestr("conversations.json",json.dumps(chats))
+            for _ in range(2):
+                self.assertEqual(claude_web.collect(DAY),1)
+                self.assertEqual(writer.return_value.send.call_args.args[-1][-2:],[0,"ClaudeAutomationOnly"])
+            upload.assert_not_called()
+
     def test_setup_verifies_before_replacing_and_binds_credentials(self):
         cfg = dict(mailbox="test@gmail.com", imap_host="imap.gmail.com")
         with TemporaryDirectory() as d, patch.object(export,"ROOT",Path(d)), \

@@ -46,8 +46,17 @@ select c.at,jsonb_build_array('call',c.computer,c.call_id),'phone',to_jsonb(c)
 from activity.calls c,bounds where c.at>=a and c.at<b
 union all
 select (item->>'sent_at')::timestamptz,jsonb_build_array('review',r.provider,r.day,extract(epoch from r.submitted_at),n),
- r.provider,item
+ r.provider,item || jsonb_strip_nulls(jsonb_build_object(
+   'purpose_ref',proposal.ref,
+   'automated',case when proposal.ref='purpose:automation' then true end,
+   'visit_ids',(select jsonb_agg(jsonb_build_array('visit',v.machine,v.source,v.event_id,extract(epoch from v.at))
+                                  order by v.at,v.machine,v.source,v.event_id)
+                from collector.screen v,bounds
+                where v.at>=a and v.at<b and v.source like 'chrome/%'
+                  and v.chat_tool=r.provider and v.chat_uuid::text=item->>'source_id')))
 from public.chat_reviews r cross join lateral jsonb_array_elements(r.items) with ordinality q(item,n)
+left join public.current_proposals proposal
+  on (proposal.day,proposal.provider,proposal.position)=(r.day,r.provider,n)
 where r.day=d
 ), facts as (
  select t.* from activity.timeline_events t,bounds

@@ -287,6 +287,10 @@ def deliver(root, day, cfg, writer):
         chats.extend(batch)
     summary, items = review_items(chats, target, cfg["account_uuid"])
     if not items:
+        if summary["scheduled_turns"] and not summary["candidate_turns"] and not summary["archive_issues"]:
+            save_private(done, dict(account=cfg["account_uuid"], count=0))
+            cleanup(archive)
+            return 0
         raise ExportError("ClaudeNoVerifiedTurns")
     result = neon_row(writer.client, writer.key,
         "select collector.claude_export($1::date,$2::jsonb,$3::integer) as n",

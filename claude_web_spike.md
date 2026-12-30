@@ -149,9 +149,17 @@ PQM checks native sent times in Pacific/Auckland and deduplicates on chat
 and message ID across parts. It accepts direct Claude download or export
 paths and JSON manifests with such links. Unknown hosts, missing account
 IDs, unsupported formats and empty results cannot certify an idle day.
-Only human text, screened titles, native identifiers and times enter the
-review. Assistant responses and files stay out of Neon. The reviewer must
-seek independent evidence of completion.
+The collector excludes scheduled tasks identified by Claude's injected
+context and PQM's own review prompts. An automation-only export reports
+`ClaudeAutomationOnly` with zero personal turns and partial coverage.
+
+Each user turn carries its native chat and message IDs and sent time.
+When present, project_uuid supplies the provider's project ID. One direct
+assistant child can add reply_id, reply_at and screened visible text in
+reply_body. Tool payloads, reasoning, attachments and ambiguous branches
+are excluded. The reply describes an outcome and cannot establish time
+worked or completion on its own. Reconstruction attaches exact Chrome
+visit IDs by provider and chat ID, plus the reviewed PQM purpose ref.
 
 The private `claude-exports` directory holds the request marker, downloaded
 ZIP or manifest, and numbered parts. A marker prevents duplicate requests.
@@ -167,9 +175,10 @@ the dated job.
 Do not run overlapping exports from the same mailbox.
 
 The scheduled job reports `ClaudePartial` even after a successful upload.
-The SQL function protects existing reviews and returns no count for retained
-evidence. Look for `ClaudeReviewRetained` in that case. Deployment and
-activation require the live acceptance checks below before relying on results.
+An existing partial review can gain timestamps and reply evidence when
+the same chat and original wording match one-to-one. Its revision, order
+and classifications stay intact. A mismatch reports `ClaudeReviewRetained`.
+Check the scheduled delivery independently before relying on its coverage.
 
 ## Live acceptance test
 
