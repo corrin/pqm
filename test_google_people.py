@@ -111,6 +111,20 @@ class GooglePeople(unittest.TestCase):
                     self.fail()
             consent.assert_not_called()
 
+    def test_temporary_enrollment_preserves_working_grant(self):
+        from google.oauth2.credentials import Credentials
+        path = self.root/'google-token.json'
+        save_private(path,dict(refresh_token='existing'))
+        original = path.read_bytes()
+        candidate = Credentials('candidate',client_id=gp.PROJECT_NUMBER+'-test',
+                                refresh_token='temporary',scopes=gp.SCOPES)
+        with patch('google_enrollment.authorize',return_value=candidate), \
+             patch.object(gp,'renew',return_value='2027-01-07T00:00:00+00:00'):
+            with self.assertRaisesRegex(gp.GoogleEnrollmentRequired,'time-limited'):
+                with gp.connect(self.account,authorize=True):
+                    self.fail()
+        self.assertEqual(path.read_bytes(),original)
+
     def test_refresh_expiry_is_distinct_from_access_expiry(self):
         from google.oauth2.credentials import Credentials
         from types import SimpleNamespace

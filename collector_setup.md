@@ -148,7 +148,9 @@ desktop session. PQM Collector opens Chrome and hosts only the OAuth
 callback while waiting for consent. The requested scopes cover account
 identification, Contacts, Gmail read access and Calendar events. Enrollment
 verifies a token refresh, account email and Google contact list before
-saving `google-token.json`. When enrolling away from the monitor, transfer
+saving `google-token.json`. A reported refresh grant deadline stops enrollment
+and leaves the installed grant intact. The routine one-hour access token
+expiry is handled automatically. When enrolling away from the monitor, transfer
 that file over authenticated SSH to the monitor's private data directory
 with mode 0600 and remove the staging copy after verification.
 Scheduled jobs use that file

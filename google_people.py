@@ -92,6 +92,10 @@ def connect(account, authorize=False):
     refreshed = authorize or not creds.valid
     if refreshed:
         expires_at = renew(creds)
+        if authorize and expires_at:
+            raise GoogleEnrollmentRequired(
+                f'Google issued a time-limited refresh grant ending {expires_at}. '
+                'Check the Underway publishing status before enrolling again.')
     if not creds.has_scopes(SCOPES) or (creds.granted_scopes and not set(SCOPES) <= set(creds.granted_scopes)):
         raise PermissionError('GoogleContactsScopeRequired')
     with httpx.Client(headers={'Authorization': 'Bearer '+creds.token}, trust_env=False, timeout=30) as client:
