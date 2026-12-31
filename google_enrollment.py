@@ -31,6 +31,8 @@ def web_flow(path):
 
 
 class Callback(BaseHTTPRequestHandler):
+    timeout = 3
+
     def log_message(self, *args):
         # The callback query contains a single-use authorization code.
         pass
@@ -38,17 +40,39 @@ class Callback(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         params = parse_qs(url.query)
-        if (url.path != urlsplit(CALLBACK).path or params.get('state') != [self.server.state]
+        if (self.server.result is not None or url.path != urlsplit(CALLBACK).path
+                or params.get('state') != [self.server.state]
                 or not (params.get('error') or len(params.get('code',[])) == 1)):
             self.send_error(404)
             return
         self.server.result = params
+        self.server.receipt = '/received/'+secrets.token_urlsafe(24)
+        page = ("""<!doctype html><meta charset="utf-8"><title>Underway</title>
+<p>Google response received. You can close this tab.</p>
+<script>history.replaceState(null, '', '/');navigator.sendBeacon('"""
+                + self.server.receipt + """');</script>""").encode()
         self.send_response(200)
-        self.send_header('Content-Type','text/plain')
+        self.send_header('Content-Type','text/html; charset=utf-8')
+        self.send_header('Content-Length',str(len(page)))
         self.send_header('Cache-Control','no-store')
         self.send_header('Referrer-Policy','no-referrer')
         self.end_headers()
-        self.wfile.write(b'Google response received. You can close this tab.')
+        self.wfile.write(page)
+
+    def do_POST(self):
+        if self.path != getattr(self.server,'receipt',None):
+            self.send_error(404)
+            return
+        self.server.delivered = True
+        self.send_response(204)
+        self.end_headers()
+
+
+def wait_for_delivery(server):
+    # The proxy can discard a queued response if the tunnel exits before Chrome receives it.
+    deadline = time.monotonic()+5
+    while not getattr(server,'delivered',False) and time.monotonic()<deadline:
+        server.handle_request()
 
 
 def chrome():
@@ -100,6 +124,7 @@ def authorize(account):
                     if time.monotonic()>deadline or tunnel.poll() is not None:
                         raise TimeoutError('GoogleConsentTimeout')
                     server.handle_request()
+                wait_for_delivery(server)
             finally:
                 if tunnel.poll() is None:
                     tunnel.terminate()

@@ -172,7 +172,7 @@ class GooglePeople(unittest.TestCase):
             launch.return_value.wait.assert_not_called()
 
     def test_callback_ignores_other_paths_and_wrong_state(self):
-        from google_enrollment import Callback, CALLBACK
+        from google_enrollment import Callback, CALLBACK, wait_for_delivery
         from http.server import HTTPServer
         from threading import Thread
         with HTTPServer(('127.0.0.1',0),Callback) as server:
@@ -189,4 +189,17 @@ class GooglePeople(unittest.TestCase):
                 self.assertEqual(response.status_code,status)
                 if status==404:
                     self.assertIsNone(server.result)
+            self.assertEqual(server.result['code'],['b'])
+            self.assertNotIn('code=b',response.text)
+            self.assertIn(server.receipt,response.text)
+            waiter = Thread(target=wait_for_delivery,args=(server,))
+            waiter.start()
+            with httpx.Client(base_url=f'http://127.0.0.1:{server.server_port}',trust_env=False) as browser:
+                self.assertEqual(browser.post('/received/unknown').status_code,404)
+                self.assertEqual(browser.get(path+'?state=expected&code=c').status_code,404)
+                self.assertTrue(waiter.is_alive())
+                self.assertEqual(browser.post(server.receipt).status_code,204)
+            waiter.join(2)
+            self.assertFalse(waiter.is_alive())
+            self.assertTrue(server.delivered)
             self.assertEqual(server.result['code'],['b'])
