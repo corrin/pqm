@@ -1,4 +1,4 @@
-"""Resolve only handles already present in the Mac's calls and messages."""
+"""Resolve communication handles and write confirmed cards to Google Contacts."""
 import sqlite3
 from collections import defaultdict
 from contextlib import closing
@@ -60,3 +60,131 @@ def upload(client, config):
     rows = list(labels())
     send(client,config,"names",rows)
     return len(rows)
+
+
+def identity(row):
+    keys = set()
+    for field in ('phones', 'emails'):
+        for item in row.get(field, []):
+            value = canonical(item)
+            if value:
+                keys.add(('address', value))
+    for url in row.get('urls', []):
+        keys.add(('url', url.strip().rstrip('/')))
+    for service, username in row.get('messaging', []):
+        keys.add((service.casefold(), username.strip()))
+    return keys
+
+
+def plan_cards(cards, incoming):
+    def name(row):
+        return ' '.join((row['first']+' '+row['last']).casefold().split())
+
+    rows = list(cards)
+    actions = []
+    for card in incoming:
+        ids = identity(card)
+        if not ids or not name(card):
+            raise ValueError('MissingContactIdentity')
+        matches = [r for r in rows if ids & identity(r)]
+        named = [r for r in rows if name(r) == name(card)]
+        if len(matches) > 1 or any(r not in matches for r in named):
+            raise ValueError('AmbiguousContact')
+        if matches:
+            if name(matches[0]) != name(card) or not ids <= identity(matches[0]):
+                raise ValueError('ContactNeedsReview')
+            continue
+        actions.append(card)
+        rows.append(card)
+    return actions
+
+
+def google_contacts(mode):
+    import Contacts as cn
+    import json
+    import threading
+    from pqm_runtime import ROOT, save_private, private_text
+
+    report = ROOT/'google-contacts-status.json'
+    def status(**data):
+        save_private(report, data)
+
+    try:
+        store = cn.CNContactStore.alloc().init()
+        auth = lambda: cn.CNContactStore.authorizationStatusForEntityType_(cn.CNEntityTypeContacts)
+        if mode == '--contacts-authorize' and auth() == cn.CNAuthorizationStatusNotDetermined:
+            done = threading.Event()
+            status(state='RequestingPermission')
+            store.requestAccessForEntityType_completionHandler_(cn.CNEntityTypeContacts,
+                lambda granted, error: done.set())
+            if not done.wait(240):
+                raise TimeoutError()
+        if auth() != cn.CNAuthorizationStatusAuthorized:
+            status(state='ContactsPermissionRequired', code=int(auth()))
+            return 1
+        books, error = store.containersMatchingPredicate_error_(None, None)
+        if error:
+            raise RuntimeError('ContainerReadFailed')
+        targets = [c for c in books if c.name() == 'Google' and c.type() == cn.CNContainerTypeCardDAV]
+        if len(targets) != 1:
+            status(state='GoogleAccountUnverified', matches=len(targets))
+            return 1
+        target = targets[0].identifier()
+        keys = [cn.CNContactGivenNameKey, cn.CNContactFamilyNameKey, cn.CNContactNicknameKey,
+                cn.CNContactPhoneNumbersKey, cn.CNContactEmailAddressesKey,
+                cn.CNContactUrlAddressesKey, cn.CNContactInstantMessageAddressesKey]
+        def fetch():
+            req = cn.CNContactFetchRequest.alloc().initWithKeysToFetch_(keys)
+            req.setUnifyResults_(False)
+            req.setPredicate_(cn.CNContact.predicateForContactsInContainerWithIdentifier_(target))
+            rows = []
+            def receive(c, stop):
+                rows.append(dict(first=c.givenName(), last=c.familyName(), nickname=c.nickname(),
+                    phones=[v.value().stringValue() for v in c.phoneNumbers()],
+                    emails=[v.value() for v in c.emailAddresses()],
+                    urls=[v.value() for v in c.urlAddresses()],
+                    messaging=[(v.value().service(), v.value().username()) for v in c.instantMessageAddresses()]))
+                return False
+            ok, err = store.enumerateContactsWithFetchRequest_error_usingBlock_(req, None, receive)
+            if not ok or err:
+                raise RuntimeError('ContactReadFailed')
+            return rows
+        cards = fetch()
+        if mode == '--contacts-authorize':
+            status(state='Authorized', google_cards=len(cards), google_container=str(target),
+                   default=target==store.defaultContainerIdentifier())
+            return 0
+        batch = json.loads(private_text(ROOT/'google-contacts-import.json'))
+        if batch['google_container'] != target:
+            raise ValueError('WrongContainer')
+        pending = plan_cards(cards, batch['cards'])
+        if mode == '--contacts-preview' or not pending:
+            status(state='Preview' if mode=='--contacts-preview' else 'Checked',
+                   pending=len(pending), added=0, google_cards=len(cards))
+            return 0
+        save = cn.CNSaveRequest.alloc().init()
+        def labeled(value):
+            return cn.CNLabeledValue.labeledValueWithLabel_value_(cn.CNLabelOther, value)
+        for row in pending:
+            c = cn.CNMutableContact.alloc().init()
+            c.setGivenName_(row['first'])
+            c.setFamilyName_(row['last'])
+            c.setNickname_(row.get('nickname',''))
+            c.setPhoneNumbers_([labeled(cn.CNPhoneNumber.phoneNumberWithStringValue_(s)) for s in row.get('phones',[])])
+            c.setEmailAddresses_([labeled(s) for s in row.get('emails',[])])
+            c.setUrlAddresses_([labeled(s) for s in row.get('urls',[])])
+            c.setInstantMessageAddresses_([labeled(cn.CNInstantMessageAddress.alloc().initWithUsername_service_(s,service))
+                                           for service,s in row.get('messaging',[])])
+            save.addContact_toContainerWithIdentifier_(c,target)
+        ok, error = store.executeSaveRequest_error_(save,None)
+        if not ok or error:
+            status(state='SaveFailed', code=error.code() if error else None)
+            return 1
+        after = fetch()
+        if plan_cards(after,batch['cards']):
+            raise RuntimeError('ReadBackFailed')
+        status(state='SavedLocally', added=len(pending), google_cards=len(after))
+        return 0
+    except Exception as exc:
+        status(state=type(exc).__name__, line=__import__('traceback').extract_tb(exc.__traceback__)[-1].lineno)
+        return 1

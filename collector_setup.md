@@ -121,6 +121,30 @@ archive or export config exists. Strava uses your Chrome extension or strava.zip
 Use an explicit list to control enrolment. A host may collect only a subset
 of the sources expected by the whole deployment.
 
+## Google Contacts on the Mac
+
+Use the existing PQM Collector bundle and its normal account. Install
+`pyobjc-framework-Contacts` at the same version as `pyobjc-core` in the build
+environment. Build `PQM Collector.spec` with the enrolled bundle identifier.
+Run `--contacts-authorize` from that application. Check the private
+`google-contacts-status.json` report. The Google container must belong to
+the personal account. Verify it in Internet Accounts before preparing a batch.
+
+For confirmed contacts, supply an owner-only `google-contacts-import.json`
+in the collector data directory. Use the exact `google_container` from the
+authorization report and a `cards` array. Each entry needs `first` and
+`last` plus at least one verified identifier in `phones`, `emails`, `urls`
+or `messaging` (pairs of service and username). A nickname is optional.
+Keep personal data out of the checkout.
+
+Run `--contacts-preview` and check the number pending. Run
+`--contacts-sync` to add missing cards to that specific Google container.
+Both commands stop on a conflicting match. This import leaves existing
+cards unchanged. A local save alone cannot confirm server delivery.
+Check the resulting Google cards, repeat the preview for zero pending
+and remove the private input after verification. Never use the batch
+as a separate contact directory. The scheduled handle lookup is read-only.
+
 ## Personal Messenger
 
 Chrome schedules Messenger independently of the supervisor. Remove `facebook`

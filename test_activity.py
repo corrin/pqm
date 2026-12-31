@@ -100,6 +100,21 @@ class Activity(unittest.TestCase):
             self.assertEqual(calls,[500,1]*3)
             self.assertEqual(state["apple"]["newest"],START.isoformat())
 
+    def test_google_contact_preview_and_replay(self):
+        card = dict(first='Jo', last='Smith', phones=['021 000 1234'],
+                    messaging=[['WeChat', 'jo123']])
+        equivalent = dict(card, phones=['+64210001234'])
+        self.assertEqual(mac_contacts.plan_cards([], [card, equivalent]), [card])
+        self.assertEqual(mac_contacts.plan_cards([card], [equivalent]), [])
+        for conflict in [dict(card, first='Other'), dict(card, phones=['+64211234567']),
+                         dict(first='Jo', last='Smith', emails=['other@example.com'])]:
+            with self.assertRaises(ValueError):
+                mac_contacts.plan_cards([card], [conflict])
+        with self.assertRaises(ValueError):
+            mac_contacts.plan_cards([card, equivalent], [card])
+        with self.assertRaises(ValueError):
+            mac_contacts.plan_cards([], [dict(first='Jo', last='Smith')])
+
     def test_same_name_different_contact_ids(self):
         folder = self.root/"Application Support/AddressBook"
         folder.mkdir(parents=True)

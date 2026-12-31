@@ -47,6 +47,6 @@ app = BUNDLE(
     coll,
     name='PQM Collector.app',
     icon=None,
-    info_plist=dict(LSUIElement=True, NSLocalNetworkUsageDescription="PQM reads enrolled Home Assistant sensors on this network.", NSContactsUsageDescription="PQM resolves observed call and message handles to contact IDs."),
+    info_plist=dict(LSUIElement=True, NSLocalNetworkUsageDescription="PQM reads enrolled Home Assistant sensors on this network.", NSContactsUsageDescription="PQM Collector matches message senders and saves verified contact details in your Google address book."),
     bundle_identifier=settings.get("bundle_id", "org.example.pqm.collector"),
 )
