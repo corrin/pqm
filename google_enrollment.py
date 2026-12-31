@@ -57,9 +57,11 @@ def chrome():
             if key in os.environ:
                 app = Path(os.environ[key])/'Google/Chrome/Application/chrome.exe'
                 if app.is_file():
-                    return webbrowser.get('"'+app.as_posix()+'" %s')
+                    return webbrowser.BackgroundBrowser(str(app))
         raise FileNotFoundError('Google Chrome')
-    return webbrowser.get('open -a "Google Chrome" %s' if sys.platform=='darwin' else 'google-chrome %s')
+    if sys.platform == 'darwin':
+        return webbrowser.get('open -a "Google Chrome" %s')
+    return webbrowser.BackgroundBrowser('google-chrome')
 
 
 def authorize(account):

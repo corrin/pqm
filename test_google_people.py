@@ -147,6 +147,16 @@ class GooglePeople(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'UnderwayClientMismatch'):
                 web_flow(env)
 
+    def test_chrome_does_not_block_callback_on_cold_start(self):
+        import google_enrollment as enrollment
+        with patch.object(enrollment.sys,'platform','win32'), \
+             patch.dict(enrollment.os.environ,{'PROGRAMFILES':str(self.root)}), \
+             patch.object(Path,'is_file',return_value=True), \
+             patch('webbrowser.subprocess.Popen') as launch:
+            launch.return_value.poll.return_value = None
+            self.assertTrue(enrollment.chrome().open('https://example.org',new=2))
+            launch.return_value.wait.assert_not_called()
+
     def test_callback_ignores_other_paths_and_wrong_state(self):
         from google_enrollment import Callback, CALLBACK
         from http.server import HTTPServer
