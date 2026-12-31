@@ -20,6 +20,27 @@ nine yielded message bubbles. The first pane also had zero rows and zero
 visible children when queried directly. A separate Chat History window
 for one chat said No content. This cannot establish what is on the phone.
 
+## Phone as source, Mac as receiver
+
+Reopening the window returned to the signed-in session. My Account showed
+that this device can log in without phone confirmation. Save chat history
+and Automatically download content viewed on other devices were both enabled.
+Neither My Account nor General exposed a control for ongoing reconciliation
+of missed messages. No settings were changed.
+
+Under More → Manage Chat History, **Import chat history to computer**
+describes copying phone history and viewing the merged history on the Mac.
+An individual chat also offered **Import chat history from phone**. The
+bulk import dialog exposed no instructions through Accessibility. No
+transfer was verified. Backup & Restore describes restoring to the phone.
+
+[Desktop users](https://linux.do/t/topic/843615) report gaps even after
+selecting sync at login and describe individual imports on the same network.
+[Mac and iPhone users](https://www.reddit.com/r/Wechat/comments/1snqp09/)
+also report missing older conversations. Test phone sends and receipts with
+the Mac window closed, including a period offline. Using WeChat interactively
+on the Mac must never be a prerequisite for daily collection.
+
 ## Available approaches
 
 * [wechat-mcp](https://github.com/dustin573/wechat-mcp) reads Mac
