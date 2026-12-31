@@ -20,6 +20,27 @@ nine yielded message bubbles. The first pane also had zero rows and zero
 visible children when queried directly. A separate Chat History window
 for one chat said No content. This cannot establish what is on the phone.
 
+## After the phone import
+
+The user imported history. Six visible messages in a direct chat matched
+the separate Chat History window in reverse order, including after reopening
+it. The history rows appended a date and local minute to each text. Six
+messages occupied four distinct minutes. The main pane had only two time
+separators. Neither view supplied a unique message identifier or reliable
+sender field. The accessible bubble frame spanned the full pane width.
+
+Scrolling the conversation list to the top exposed recent chats hidden
+behind virtual cells. Search matched three posts containing the group name.
+Opening the already-read Torqos group's own Chat History instead matched
+four visible message bodies including multiline text on 29 December, at
+18:14, 18:15, 19:03 and 19:58. These are samples, not a count of the day.
+No WeChat messages were uploaded. Never infer direction from a missing sender.
+
+Preserve group evidence through ingestion. For busy hobby groups,
+apply the morning review rule for busy groups. Include announcement activity
+and supporting replies when participation is established. Avoid inferring
+attention from the volume of messages received.
+
 ## Phone as source, Mac as receiver
 
 Reopening the window returned to the signed-in session. My Account showed
@@ -31,8 +52,8 @@ of missed messages. No settings were changed.
 Under More → Manage Chat History, **Import chat history to computer**
 describes copying phone history and viewing the merged history on the Mac.
 An individual chat also offered **Import chat history from phone**. The
-bulk import dialog exposed no instructions through Accessibility. No
-transfer was verified. Backup & Restore describes restoring to the phone.
+bulk import dialog exposed no instructions through Accessibility.
+Backup & Restore describes restoring to the phone.
 
 [Desktop users](https://linux.do/t/topic/843615) report gaps even after
 selecting sync at login and describe individual imports on the same network.

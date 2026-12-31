@@ -35,7 +35,7 @@ Run the ordinary collection path now for each row. Mark each cell with a dated p
 | Claude Web | 29 Dec had 3 automated prompts. On 30 Dec, 3 personal turns matched 3 replies and 2 Chrome visits. | — | 30 Dec Composer check passed. History still partial. | — |
 | ChatGPT | 30 Dec. 416 timed turns across 68 chats reached both downstream paths. 197 lacked a same-day Chrome visit. A second run reprocessed 67 turns from 12 chats with no duplicates. | 31 Dec 06:23. Native status and Neon agree on 67 turns from 12 selected chats, none pending locally. | — | — |
 | Strava | 452 listed, 2 since cutoff. Both dates and durations matched. None on 29 Dec. | 31 Dec 05:05. Neon recorded 2 samples from strava-chrome. | — | — |
-| WeChat | Nine read chats exposed no messages. One separate history view said No content. | Locked delivery unverified. | 31 Dec saved account resumed on unlocked desktop. | Phone history unverified. |
+| WeChat | Imported direct and group texts matched Chat History with per-message minutes. Sender and stable ID unresolved. | Locked delivery unverified. | 31 Dec saved account resumed on unlocked desktop. | Verify new phone messages after import. |
 | Discord export | Archive missing. | — | — | — |
 | Claude Code | 5 prompts and 5 outcomes. Local source files unavailable for comparison. | — | — | — |
 | Codex | 516 prompts and 234 outcomes. Local parser returned 470 prompts. Unresolved discrepancy. | — | — | — |
