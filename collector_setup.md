@@ -129,8 +129,12 @@ the private collector data directory. The contacts code runs on the
 supervisor's Python interpreter. Install `google-auth-oauthlib==1.6.0`
 and HTTPX in that environment.
 
-Enable the People API in the PQM Collector Google Cloud project. Use a
-Desktop OAuth client with the personal Google account. Use production
+The personal installation uses the existing Underway Google Cloud project
+`underway-489907` (number `309024271174`) for the People, Gmail and Calendar
+APIs. The WSL Underway frontend and backend use the same web client.
+Its registered web callback belongs to Underway. The collector's local
+loopback enrollment requires a Desktop OAuth client in the same project.
+Check the client type and project before enrollment. Use production
 publishing status for ongoing sync. Google's external testing mode expires
 Contacts refresh tokens after seven days. See [Google's token expiration
 rules](https://developers.google.com/identity/protocols/oauth2#expiration).
