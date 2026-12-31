@@ -36,6 +36,23 @@ four visible message bodies including multiline text on 29 December, at
 18:14, 18:15, 19:03 and 19:58. These are samples, not a count of the day.
 No WeChat messages were uploaded. Never infer direction from a missing sender.
 
+With one group and its Chat History window open, run
+`python wechat_history.py` on the Mac to check the visible rows in memory.
+It compares the newest-first history with the oldest-first pane and emits
+counts and the latest minute. The command reads no sender names. An
+interactive test right-clicked the left avatar for each visible group
+message and dismissed the menu without selecting its mention action.
+Scrolling exposed the clipped avatar. Two passes gave the same four labels
+in sequence, representing two distinct display names. Both cards offered
+Add to Contacts and exposed neither a WeChat ID nor a phone number.
+
+The diagnostic accepts two in-memory sender samples for comparison.
+Repeated minute, label and text combinations are counted, not collapsed.
+These fields cannot establish a unique event ID or a contact binding.
+Do not infer the sender from a nickname or assign outgoing direction
+when the menu is missing. The avatar test requires an active unlocked
+window. It is unsuitable for the scheduled job.
+
 Preserve group evidence through ingestion. For busy hobby groups,
 apply the morning review rule for busy groups. Include announcement activity
 and supporting replies when participation is established. Avoid inferring
