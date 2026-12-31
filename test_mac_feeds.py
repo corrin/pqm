@@ -15,6 +15,25 @@ from local_imports import discord, whatsapp
 
 
 class Feeds(unittest.TestCase):
+    def test_wechat_counts_placeholders_separately_from_empty_lists(self):
+        import sys
+        from unittest.mock import MagicMock
+        with patch.dict(sys.modules,AppKit=MagicMock(),ApplicationServices=MagicMock()):
+            import wechat
+            root = {"AXChildren":[
+                {"AXIdentifier":"session_list","AXChildren":[{"AXIdentifier":"virtual_cell"}]},
+                {"AXIdentifier":"chat_message_list","AXChildren":[]}]}
+            with patch.object(wechat,"NSRunningApplication") as apps, \
+                    patch.object(wechat,"AXUIElementCreateApplication",return_value=root), \
+                    patch.object(wechat,"AXUIElementSetMessagingTimeout"), \
+                    patch.object(wechat,"attr",dict.get):
+                apps.runningApplicationsWithBundleIdentifier_.return_value = [MagicMock()]
+                info = wechat.inspect()
+                self.assertEqual(info["counts"]["session_list_children"],1)
+                self.assertEqual(info["counts"]["session_list_virtual_cells"],1)
+                self.assertEqual(info["counts"].get("chat_message_list_children"),0)
+                self.assertNotIn("bubble",info["counts"])
+
     def test_wechat_probe_never_certifies_an_empty_inbox(self):
         import sys
         from unittest.mock import MagicMock
@@ -31,6 +50,9 @@ class Feeds(unittest.TestCase):
                     inspect.return_value = dict(state="Inspected",lists=lists,
                                                 counts=dict(bubble=bubbles),truncated=truncated)
                     self.assertEqual(wechat.check(),result)
+                inspect.return_value = dict(state="Inspected",lists=[],
+                                            counts={"login_screen":1},truncated=False)
+                self.assertEqual(wechat.check(),"SignInRequired")
 
     def setUp(self):
         td = tempfile.TemporaryDirectory()

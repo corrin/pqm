@@ -39,11 +39,14 @@ def inspect():
         if role in ("AXMenuBar","AXMenu","AXMenuItem") or depth>30:
             continue
         tag = attr(node,"AXIdentifier")
+        if tag == "login_step_image_":
+            counts["login_screen"] += 1
         if tag in LISTS:
             group = tag
             lists.add(group)
         elif group:
             if tag == "virtual_cell":
+                counts[group+"_virtual_cells"] += 1
                 continue
             counts[group] += 1
             if group == "chat_message_list":
@@ -56,7 +59,10 @@ def inspect():
                     fields.update(str(name) for name in names if str(name).startswith("AX"))
         if role in ("AXList","AXTable","AXRow","AXWindow","AXGroup"):
             roles[role] += 1
-        for child in attr(node,"AXChildren") or ():
+        children = attr(node,"AXChildren") or ()
+        if tag in LISTS:
+            counts[tag+"_children"] += len(children)
+        for child in children:
             todo.append((child,group,depth+1))
     return dict(state="Inspected",nodes=visited,truncated=bool(todo),lists=sorted(lists),
                 roles=roles,counts=counts,message_attribute_names=sorted(fields),
@@ -80,6 +86,8 @@ def check(prompt=False):
         return "WeChatMessageIDsUnavailable"
     if info["truncated"]:
         return "WeChatInspectionIncomplete"
+    if not info["lists"] and info["counts"].get("login_screen"):
+        return "SignInRequired"
     if "chat_message_list" in info["lists"]:
         return "WeChatHistoryUnverified"
     if "session_list" in info["lists"]:
