@@ -1,17 +1,16 @@
 """Google People API access for PQM Collector."""
 import json
-import os
 import re
-import sys
 from contextlib import contextmanager
-from pathlib import Path
 
 import httpx
 
 from pqm_runtime import ROOT, private_text, save_private
 
 SCOPE = 'https://www.googleapis.com/auth/contacts'
-SCOPES = [SCOPE, 'https://www.googleapis.com/auth/userinfo.email', 'openid']
+PROJECT_NUMBER = '309024271174'
+SCOPES = [SCOPE, 'https://www.googleapis.com/auth/gmail.readonly',
+          'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/userinfo.email', 'openid']
 FIELDS = 'metadata,names,nicknames,phoneNumbers,emailAddresses,urls,imClients'
 BASE = 'https://people.googleapis.com/v1/'
 
@@ -56,36 +55,22 @@ def verify_account(client, account):
 def connect(account, authorize=False):
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
-    from google_auth_oauthlib.flow import InstalledAppFlow
 
     token = ROOT/'google-token.json'
     if authorize:
-        config = json.loads(private_text(ROOT/'google-client.json'))
-        desktop = config['installed']
-        if (desktop['auth_uri'] != 'https://accounts.google.com/o/oauth2/auth' or
-                desktop['token_uri'] != 'https://oauth2.googleapis.com/token'):
-            raise ValueError('UnexpectedGoogleEndpoint')
-        flow = InstalledAppFlow.from_client_config(config, SCOPES, autogenerate_code_verifier=True)
-        browser = 'open -a "Google Chrome" %s' if sys.platform=='darwin' else 'google-chrome %s'
-        if sys.platform=='win32':
-            paths = (Path(os.environ[k])/'Google/Chrome/Application/chrome.exe'
-                     for k in ('PROGRAMFILES','PROGRAMFILES(X86)','LOCALAPPDATA') if k in os.environ)
-            chrome = next((p for p in paths if p.is_file()),None)
-            if not chrome:
-                raise FileNotFoundError('Google Chrome')
-            browser = '"'+chrome.as_posix()+'" %s'
-        creds = flow.run_local_server(host='127.0.0.1', port=0, login_hint=account, browser=browser,
-                                      access_type='offline', prompt='consent', timeout_seconds=300,
-                                      authorization_prompt_message=None)
+        from google_enrollment import authorize as enroll
+        creds = enroll(account)
     else:
         if not token.exists():
             raise GoogleEnrollmentRequired('Enroll PQM Collector with Google before enabling contact sync')
         creds = Credentials.from_authorized_user_info(json.loads(private_text(token)))
+    if not creds.client_id.startswith(PROJECT_NUMBER+'-'):
+        raise ValueError('UnderwayClientMismatch')
     if not creds.refresh_token:
         raise ValueError('GoogleOfflineAccessRequired')
     if authorize or not creds.valid:
         creds.refresh(Request())
-    if not creds.has_scopes([SCOPE]) or (creds.granted_scopes and SCOPE not in creds.granted_scopes):
+    if not creds.has_scopes(SCOPES) or (creds.granted_scopes and not set(SCOPES) <= set(creds.granted_scopes)):
         raise PermissionError('GoogleContactsScopeRequired')
     with httpx.Client(headers={'Authorization': 'Bearer '+creds.token}, trust_env=False, timeout=30) as client:
         verify_account(client, account)

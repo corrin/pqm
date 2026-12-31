@@ -132,21 +132,26 @@ and HTTPX in that environment.
 The personal installation uses the existing Underway Google Cloud project
 `underway-489907` (number `309024271174`) for the People, Gmail and Calendar
 APIs. The WSL Underway frontend and backend use the same web client.
-Its registered web callback belongs to Underway. The collector's local
-loopback enrollment requires a Desktop OAuth client in the same project.
-Check the client type and project before enrollment. Use production
+Use that web client and its registered callback for enrollment. Use production
 publishing status for ongoing sync. Google's external testing mode expires
 Contacts refresh tokens after seven days. See [Google's token expiration
 rules](https://developers.google.com/identity/protocols/oauth2#expiration).
 
-Place the downloaded Desktop client in `google-client.json` with owner-only
-access. Set `google_contacts.account` in private `collector.json` to the
+Set `google_contacts.account` in private `collector.json` to the
 personal email and `google_contacts.collect_senders` to true. Remove the
-Mac container setting at cutover. Run
+Mac container setting at cutover. On the enrollment computer install
+`python-dotenv` and the ngrok CLI. Set `UNDERWAY_ENV` to the existing
+Underway backend .env path and ensure the Underway development tunnel
+is stopped. Run
 `python pqm_collector.py --contacts-authorize` once in the signed-in user's
-desktop session. Grant Contacts access and account identification to PQM
-Collector. Enrollment verifies a token refresh, account email and Google
-contact list before saving `google-token.json`. Scheduled jobs use that file
+desktop session. PQM Collector opens Chrome and hosts only the OAuth
+callback while waiting for consent. The requested scopes cover account
+identification, Contacts, Gmail read access and Calendar events. Enrollment
+verifies a token refresh, account email and Google contact list before
+saving `google-token.json`. When enrolling away from the monitor, transfer
+that file over authenticated SSH to the monitor's private data directory
+with mode 0600 and remove the staging copy after verification.
+Scheduled jobs use that file
 and report authentication errors without opening a browser.
 
 For a verified batch, write owner-only `google-contacts-import.json` with

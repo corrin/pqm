@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from urllib.parse import parse_qs, urlsplit
 from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from unittest.mock import patch
@@ -88,13 +89,13 @@ class GooglePeople(unittest.TestCase):
         self.assertFalse(self.writes)
 
     def test_unattended_refresh_survives_restart(self):
-        save_private(self.root/'google-token.json',dict(client_id='test',client_secret='test',
+        save_private(self.root/'google-token.json',dict(client_id=gp.PROJECT_NUMBER+'-test',client_secret='test',
                      refresh_token='test',scopes=gp.SCOPES,expiry='2020-01-01T00:00:00Z'))
         def refresh(creds,request):
             creds.token='renewed'
             creds.expiry=datetime.now(UTC).replace(tzinfo=None)+timedelta(hours=1)
         with patch('google.oauth2.credentials.Credentials.refresh',autospec=True,side_effect=refresh) as renew, \
-             patch('google_auth_oauthlib.flow.InstalledAppFlow.run_local_server') as consent, \
+             patch('google_auth_oauthlib.flow.Flow.authorization_url') as consent, \
              patch.object(gp.httpx,'Client') as client:
             client.return_value.__enter__.return_value=self.client
             for _ in range(2):
@@ -104,8 +105,46 @@ class GooglePeople(unittest.TestCase):
             consent.assert_not_called()
 
     def test_missing_grant_does_not_prompt(self):
-        with patch('google_auth_oauthlib.flow.InstalledAppFlow.run_local_server') as consent:
+        with patch('google_auth_oauthlib.flow.Flow.authorization_url') as consent:
             with self.assertRaises(gp.GoogleEnrollmentRequired):
                 with gp.connect(self.account):
                     self.fail()
             consent.assert_not_called()
+
+    def test_underway_callback_and_pkce(self):
+        from google_enrollment import CALLBACK, web_flow
+        env = self.root/'test.env'
+        settings = ('GOOGLE_CLIENT_ID='+gp.PROJECT_NUMBER+'-test.apps.googleusercontent.com\n'
+                    'GOOGLE_CLIENT_SECRET=test\nGOOGLE_REDIRECT_URI='+CALLBACK)
+        env.write_text(settings)
+        flow = web_flow(env)
+        url, state = flow.authorization_url(access_type='offline')
+        params = parse_qs(urlsplit(url).query)
+        self.assertEqual(params['redirect_uri'], [CALLBACK])
+        self.assertEqual(params['code_challenge_method'], ['S256'])
+        self.assertEqual(params['state'], [state])
+        self.assertEqual(set(params['scope'][0].split()),set(gp.SCOPES))
+        for invalid in (settings.replace(gp.PROJECT_NUMBER,'123'),settings+'/unexpected'):
+            env.write_text(invalid)
+            with self.assertRaisesRegex(ValueError,'UnderwayClientMismatch'):
+                web_flow(env)
+
+    def test_callback_ignores_other_paths_and_wrong_state(self):
+        from google_enrollment import Callback, CALLBACK
+        from http.server import HTTPServer
+        from threading import Thread
+        with HTTPServer(('127.0.0.1',0),Callback) as server:
+            server.state,server.result = 'expected',None
+            server.timeout = 3
+            path = urlsplit(CALLBACK).path
+            for route,status in [('/other?state=expected&code=a',404),
+                                 (path+'?state=wrong&code=a',404),
+                                 (path+'?state=expected&code=b',200)]:
+                thread = Thread(target=server.handle_request)
+                thread.start()
+                response = httpx.get(f'http://127.0.0.1:{server.server_port}'+route,trust_env=False)
+                thread.join()
+                self.assertEqual(response.status_code,status)
+                if status==404:
+                    self.assertIsNone(server.result)
+            self.assertEqual(server.result['code'],['b'])
