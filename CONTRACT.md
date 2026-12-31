@@ -121,6 +121,20 @@ One supervisor runs under local.pqm.collector. Check service.log for exits, runs
 
 Build remote_screen.m as ~/.pqm-activity/pqm-display with the macOS frameworks it imports. The app manages a 1600 by 900 software display on AC power. It uses private CoreGraphics classes and requires a logged-in session. FileVault can require a local unlock after reboot. Changing displays during RustDesk use can interrupt capture.
 
+### Contact identity
+
+Use `activity.contact_links` for confirmed provider identities. Bind an
+incoming sender ID with kind `sender` and a verified one-to-one thread ID
+with kind `direct` for outgoing messages. Scope both to the collector,
+service and account. Never bind a group thread to a person. Verify each
+identity before inserting a binding. A display name alone is insufficient.
+
+`activity.events.contact_id` uses the same computer and Contacts identifier
+as calls and Apple messages. A link resolves only while the contact is
+present with a consistent name in the Mac handle snapshot. The source
+sender and conversation identifiers remain unchanged. Contact links live
+in Neon and do not edit the user's address books.
+
 ### WeChat
 
 The collector checks WeChat Accessibility structure without reading message text or window titles. A reusable control ID cannot identify a message. Check wechat.json for child and virtual cell counts and collector.health for the reason collection is blocked. The sign-in screen, missing chat pane and [unverified history](wechat_spike.md) are distinct failures.
