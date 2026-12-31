@@ -163,9 +163,9 @@ def main():
         raise SystemExit("This source requires macOS")
     if not MAC and args[:1] == ["--claude-review"] and not (ROOT/"claude-export.json").is_file():
         raise SystemExit("Claude requires claude-export.json on this platform")
-    if len(args)==2 and args[0] in ('--claude-gmail-check','--claude-gmail-setup'):
+    if len(args)==2 and args[0]=='--claude-gmail-check':
         from claude_export import gmail_check
-        return gmail_check(args[1], setup=args[0]=='--claude-gmail-setup')
+        return gmail_check(args[1])
     if args == ['--draft-check']:
         from claude_web import run
         return run(datetime.now(UTC).date().isoformat(), check_only=True)

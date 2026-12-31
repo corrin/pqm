@@ -1,30 +1,27 @@
-"""Daily Claude account export through the user's Chrome profile and read-only mail."""
+"""Daily Claude account export through the user's Chrome profile and read-only Gmail."""
+from base64 import urlsafe_b64decode
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from email import policy
 from email.parser import BytesParser
 from email.utils import parsedate_to_datetime
 from html import unescape
-import imaplib
 import json
 import os
 import re
-import ssl
-import warnings
-from getpass import getpass, GetPassWarning
 import time
 from urllib.parse import urlsplit
 from zipfile import is_zipfile
 
-import certifi
-
 from claude_export_probe import read_chats, review_items
 from collector import MAC, chrome_root, neon_row
-from pqm_runtime import ROOT, private_text, save_private
+from pqm_runtime import ROOT, save_private
 
 
 SETTINGS = "https://claude.ai/new#settings/data-privacy-controls/export-data"
 READY = "your data is ready for download"
 CLAUDE_MAIL = "mail.anthropic.com"
+GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
 EXPORT_SUBJECT = "Your Claude confirmation code"
 
 
@@ -86,62 +83,26 @@ def mail_value(raw, cfg, since, kind):
     raise ExportError("ClaudeAmbiguousMail")
 
 
-def connect_imap(host):
-    context = ssl.create_default_context(cafile=certifi.where())
-    return imaplib.IMAP4_SSL(host, ssl_context=context, timeout=20)
+@contextmanager
+def mailbox(cfg):
+    """Yield an HTTP client signed in to the enrolled Google account."""
+    from google_people import connect
+    with connect(cfg["mailbox"]) as people:
+        yield people.client
 
 
-def mail_password(cfg):
+def search(mail, query, limit=100):
+    page = mail.get(GMAIL, params=dict(q=query, maxResults=limit)).raise_for_status().json()
+    return [m["id"] for m in page.get("messages", [])]
+
+
+def gmail_check(address):
+    """Exercise the scheduled job's sign-in and search without fetching messages."""
     try:
-        saved = json.loads(private_text(ROOT/"claude-mail.json"))
-        if (saved["mailbox"],saved["imap_host"]) != (cfg["mailbox"],cfg["imap_host"]):
-            raise ExportError("ClaudeMailAccountMismatch")
-        if not isinstance(saved["password"],str) or not saved["password"]:
-            raise ExportError("ClaudeMailPasswordMissing")
-        return saved["password"]
-    except (OSError, ValueError, KeyError, TypeError):
-        raise ExportError("ClaudeMailCredentialUnavailable") from None
-
-
-def mailbox(cfg, password=None):
-    if cfg["mailbox"].lower().endswith("@gmail.com") and cfg["imap_host"] != "imap.gmail.com":
-        raise ExportError("ClaudeGmailHost")
-    if password is None:
-        password = mail_password(cfg)
-    mail = connect_imap(cfg["imap_host"])
-    try:
-        mail.login(cfg["mailbox"], password)
-        if mail.select("INBOX", readonly=True)[0] != "OK":
-            raise ExportError("ClaudeInboxUnavailable")
-        return mail
-    except Exception:
-        mail.shutdown()
-        raise
-
-
-def gmail_check(address, *, setup=False):
-    """Exercise the scheduled job's connection and search without fetching message bodies."""
-    try:
-        cfg = dict(imap_host="imap.gmail.com", mailbox=address)
-        password = None
-        if setup:
-            with warnings.catch_warnings():
-                warnings.simplefilter("error", GetPassWarning)
-                password = getpass("Gmail app password: ").replace(" ","")
-            if not password:
-                raise ExportError("ClaudeMailPasswordMissing")
-        with mailbox(cfg, password) as mail:
-            cursor = int(mail.response("UIDNEXT")[1][0])
-            int(mail.response("UIDVALIDITY")[1][0])
-            status, _ = mail.uid("SEARCH", None, "UID", f"{cursor}:*", "FROM", '"'+CLAUDE_MAIL+'"')
-            if status != "OK":
-                raise ExportError("ClaudeMailSearch")
-            if setup:
-                save_private(ROOT/"claude-mail.json",dict(cfg,password=password))
-            print("ClaudeGmailReady", mail.sock.version())
-            return 0
-    except ExportError as exc:
-        print(str(exc))
+        with mailbox(dict(mailbox=address)) as mail:
+            search(mail, "from:"+CLAUDE_MAIL, 1)
+        print("ClaudeGmailReady")
+        return 0
     except Exception as exc:
         print("ClaudeMailCheck", type(exc).__name__)
     return 1
@@ -149,30 +110,24 @@ def gmail_check(address, *, setup=False):
 
 def wait_mail(mail, cfg, marker, kind, timeout):
     deadline = time.monotonic() + timeout
+    seen = set()
     while True:
-        mail.noop()
-        status, data = mail.uid("SEARCH", None, "UID", f"{marker['next']}:*",
-                                "FROM", '"'+cfg["sender"]+'"')
-        if status != "OK":
-            raise ExportError("ClaudeMailSearch")
-        for uid in reversed(data[0].split()):
-            # IMAP ranges include the last message even when UIDNEXT exceeds it.
-            if int(uid) < marker["next"]:
+        # Gmail lists newest first, so a resent code wins over the one it replaced.
+        for mid in search(mail, f"from:{cfg['sender']} after:{marker['since']-1}"):
+            if mid in seen:
                 continue
-            status, parts = mail.uid("FETCH", uid, "(BODY.PEEK[])")
-            if status != "OK" or not isinstance(parts[0], tuple):
-                raise ExportError("ClaudeMailFetch")
-            value = mail_value(parts[0][1], cfg, marker["since"], kind)
+            raw = mail.get(GMAIL+"/"+mid, params=dict(format="raw")).raise_for_status().json()["raw"]
+            value = mail_value(urlsafe_b64decode(raw+"=="), cfg, marker["since"], kind)
             if value:
                 return value
+            seen.add(mid)
         if time.monotonic() >= deadline:
             raise ExportError("ClaudeCodeTimeout" if kind == "code" else "ClaudeExportPending")
         time.sleep(10)
 
 
-def request_marker(mail, cfg, pending):
-    marker = dict(since=int(time.time()), next=int(mail.response("UIDNEXT")[1][0]),
-                  validity=int(mail.response("UIDVALIDITY")[1][0]), account=cfg["account_uuid"])
+def request_marker(cfg, pending):
+    marker = dict(since=int(time.time()), account=cfg["account_uuid"])
     # A lost click acknowledgement must not submit a second export on restart.
     with pending.open("x") as stream:
         json.dump(marker, stream)
@@ -230,8 +185,7 @@ def export_link(page, day, cfg, pending, request):
     with mailbox(cfg) as mail:
         if pending.exists():
             marker = json.loads(pending.read_text())
-            if (marker["account"] != cfg["account_uuid"] or
-                    marker["validity"] != int(mail.response("UIDVALIDITY")[1][0])):
+            if marker["account"] != cfg["account_uuid"]:
                 raise ExportError("ClaudeRequestMismatch")
         elif request is None:
             raise ExportError("ClaudeRequestMismatch")

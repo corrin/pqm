@@ -106,17 +106,11 @@ These checks do not establish unattended retrieval.
    window in that profile and closes it after use. Run `--draft-check` to
    verify the signed-in composer without submitting a prompt. On Linux
    stage an existing account archive for import.
-3. Run the collector with `--claude-gmail-setup your-address@gmail.com`
-   in an interactive terminal. The hidden prompt takes a Gmail app password.
-   Only a successful login and read-only search replace `claude-mail.json`
-   in the collector data directory. This plaintext file is owner-only on
-   Linux and macOS. It binds the password to the account and IMAP host.
-   Test with `--claude-gmail-check your-address@gmail.com`.
+3. Export mail is read through the Gmail API with the Google sign-in enrolled
+   for contacts (`google-token.json`, scope `gmail.readonly`). `mailbox` must be
+   that account. Test with `--claude-gmail-check your-address@gmail.com`.
    Expect `ClaudeGmailReady` before requesting a live export. This checks
-   TLS, credential access, login, read-only INBOX selection and UID search
-   without fetching messages or creating an export.
-   The job opens INBOX read-only over verified TLS. Use a dedicated mailbox
-   for export mail where possible. The credential itself may grant broader access.
+   the sign-in and a search without fetching messages or creating an export.
 4. Configure `~/.pqm-activity/claude-export.json` with owner-only permissions.
    Use the account UUID from a trusted export's conversation `account.uuid`
    and verify the sender and export verification subject in your mail.
@@ -130,7 +124,6 @@ These checks do not establish unattended retrieval.
 {
   "account_uuid": "replace-with-enrolled-account-uuid",
   "automation_permitted": false,
-  "imap_host": "imap.gmail.com",
   "mailbox": "your-address@gmail.com",
   "sender": "mail.anthropic.com",
   "export_code_subject": "Your Claude confirmation code"

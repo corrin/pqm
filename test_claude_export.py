@@ -1,17 +1,17 @@
+from base64 import urlsafe_b64encode
+from contextlib import nullcontext
 from datetime import date, datetime, UTC
 from email.message import EmailMessage
 from email.utils import format_datetime
 from io import BytesIO
-import imaplib
-import os
 import json
 from pathlib import Path
-from socketserver import StreamRequestHandler, TCPServer
 from tempfile import TemporaryDirectory
-from threading import Thread
 import unittest
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
+
+import httpx
 
 import claude_export as export
 import claude_web
@@ -42,33 +42,17 @@ def archive_bytes(mid="msg"):
     return buf.getvalue()
 
 
-class ExportInbox(StreamRequestHandler):
-    def handle(self):
-        self.wfile.write(b"* OK test inbox\r\n")
-        searches = 0
-        for line in self.rfile:
-            tag, command = line.rstrip().split(b" ",1)
-            if command == b"CAPABILITY":
-                self.wfile.write(b"* CAPABILITY IMAP4rev1\r\n")
-            elif command == b"EXAMINE INBOX":
-                self.wfile.write(b"* 0 EXISTS\r\n* OK [UIDNEXT 1] next\r\n* OK [UIDVALIDITY 3] valid\r\n")
-            elif command == b'UID SEARCH UID 1:* FROM "mail.anthropic.com"':
-                searches += 1
-                self.wfile.write(b"* SEARCH 1\r\n" if searches == 1 else b"* SEARCH 1 2\r\n")
-            elif command in (b"UID FETCH 1 (BODY.PEEK[])", b"UID FETCH 2 (BODY.PEEK[])"):
-                uid = command.split()[2]
-                subject, body = ((export.EXPORT_SUBJECT,"Enter this code to start a data export. 12345678")
-                                 if uid == b"1" else (export.READY, LINK))
-                raw = mail(body,subject,"Anthropic <no-reply-test_123@mail.anthropic.com>")
-                self.wfile.write(b"* %s FETCH (UID %s BODY[] {%d}\r\n" % (uid,uid,len(raw))
-                                 + raw + b")\r\n")
-            elif command == b"LOGOUT":
-                self.wfile.write(b"* BYE closing\r\n")
-                return
-            elif command != b"NOOP" and not command.startswith(b"LOGIN "):
-                self.wfile.write(tag+b" BAD unexpected command\r\n")
-                continue
-            self.wfile.write(tag+b" OK done\r\n")
+def inbox(messages, requests=None):
+    """A Gmail API client over a mutable list of raw messages, oldest first."""
+    def handle(request):
+        if requests is not None:
+            requests.append(request)
+        mid = request.url.path.rsplit("/",1)[1]
+        if mid == "messages":
+            return httpx.Response(200,json=dict(messages=[dict(id=str(i)) for i in range(len(messages))][::-1])
+                                  if messages else dict(resultSizeEstimate=0))
+        return httpx.Response(200,json=dict(raw=urlsafe_b64encode(messages[int(mid)]).decode().rstrip("=")))
+    return httpx.Client(transport=httpx.MockTransport(handle))
 
 
 class ExportTest(unittest.TestCase):
@@ -90,51 +74,17 @@ class ExportTest(unittest.TestCase):
                 self.assertEqual(writer.return_value.send.call_args.args[-1][-2:],[0,"ClaudeAutomationOnly"])
             upload.assert_not_called()
 
-    def test_setup_verifies_before_replacing_and_binds_credentials(self):
-        cfg = dict(mailbox="test@gmail.com", imap_host="imap.gmail.com")
-        with TemporaryDirectory() as d, patch.object(export,"ROOT",Path(d)), \
-                patch.object(export,"getpass",return_value="test only"), \
-                patch.object(export,"connect_imap") as connect, patch("builtins.print") as output:
-            client = connect.return_value
-            client.__enter__.return_value = client
-            client.select.return_value = ("OK", [])
-            client.response.side_effect = [("UIDNEXT",[b"10"]),("UIDVALIDITY",[b"1"])]
-            client.uid.return_value = ("OK",[b"9"])
-            self.assertEqual(export.gmail_check(cfg["mailbox"],setup=True),0)
-            self.assertEqual(export.mail_password(cfg),"testonly")
-            for other in (dict(cfg,mailbox="other"),dict(cfg,imap_host="example.org")):
-                with self.assertRaisesRegex(export.ExportError,"AccountMismatch"):
-                    export.mail_password(other)
-            client.login.side_effect = imaplib.IMAP4.error("mail failed")
-            with patch.object(export,"getpass",return_value="rejected"):
-                self.assertEqual(export.gmail_check(cfg["mailbox"],setup=True),1)
-            self.assertEqual(export.mail_password(cfg),"testonly")
-            self.assertNotIn("testonly",str(output.call_args_list))
-            self.assertNotIn("rejected",str(output.call_args_list))
-            if os.name=="posix":
-                path = Path(d)/"claude-mail.json"
-                self.assertEqual(path.stat().st_mode & 0o777,0o600)
-                path.chmod(0o644)
-                with self.assertRaisesRegex(export.ExportError,"CredentialUnavailable"):
-                    export.mail_password(cfg)
-
     def test_gmail_check_reads_no_messages(self):
-        with patch.object(export,"connect_imap") as connect, \
-                patch.object(export,"mail_password",return_value="fixture"), \
+        requests = []
+        with patch.object(export,"mailbox",return_value=nullcontext(inbox([mail(LINK)],requests))) as mailbox, \
                 patch("builtins.print") as output:
-            mail_client = connect.return_value
-            mail_client.__enter__.return_value = mail_client
-            mail_client.select.return_value = ("OK", [])
-            mail_client.response.side_effect = [("UIDNEXT",[b"10"]),("UIDVALIDITY",[b"1"])]
-            mail_client.uid.return_value = ("OK",[b"9"])
             self.assertEqual(export.gmail_check("example@gmail.com"),0)
-            connect.assert_called_once_with("imap.gmail.com")
-            mail_client.select.assert_called_once_with("INBOX",readonly=True)
-            mail_client.uid.assert_called_once_with("SEARCH",None,"UID","10:*","FROM",'"mail.anthropic.com"')
-            self.assertNotIn("fixture",str(output.call_args_list))
-            with self.assertRaisesRegex(export.ExportError,"GmailHost"):
-                export.mailbox(dict(mailbox="example@gmail.com",imap_host="example.org"))
-            connect.assert_called_once()
+            mailbox.assert_called_once_with(dict(mailbox="example@gmail.com"))
+            request, = requests
+            self.assertEqual((request.method,str(request.url.copy_with(query=None))),("GET",export.GMAIL))
+            mailbox.side_effect = PermissionError("secret")
+            self.assertEqual(export.gmail_check("example@gmail.com"),1)
+            self.assertNotIn("secret",str(output.call_args_list))
 
     def test_gmail_confirmation_is_scoped_to_export(self):
         cfg = dict(CFG,sender=export.CLAUDE_MAIL,export_code_subject=export.EXPORT_SUBJECT)
@@ -178,11 +128,12 @@ class ExportTest(unittest.TestCase):
                 patch.object(export,"wait_mail",return_value=LINK), \
                 patch.object(mac,"save_download") as save:
             pending = Path(d)/"request"
-            pending.write_text(json.dumps(dict(account="acct",validity=123)))
-            mailbox.return_value.__enter__.return_value.response.return_value=("UIDVALIDITY",[b"123"])
+            pending.write_text(json.dumps(dict(account="acct",since=0)))
             self.assertEqual(export.export_link(None,date.fromisoformat(DAY),CFG,pending,None),LINK)
             request.assert_not_called()
             save.assert_not_called()
+            with self.assertRaisesRegex(export.ExportError,"RequestMismatch"):
+                export.export_link(None,date.fromisoformat(DAY),dict(CFG,account_uuid="other"),pending,None)
 
     def test_account_manifest_only_downloads_conversations(self):
         with TemporaryDirectory() as d:
@@ -224,15 +175,25 @@ class ExportTest(unittest.TestCase):
         self.assertIsNone(export.mail_value(code,dict(sender=CFG["sender"]),0,"code"))
 
     def test_retry_waits_for_fresh_mail(self):
-        inbox = Mock()
-        marker = dict(since=0,next=10)
-        inbox.uid.return_value = ("OK",[b"9"])
+        since = int(datetime.now(UTC).timestamp())
+        marker = dict(since=since)
+        stale = mail(LINK+"old").replace(str(datetime.now(UTC).year).encode(),b"2020",1)
+        requests = []
+        messages = [stale]
+        client = inbox(messages,requests)
         with self.assertRaisesRegex(export.ExportError,"Pending"):
-            export.wait_mail(inbox,CFG,marker,"link",0)
-        inbox.uid.assert_called_once()
-        inbox.uid.side_effect = [("OK",[b"10"]),("OK",[(b"",mail(LINK))])]
-        self.assertEqual(export.wait_mail(inbox,CFG,marker,"link",0),LINK)
-        self.assertEqual(inbox.uid.call_args.args[-1],"(BODY.PEEK[])")
+            export.wait_mail(client,CFG,marker,"link",0)
+        self.assertEqual(requests[0].url.params["q"],f"from:{CFG['sender']} after:{since-1}")
+        messages.append(mail(LINK))
+        self.assertEqual(export.wait_mail(client,CFG,marker,"link",0),LINK)
+        messages.append(mail(LINK+"newer"))
+        self.assertEqual(export.wait_mail(client,CFG,marker,"link",0),LINK+"newer")
+        self.assertEqual({r.method for r in requests},{"GET"})
+
+    def test_mail_failure_is_raised(self):
+        client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(403)))
+        with self.assertRaises(httpx.HTTPStatusError):
+            export.wait_mail(client,CFG,dict(since=0),"link",0)
 
     def test_upload_retry_and_replay(self):
         with TemporaryDirectory() as d, patch.object(export,"fetch") as fetch, \
@@ -264,18 +225,16 @@ class ExportTest(unittest.TestCase):
             task.return_value.__enter__.return_value = (window,None)
             save.side_effect = lambda w,url,path: path.write_bytes(archive_bytes())
             cfg = dict(CFG,sender="mail.anthropic.com",export_code_subject="Your Claude confirmation code",
-                       mailbox="test@gmail.com", imap_host="imap.gmail.com")
+                       mailbox="test@gmail.com")
             marker = Path(d)/"request"
             archive = Path(d)/"export.zip"
-            export.save_private(Path(d)/"claude-mail.json", dict(cfg,password="fixture"))
-            with TCPServer(("127.0.0.1",0), ExportInbox) as server, \
-                    patch.object(export,"ROOT",Path(d)), \
-                    patch.object(export,"connect_imap",side_effect=lambda host:
-                                 imaplib.IMAP4(*server.server_address,timeout=10)):
-                Thread(target=server.handle_request,daemon=True).start()
+            sender = "Anthropic <no-reply-test_123@mail.anthropic.com>"
+            messages = [mail("Enter this code to start a data export. 12345678",export.EXPORT_SUBJECT,sender)]
+            digits.side_effect = lambda *args: messages.append(mail(LINK,export.READY,sender))
+            with patch.object(export,"mailbox",return_value=nullcontext(inbox(messages))):
                 export.fetch(Path(d),date.fromisoformat(DAY),dict(cfg,automation_permitted=True),marker,archive)
             self.assertEqual(digits.call_args.args[-1],"12345678")
             save.assert_called_once_with(window,LINK,archive)
-            self.assertEqual(json.loads(marker.read_text())["validity"],3)
+            self.assertEqual(json.loads(marker.read_text())["account"],"acct")
             self.assertEqual(export.read_chats(archive)[0]["uuid"],"chat")
             task.return_value.__exit__.assert_called_once()

@@ -150,7 +150,7 @@ def request(window,day,mail,cfg,pending):
     from claude_export import request_marker
     set_range(window,day)
     button = wait_for(lambda: control(window,"AXButton","Export"))
-    marker = request_marker(mail,cfg,pending)
+    marker = request_marker(cfg,pending)
     press(button)
     confirm(window,mail,cfg,marker)
     return marker
