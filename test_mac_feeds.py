@@ -92,6 +92,18 @@ class Feeds(unittest.TestCase):
         state["apple"]["checked"] = (now+timedelta(seconds=1)).isoformat()
         self.assertFalse(due(attempts(state,lines),now+timedelta(minutes=10)))
 
+    def test_activity_snapshot_starts_at_complete_header(self):
+        import activity_watch
+        with tempfile.TemporaryDirectory() as folder, patch.object(activity_watch, 'ROOT', Path(folder)):
+            log = Path(folder)/'runs.log'
+            header = START.isoformat()+' 22 background\n'
+            error = 'apple PermissionError mac_activity.py 88\n'
+            for prefix in ['x\n', header[:-15]]:
+                fragment = '' if prefix.endswith('\n') else header[-15:]
+                tail = fragment + header + error
+                log.write_bytes((prefix+tail.ljust(32768)).encode())
+                self.assertEqual(activity_watch.snapshot()['apple'], (START,'PermissionError'))
+
     def test_offline_replay(self):
         db=sqlite3.connect(":memory:")
         self.addCleanup(db.close)

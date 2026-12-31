@@ -32,7 +32,11 @@ def snapshot():
     if not (ROOT/"runs.log").exists():
         return {}
     with (ROOT/"runs.log").open("rb") as f:
-        f.seek(max(0, os.fstat(f.fileno()).st_size-32768))
+        offset = os.fstat(f.fileno()).st_size - 32768
+        if offset > 0:
+            # Include a preceding newline so a complete first record survives.
+            f.seek(offset-1)
+            f.readline()
         lines = f.read().decode(errors="replace").splitlines()
     state = ROOT/"activity-state.json"
     return attempts(read(state) if state.exists() else {}, lines)
