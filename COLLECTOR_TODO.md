@@ -16,7 +16,7 @@ For every source, compare a known phone event and a known desktop event where su
 
 ## Fix these first
 
-- [ ] **Google Contacts** — Authorize the personal account for People API writes. Reconcile the iCloud-only changes against Google Contacts. Verify repeat runs, duplicate handling, preservation of existing fields and visibility of saved contacts in Google. The Mac handle lookup measures local label coverage only. Verify a scheduled write before relying on daily updates.
+- [ ] **Google Contacts and Calendar** — Verify the personal Google account as the Apple apps' destination for new records before using them. Reconcile existing iCloud cards against Google Contacts before retiring iCloud Contacts. Verify edits in Google. Confirm a scheduled contact write and duplicate-free replay. The Mac handle lookup measures local label coverage only.
 
 Checks on 30 December 2026 cover the 29 December Auckland day. Counts refer to records in the planner input unless otherwise stated. A matching day does not establish unattended access.
 
