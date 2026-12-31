@@ -111,6 +111,24 @@ class GooglePeople(unittest.TestCase):
                     self.fail()
             consent.assert_not_called()
 
+    def test_refresh_expiry_is_distinct_from_access_expiry(self):
+        from google.oauth2.credentials import Credentials
+        from types import SimpleNamespace
+        for lifetime in (604511, None):
+            payload = dict(access_token='renewed',expires_in=3600,token_type='Bearer')
+            if lifetime:
+                payload['refresh_token_expires_in'] = lifetime
+            response = SimpleNamespace(status=200,data=json.dumps(payload).encode())
+            creds = Credentials(None,refresh_token='test',client_id='test',client_secret='test',
+                                token_uri='https://oauth2.googleapis.com/token')
+            with patch('google.auth.transport.requests.Request.__call__',return_value=response):
+                deadline = gp.renew(creds)
+            if lifetime:
+                seconds = (datetime.fromisoformat(deadline)-datetime.now(UTC)).total_seconds()
+                self.assertAlmostEqual(seconds,lifetime,delta=3)
+            else:
+                self.assertIsNone(deadline)
+
     def test_underway_callback_and_pkce(self):
         from google_enrollment import CALLBACK, web_flow
         env = self.root/'test.env'

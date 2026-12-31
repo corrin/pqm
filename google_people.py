@@ -2,6 +2,7 @@
 import json
 import re
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
@@ -51,25 +52,46 @@ def verify_account(client, account):
         raise ValueError('GoogleAccountUnverified')
 
 
+def renew(creds):
+    from google.auth.transport.requests import Request
+
+    class GrantRequest(Request):
+        expires_at = None
+
+        def __call__(self, *args, **kwargs):
+            response = super().__call__(*args, **kwargs)
+            if response.status == 200:
+                seconds = json.loads(response.data).get('refresh_token_expires_in')
+                if seconds is not None:
+                    self.expires_at = (datetime.now(UTC)+timedelta(seconds=int(seconds))).isoformat()
+            return response
+
+    request = GrantRequest()
+    creds.refresh(request)
+    return request.expires_at
+
+
 @contextmanager
 def connect(account, authorize=False):
-    from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
 
     token = ROOT/'google-token.json'
+    previous = None
     if authorize:
         from google_enrollment import authorize as enroll
         creds = enroll(account)
     else:
         if not token.exists():
             raise GoogleEnrollmentRequired('Enroll PQM Collector with Google before enabling contact sync')
-        creds = Credentials.from_authorized_user_info(json.loads(private_text(token)))
+        previous = private_text(token)
+        creds = Credentials.from_authorized_user_info(json.loads(previous))
     if not creds.client_id.startswith(PROJECT_NUMBER+'-'):
         raise ValueError('UnderwayClientMismatch')
     if not creds.refresh_token:
         raise ValueError('GoogleOfflineAccessRequired')
-    if authorize or not creds.valid:
-        creds.refresh(Request())
+    refreshed = authorize or not creds.valid
+    if refreshed:
+        expires_at = renew(creds)
     if not creds.has_scopes(SCOPES) or (creds.granted_scopes and not set(SCOPES) <= set(creds.granted_scopes)):
         raise PermissionError('GoogleContactsScopeRequired')
     with httpx.Client(headers={'Authorization': 'Bearer '+creds.token}, trust_env=False, timeout=30) as client:
@@ -77,7 +99,11 @@ def connect(account, authorize=False):
         people = People(client)
         if authorize:
             people.list_cards()
-        save_private(token, json.loads(creds.to_json()))
+        if refreshed and (authorize or private_text(token) == previous):
+            saved = json.loads(creds.to_json())
+            if expires_at:
+                saved['refresh_token_expires_at'] = expires_at
+            save_private(token, saved)
         yield people
 
 
