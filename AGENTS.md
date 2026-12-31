@@ -1,5 +1,9 @@
 # PQM
 
+Use the right tool for each job. Prefer established services and maintained third-party libraries. Before building a feature, check which existing tool owns the data or already provides the capability.
+
+Make changes in the system of record through its supported interface. Maintain people and their service identities in Contacts, events in Google Calendar and tasks in Todoist. Verify changes at the source and through PQM's normal read path. Never create parallel records, identity mappings or workarounds in PQM to compensate for missing source data or access. If the source cannot be updated, report the specific blocker.
+
 The Kitchen MacBook is a dedicated collection server. Nobody uses it for personal work. Every collector must capture the user's activity across devices, including phones, the kitchen computer and other desktops. Prefer account history, linked-device sync or direct evidence from the originating device. Exclude the server's own windows, foreground samples and automated prompts from human activity. A successful local read cannot establish cross-device coverage. Verify known remote events through Neon and the planner, check replay for duplicates and report missing or unverified coverage.
 
 PQM Collector and every child process run as the user and access the user's own data through their normal accounts, profiles and logins. This applies to every integration, including Codex, Claude, Messenger and Strava. Never create or use isolated accounts, browser profiles, copied sessions or fallback logins. Open ordinary windows as needed and close the windows you create.

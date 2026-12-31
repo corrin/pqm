@@ -41,24 +41,13 @@ end $$;
 revoke all on function activity.label_facebook(text,jsonb) from public;
 grant execute on function activity.label_facebook(text,jsonb) to chat_writer;
 
--- A direct thread can have a different ID from its peer (e.g. Signal).
--- Confirmed bindings survive replacement of the Mac's handle snapshot.
-create table if not exists activity.contact_links (
- computer text not null, app text not null, account_id text not null,
- kind text not null check (kind in ('sender','direct')),
- external_id text not null check (external_id <> ''),
- contact_id text not null check (contact_id <> ''),
- primary key (computer,app,account_id,kind,external_id)
-);
-
 create or replace view activity.events as
 select m.at, m.computer, m.app, case when m.from_me then 'sent' else 'received' end as event,
  jsonb_build_array('message',m.app,m.account_id,m.chat_id,m.message_id) as id,
  case when m.chat_id is not null then jsonb_build_array(m.app,m.account_id,m.chat_id) end as conversation_id,
  case when m.person_id is not null then jsonb_build_array(m.app,m.account_id,m.person_id) end as sender_id,
- case when coalesce(n.contact_id,l.contact_id) is not null
-      then jsonb_build_array(m.computer,coalesce(n.contact_id,l.contact_id)) end as contact_id,
- coalesce(n.name,l.name) as contact,case when m.app='facebook' then author.name else m.person end as sender,
+ case when n.contact_id is not null then jsonb_build_array(n.computer,n.contact_id) end as contact_id,
+ n.name as contact,case when m.app='facebook' then author.name else m.person end as sender,
  case when m.app='facebook' and peer.user_id is not null then peer.name else m.chat end as conversation,m.chars,null::float8 as seconds,
  null::jsonb as page_id,null::text as site,m.recorded_at,
  null::text as provider,null::boolean as answered,null::text as call_party,
@@ -69,16 +58,6 @@ left join activity.facebook_names peer on m.app='facebook' and peer.account_id=m
 left join activity.contact_names n on n.computer=m.computer and m.app in ('imessage','sms','rcs')
  and n.handle=case when not m.from_me then m.person_id
                    when split_part(m.chat_id,';',2)='-' then split_part(m.chat_id,';',3) end
-left join (
- select b.computer,b.app,b.account_id,b.kind,b.external_id,b.contact_id,min(c.name) as name
- from activity.contact_links b join activity.contact_names c using(computer,contact_id)
- group by b.computer,b.app,b.account_id,b.kind,b.external_id,b.contact_id
- having count(distinct c.name)=1
-) l on l.computer=m.computer and l.app=m.app and l.account_id=m.account_id
- and l.kind=case when m.from_me then 'direct' else 'sender' end
- and l.external_id=case when not m.from_me then m.person_id
-                        when m.is_group=false or (m.app='facebook' and m.is_group is null)
-                        then m.chat_id end
 union all
 select c.at,c.computer,'phone',case when c.from_me then 'outgoing call' when not c.from_me and c.answered then 'incoming call'
  when not c.from_me and not c.answered then 'missed call' else 'call' end,
