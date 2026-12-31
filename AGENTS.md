@@ -1,5 +1,7 @@
 # PQM
 
+PQM Collector is the only PQM application on the collection server. Use its existing process and schedule for all integrations, including contacts and calendar. Do not create separate apps, permission helpers, launch agents or schedulers, even for a technical spike. Request any required access through PQM Collector itself.
+
 Use the right tool for each job. Prefer established services and maintained third-party libraries. Before building a feature, check which existing tool owns the data or already provides the capability.
 
 Make changes in the system of record through its supported interface. Maintain people and their service identities in Google Contacts, events in Google Calendar and tasks in Todoist. Verify changes at the source and through PQM's normal read path. Never create parallel records, identity mappings or workarounds in PQM to compensate for missing source data or access. If the source cannot be updated, report the specific blocker.
