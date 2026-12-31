@@ -7,6 +7,7 @@ import re
 import sqlite3
 import sys
 import tempfile
+import time
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from itertools import batched
@@ -229,6 +230,16 @@ def foreground_rows(start, end):
                 yield row
 
 
+def read_queue(path):
+    # Windows denies access while the sender is renaming or deleting the file.
+    for _ in range(20):
+        try:
+            return path.read_text(encoding='utf8')
+        except PermissionError:
+            time.sleep(.1)
+    return path.read_text(encoding='utf8')
+
+
 def hook_error(tool, path, end):
     import chatlog
     import shlex
@@ -262,7 +273,7 @@ def hook_error(tool, path, end):
             return 'Missing' + event
     for queue in [chatlog.SPOOL, *chatlog.DATA.glob('sending-*.jsonl')]:
         try:
-            lines = queue.read_text(encoding='utf8').splitlines()
+            lines = read_queue(queue).splitlines()
         except FileNotFoundError:
             continue
         for line in lines:

@@ -73,6 +73,20 @@ class Collection(unittest.TestCase):
                 (root / 'sending-1.jsonl').write_text(json.dumps({'at': START.isoformat(), 'tool': 'codex'}))
                 self.assertEqual(hook_error('codex', path, START + timedelta(minutes=11)), 'UploadOverdue')
 
+    def test_queue_read_waits_out_a_busy_file(self):
+        from collector import read_queue
+        path = Mock()
+        path.read_text.side_effect = [PermissionError, PermissionError, 'row']
+        with patch('collector.time.sleep') as sleep:
+            self.assertEqual(read_queue(path), 'row')
+            self.assertEqual(sleep.call_count, 2)
+            path.read_text.side_effect = FileNotFoundError
+            with self.assertRaises(FileNotFoundError):
+                read_queue(path)
+            path.read_text.side_effect = PermissionError
+            with self.assertRaises(PermissionError):
+                read_queue(path)
+
     def test_scan_and_receipt_wire_format(self):
         calls = []
         def api(request):
