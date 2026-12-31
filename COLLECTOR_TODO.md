@@ -1,6 +1,6 @@
 # PQM collector reliability checklist
 
-Every morning, the 06:00 planner needs the previous Pacific/Auckland calendar day's records. The 07:30 PQM morning draft is the only notification channel. Keep one collection system. No dashboard, parallel collector, separate alerts or historical backfill project. The Kitchen MacBook is the unattended monitor. Test user activity from other devices.
+Every morning, the 06:00 planner needs the previous Pacific/Auckland calendar day's records. The 07:30 PQM morning draft is the only notification channel. Keep one collection system. No dashboard, parallel collector, separate alerts or historical backfill project. The Office MacBook is the unattended monitor. Test user activity from other devices.
 
 ## Cross-device acceptance
 

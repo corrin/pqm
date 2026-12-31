@@ -92,7 +92,7 @@ manifest format, timing and workspace coverage need independent verification.
 
 On 30 December 2026 the signed-in Windows web page opened the export
 form directly. Custom was a radio control with six labelled date segments.
-A 30-day request reached the email challenge. The Kitchen MacBook build
+A 30-day request reached the email challenge. The Office MacBook build
 environment ran the controlled browser test using installed Chrome. The
 database rollback trial checked a synthetic turn in reconstruction input.
 These checks do not establish unattended retrieval.

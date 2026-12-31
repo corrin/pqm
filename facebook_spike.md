@@ -30,7 +30,7 @@ known IDs, groups and unsupported content need separate verification.
 
 ## Standalone Messenger
 
-On the Kitchen MacBook, [Messenger.com](https://www.messenger.com/) stayed
+On the Office MacBook, [Messenger.com](https://www.messenger.com/) stayed
 on its own origin after account selection. The same Chrome profile had an
 already restored Facebook inbox, but the standalone site still requested
 the Messenger PIN. Reopening the site preserved the account selection.
@@ -181,7 +181,7 @@ The locked desktop check remains open.
 ## Decision on 30 December 2026
 
 Keep live collection open. Test the inbox using the same Chrome extension
-approach as ChatGPT on the Kitchen MacBook. The monitor needs history created on other devices
+approach as ChatGPT on the Office MacBook. The monitor needs history created on other devices
 while no local conversation was open. A foreground listener alone misses downtime.
 Facebook profile views and searches belong to separate browsing evidence.
 

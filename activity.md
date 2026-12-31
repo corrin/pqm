@@ -1,6 +1,6 @@
 # PQM Collector
 
-The Kitchen MacBook monitors other devices. Follow the [dedicated monitor setup](collector_setup.md#dedicated-monitor) and [cross-device acceptance checks](COLLECTOR_TODO.md#cross-device-acceptance) for every integration.
+The Office MacBook monitors other devices. Follow the [dedicated monitor setup](collector_setup.md#dedicated-monitor) and [cross-device acceptance checks](COLLECTOR_TODO.md#cross-device-acceptance) for every integration.
 
 The Python supervisor runs as the logged-in Mac user. The only login item is ~/Library/LaunchAgents/local.pqm.collector.plist. Keep ~/.pqm-activity private. config.json contains computer and the Neon chat_writer connection string. Set its mode to 0600. Never put profiles, keys, logs, message content or exports in Git.
 

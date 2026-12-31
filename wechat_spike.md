@@ -1,4 +1,4 @@
-# Personal WeChat on the Kitchen MacBook
+# Personal WeChat on the Office MacBook
 
 ## 31 December 2026, WeChat 4.2.1
 

@@ -108,7 +108,7 @@ Use activity.md for build and permission instructions. Keep all private state in
 
 ### Mac collection
 
-The Kitchen MacBook is an unattended monitor. For every source, collect user activity from the phone, kitchen computer and other devices through account history, linked apps or originating-device feeds. Exclude monitor automation. Check known remote events against the planner before claiming coverage.
+The Office MacBook is an unattended monitor. For every source, collect user activity from the phone, kitchen computer and other devices through account history, linked apps or originating-device feeds. Exclude monitor automation. Check known remote events against the planner before claiming coverage.
 
 One supervisor runs under local.pqm.collector. Check service.log for exits, runs.log for Messages and calls, and collector.health for individual checkpoints.
 

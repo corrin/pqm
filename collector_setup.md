@@ -1,9 +1,9 @@
 # Running PQM Collector
 
-The Kitchen MacBook is a dedicated monitor. It reads activity from other devices through account history, linked apps and Chrome Sync. Its own windows and app usage are automation.
+The Office MacBook is a dedicated monitor. It reads activity from other devices through account history, linked apps and Chrome Sync. Its own windows and app usage are automation.
 
 `pqm_collector.py` supervises the child processes on Linux and macOS.
-The Kitchen MacBook runs the Python supervisor through launchd. Windows Task Scheduler
+The Office MacBook runs the Python supervisor through launchd. Windows Task Scheduler
 continues to run `collector.py` and `foreground.py` directly.
 
 ## Dedicated monitor
