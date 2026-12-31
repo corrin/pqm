@@ -16,6 +16,8 @@ For every source, compare a known phone event and a known desktop event where su
 
 ## Fix these first
 
+- [ ] **Google Contacts** — Authorize the personal account for People API writes. Reconcile the iCloud-only changes against Google Contacts. Verify repeat runs, duplicate handling, preservation of existing fields and visibility of saved contacts in Google. The Mac handle lookup measures local label coverage only. Verify a scheduled write before relying on daily updates.
+
 Checks on 30 December 2026 cover the 29 December Auckland day. Counts refer to records in the planner input unless otherwise stated. A matching day does not establish unattended access.
 
 - [ ] **Claude Web** — Verify the 05:12 account export against Projects, Duet and older threads revisited that day. Compare individual user turns against known conversations. Keep inaccessible conversations red.

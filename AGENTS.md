@@ -2,7 +2,9 @@
 
 Use the right tool for each job. Prefer established services and maintained third-party libraries. Before building a feature, check which existing tool owns the data or already provides the capability.
 
-Make changes in the system of record through its supported interface. Maintain people and their service identities in Contacts, events in Google Calendar and tasks in Todoist. Verify changes at the source and through PQM's normal read path. Never create parallel records, identity mappings or workarounds in PQM to compensate for missing source data or access. If the source cannot be updated, report the specific blocker.
+Make changes in the system of record through its supported interface. Maintain people and their service identities in Google Contacts, events in Google Calendar and tasks in Todoist. Verify changes at the source and through PQM's normal read path. Never create parallel records, identity mappings or workarounds in PQM to compensate for missing source data or access. If the source cannot be updated, report the specific blocker.
+
+Verify the personal Google account before writing contacts. Apple Contacts can display multiple accounts and the Kitchen Mac defaults to iCloud. Verify every saved card in Google Contacts itself. Preserve existing fields and leave ambiguous matches unresolved.
 
 The Kitchen MacBook is a dedicated collection server. Nobody uses it for personal work. Every collector must capture the user's activity across devices, including phones, the kitchen computer and other desktops. Prefer account history, linked-device sync or direct evidence from the originating device. Exclude the server's own windows, foreground samples and automated prompts from human activity. A successful local read cannot establish cross-device coverage. Verify known remote events through Neon and the planner, check replay for duplicates and report missing or unverified coverage.
 
