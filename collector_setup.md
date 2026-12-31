@@ -143,13 +143,31 @@ Both commands stop on a conflicting match. This import leaves existing
 cards unchanged. A local save alone cannot confirm server delivery.
 Check the resulting Google cards, repeat the preview for zero pending
 and remove the private input after verification. Never use the batch
-as a separate contact directory. The scheduled handle lookup is read-only.
+as a separate contact directory.
 
 Set `google_contacts` in private `collector.json` to an object containing
 `account` (the personal Google email) and `container` (the verified native
 identifier). The handle lookup checks the CardDAV collection against both
 values. A missing or mismatched source stops the lookup. Duplicate phone
 numbers inside this address book remain unresolved.
+
+To include sender checks in the existing Mac activity job, set
+`google_contacts.collect_senders` to true after verifying permission and
+the account. Install the authorized PQM Collector bundle at
+`~/.pqm-activity/dist/PQM Collector.app`. Keep the collector source and
+bundle on the same import format. The activity job reads enrolled Messenger
+direct chats and the WhatsApp desktop address book for received messages.
+WhatsApp requires a unique local ID, exact full name and matching telephone
+and WhatsApp account numbers. Messenger requires an enrolled peer with
+a numeric ID and two-part name. The first pass starts at the project cutoff.
+Subsequent passes overlap by 48 hours and include missed runs.
+
+Existing identifiers are skipped. Conflicting candidates and occupied names
+stay out of the automatic write. Inspect the counts in
+`google-senders-status.json`. A failed save leaves the previous checkpoint
+in place. The writer uses the same bundle and permission as the manual
+import. It removes its temporary input after the attempt. No scheduled
+process copies iCloud cards or guesses WeChat or Signal identities.
 
 ## Personal Messenger
 

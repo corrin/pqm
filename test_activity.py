@@ -121,6 +121,61 @@ class Activity(unittest.TestCase):
         for cards in ([a, b], [b, a]):
             with self.assertRaisesRegex(ValueError, 'ContactNeedsReview'):
                 mac_contacts.plan_cards([], cards)
+            self.assertEqual(mac_contacts.sender_batch(cards), ([], 2))
+        self.assertEqual(mac_contacts.sender_batch([a,a]), ([a],0))
+
+    def test_sender_replay_uses_google_without_creating_a_second_card(self):
+        from pqm_runtime import save_private
+        target = self.root/'AddressBook.abcddb'
+        db = sqlite3.connect(target)
+        db.executescript("""
+          create table ZABCDRECORD(ZFIRSTNAME,ZLASTNAME);
+          create table ZABCDURLADDRESS(ZURL);
+          create table ZABCDPHONENUMBER(ZFULLNUMBER);
+          insert into ZABCDRECORD values('Alex','Smith');
+        """)
+        self.addCleanup(db.close)
+        source = dict(account='personal@example.org',container='a')
+        stamp = int(START.timestamp()*1000)
+        save_private(self.root/'messenger-sync.json',dict(owner='10',
+            chats={'1111111':dict(peer='Jo Smith'),'2222222':dict(peer='Alex Smith')},
+            known={'a':['1111111',stamp,False,None],'b':['2222222',stamp,False,None],
+                   'c':['3333333',stamp,True,None],'d':['4444444',stamp-1,False,None]}))
+        (self.root/'facebook-owner').write_text('10')
+        def write_batch(container, cards):
+            self.assertEqual(container,'a')
+            self.assertEqual(len(cards),1)
+            self.assertEqual(cards[0]['first'],'Jo')
+            db.execute("insert into ZABCDURLADDRESS values(?)",(cards[0]['urls'][0],))
+            db.commit()
+            return 1
+        with patch.object(mac_contacts,'ROOT',self.root), patch('collector.START',START), \
+                patch('local_imports.WHATSAPP',self.root/'absent'), \
+                patch.object(mac_contacts,'google_book',return_value=target), \
+                patch.object(mac_contacts,'save_senders',side_effect=write_batch) as save:
+            for _ in range(2):
+                mac_contacts.sync_senders(source,END)
+            self.assertEqual(save.call_count,1)
+            report = json.loads((self.root/'google-senders-status.json').read_text())
+            self.assertEqual((report['review'],report['added']),(1,0))
+
+    def test_whatsapp_requires_one_matching_name_and_phone(self):
+        db = sqlite3.connect(self.root/'ContactsV2.sqlite')
+        self.addCleanup(db.close)
+        db.executescript("""
+          create table ZWAADDRESSBOOKCONTACT(ZGIVENNAME,ZLASTNAME,ZPHONENUMBER,ZWHATSAPPID,ZLID);
+          insert into ZWAADDRESSBOOKCONTACT values('Jo','Smith','0210001234','64210001234@s.whatsapp.net','77@lid');
+        """)
+        row = dict(person_id='77@lid',person='Jo Smith',is_group=False,from_me=False)
+        with patch('local_imports.whatsapp',return_value=[row]):
+            read = lambda: list(mac_contacts.whatsapp_senders(self.root/'chat.sqlite',START,END))
+            self.assertEqual(len(read()),1)
+            row['person']='Pat Smith'
+            self.assertEqual(read(),[])
+            row['person']='Jo Smith'
+            db.execute("update ZWAADDRESSBOOKCONTACT set ZPHONENUMBER='0210001235'")
+            db.commit()
+            self.assertEqual(read(),[])
 
     def test_google_source_requires_enrolled_account_and_container(self):
         account = 'personal@example.org'

@@ -16,7 +16,7 @@ For every source, compare a known phone event and a known desktop event where su
 
 ## Fix these first
 
-- [ ] **Google Contacts and Calendar** — Verify the personal Google account as the Apple apps' destination for new records before using them. Reconcile existing iCloud cards against Google Contacts before retiring iCloud Contacts. Verify edits in Google. Confirm a scheduled contact write and duplicate-free replay. The Mac handle lookup measures local label coverage only.
+- [ ] **Google Contacts and Calendar** — Google returned all 22 contact cards from the initial imports. The collector targets the personal account explicitly. Confirm a fresh automatic write on an unattended run. Check remaining iCloud cards and the apps' defaults before retiring iCloud Contacts. Keep uncertain matches separate.
 
 Checks on 30 December 2026 cover the 29 December Auckland day. Counts refer to records in the planner input unless otherwise stated. A matching day does not establish unattended access.
 

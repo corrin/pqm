@@ -1,13 +1,16 @@
 """Resolve communication handles and write confirmed cards to Google Contacts."""
 import sqlite3
 import json
+import re
+import subprocess
+from datetime import UTC, datetime, timedelta
 from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import unquote
 
 from activity import send
-from pqm_runtime import ROOT, private_text
+from pqm_runtime import ROOT, private_text, save_private
 
 LIB = Path.home()/"Library"
 
@@ -38,13 +41,17 @@ def google_book(books, account, container):
     return path
 
 
+def enrollment():
+    settings = ROOT/'collector.json'
+    return json.loads(private_text(settings)).get('google_contacts') if settings.exists() else None
+
+
 def directory():
     matches = defaultdict(set)
     books = list((LIB/"Application Support/AddressBook").rglob("AddressBook*.abcddb"))
     if not books:
         raise FileNotFoundError("Address book unavailable")
-    settings = ROOT/'collector.json'
-    source = json.loads(private_text(settings)).get('google_contacts') if settings.exists() else None
+    source = enrollment()
     if source is not None:
         books = [google_book(books, source['account'], source['container'])]
     for path in books:
@@ -78,9 +85,115 @@ def labels():
 
 
 def upload(client, config):
+    source = enrollment()
+    if source and source.get('collect_senders') is True:
+        sync_senders(source, datetime.now(UTC))
     rows = list(labels())
     send(client,config,"names",rows)
     return len(rows)
+
+
+def messenger_senders(state, start, end):
+    received = {chat for chat, stamp, mine, _ in state['known'].values()
+                if not mine and start.timestamp() <= stamp/1000 < end.timestamp()}
+    for chat in sorted(received):
+        parts = state['chats'][chat]['peer'].split()
+        if len(parts) == 2 and re.fullmatch('[0-9]{7,20}', chat) and chat != state['owner']:
+            yield dict(first=parts[0], last=parts[1],
+                       urls=['https://www.facebook.com/profile.php?id='+chat])
+
+
+def whatsapp_senders(path, start, end):
+    from local_imports import whatsapp
+    peers = {(row['person_id'],row['person']) for row in whatsapp(path,start,end)
+             if not row['from_me'] and not row['is_group'] and row['person_id'] and row['person']}
+    if not peers:
+        return
+    contacts = path.with_name('ContactsV2.sqlite')
+    with closing(sqlite3.connect(contacts.as_uri()+'?mode=ro',uri=True)) as db:
+        for jid, name in sorted(peers):
+            if not re.fullmatch(r'[0-9]+@(?:lid|s\.whatsapp\.net)', jid):
+                continue
+            rows = db.execute("""
+                select ZGIVENNAME,ZLASTNAME,ZPHONENUMBER,ZWHATSAPPID
+                from ZWAADDRESSBOOKCONTACT where ZLID in (?,?) or ZWHATSAPPID=?
+            """,(jid,jid.split('@')[0] if jid.endswith('@lid') else jid,jid)).fetchall()
+            if len(rows) != 1:
+                continue
+            first,last,number,account = rows[0]
+            if not all((first,last,number,account)) or f'{first} {last}' != name:
+                continue
+            if re.fullmatch(r'[0-9]+@s\.whatsapp\.net',account) and canonical(number)=='+'+account.split('@')[0]:
+                yield dict(first=first,last=last,phones=[number])
+
+
+def sender_batch(cards):
+    # A shared number or duplicate display name must not let input order pick a winner.
+    by_key = defaultdict(set)
+    unique = {}
+    for card in cards:
+        key = json.dumps(card,sort_keys=True)
+        unique[key] = card
+        for item in identity(card) | {('name',card['first'].casefold(),card['last'].casefold())}:
+            by_key[item].add(key)
+    blocked = {key for group in by_key.values() if len(group)>1 for key in group}
+    return [card for key,card in unique.items() if key not in blocked], len(blocked)
+
+
+def sync_senders(source, now):
+    from local_imports import WHATSAPP
+    from collector import START
+    checkpoint = ROOT/'google-senders-status.json'
+    state = json.loads(private_text(checkpoint)) if checkpoint.exists() else {}
+    previous = datetime.fromisoformat(state['checked']) if state else START
+    start = max(START, min(previous,now)-timedelta(hours=48))
+    books = (LIB/'Application Support/AddressBook').rglob('AddressBook*.abcddb')
+    path = google_book(books,source['account'],source['container'])
+    incoming = []
+    messenger = ROOT/'messenger-sync.json'
+    if messenger.exists():
+        snapshot = json.loads(private_text(messenger))
+        if snapshot['owner'] != (ROOT/'facebook-owner').read_text().strip():
+            raise ValueError('AccountMismatch')
+        incoming.extend(messenger_senders(snapshot,start,now))
+    if WHATSAPP.is_file():
+        incoming.extend(whatsapp_senders(WHATSAPP,start,now))
+    cards, blocked = sender_batch(incoming)
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
+        names = {' '.join(filter(None,row)).strip().casefold() for row in db.execute(
+            'select ZFIRSTNAME,ZLASTNAME from ZABCDRECORD')}
+        urls = {v.rstrip('/') for v, in db.execute('select ZURL from ZABCDURLADDRESS where ZURL is not null')}
+        numbers = {canonical(v) for v, in db.execute('select ZFULLNUMBER from ZABCDPHONENUMBER where ZFULLNUMBER is not null')}
+    pending = []
+    for card in cards:
+        if any(v in urls or v in numbers for _,v in identity(card)):
+            continue
+        if (card['first']+' '+card['last']).casefold() in names:
+            blocked += 1
+            continue
+        pending.append(card)
+    added = 0
+    if pending:
+        added = save_senders(source['container'],pending)
+    save_private(checkpoint,dict(checked=now.isoformat(), candidates=len(cards), review=blocked, added=added))
+
+
+def save_senders(container, cards):
+    batch = ROOT/'google-contacts-import.json'
+    report = ROOT/'google-contacts-status.json'
+    if batch.exists():
+        raise FileExistsError('ContactImportInProgress')
+    prior = report.stat().st_mtime_ns if report.exists() else None
+    save_private(batch,dict(google_container=container,cards=cards))
+    try:
+        subprocess.run(['/usr/bin/open','-g','-W',str(ROOT/'dist/PQM Collector.app'),
+                        '--args','--contacts-sync'],check=True,timeout=90)
+        result = json.loads(private_text(report))
+        if report.stat().st_mtime_ns == prior or result['state'] not in ('SavedLocally','Checked'):
+            raise RuntimeError('GoogleContactSaveFailed')
+        return result['added']
+    finally:
+        batch.unlink(missing_ok=True)
 
 
 def identity(row):
@@ -123,7 +236,6 @@ def plan_cards(cards, incoming):
 def google_contacts(mode):
     import Contacts as cn
     import threading
-    from pqm_runtime import save_private
 
     report = ROOT/'google-contacts-status.json'
     def status(**data):
