@@ -5,6 +5,9 @@ import json
 profile = Path(SPECPATH) / "private" / "profile.json"
 settings = json.loads(profile.read_text(encoding="utf8")) if profile.exists() else {}
 root = Path.home()/".pqm-activity"
+installed = root / "dist" / "PQM Collector.app"
+if installed.exists() and Path(DISTPATH).resolve() == installed.parent.resolve():
+    raise SystemExit("Protecting the enrolled PQM Collector signature. Build in a separate output directory.")
 a = Analysis(
     ['pqm_collector.py'],
     binaries=[(str(root/"pqm-display"),".")],

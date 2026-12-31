@@ -123,10 +123,17 @@ of the sources expected by the whole deployment.
 
 ## Google Contacts on the Mac
 
-Use the existing PQM Collector bundle and its normal account. Install
+Keep the enrolled PQM Collector bundle in place. The Mac supervisor runs
+the Python source independently. Deploy routine changes to that source.
+The bundled Contacts writer has an ad hoc signature tied to its executable
+hash. A rebuild with the same bundle ID can require fresh permission.
+Keep test builds away from the enrolled path and do not launch them
+against the live account.
+
+For first enrollment only, install
 `pyobjc-framework-Contacts` at the same version as `pyobjc-core` in the build
 environment. Build `PQM Collector.spec` with the enrolled bundle identifier.
-Run `--contacts-authorize` from that application. Check the private
+Run `--contacts-authorize` from that application once. Check the private
 `google-contacts-status.json` report. The Google container must belong to
 the personal account. Verify it in Internet Accounts before preparing a batch.
 
@@ -136,6 +143,12 @@ authorization report and a `cards` array. Each entry needs `first` and
 `last` plus at least one verified identifier in `phones`, `emails`, `urls`
 or `messaging` (pairs of service and username). A nickname is optional.
 Keep personal data out of the checkout.
+
+To verify retained permission, use an empty `cards` array with that
+container and run `--contacts-preview` twice across separate launches.
+Check for a fresh `Preview` report with the expected Google card count
+each time. Remove the temporary batch. If a batch already exists, leave
+it alone. A permission failure requires diagnosis before any new request.
 
 Run `--contacts-preview` and check the number pending. Run
 `--contacts-sync` to add missing cards to that specific Google container.

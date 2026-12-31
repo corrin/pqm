@@ -14,4 +14,6 @@ PQM Collector and every child process run as the user and access the user's own 
 
 Use the user's ordinary Chrome windows for browser access. Do not use Keychain for PQM Collector or its children.
 
+Preserve the enrolled Mac app at `~/.pqm-activity/dist/PQM Collector.app`. Its ad hoc signature identifies the exact build to macOS. Never swap, re-sign or overwrite it for tests, one-off repairs or normal source deployments. Run Contacts checks with `--contacts-preview` and a private empty batch. Only request authorization during explicit enrollment.
+
 Commit each completed milestone separately after running the relevant checks. Stage only files belonging to that milestone.
