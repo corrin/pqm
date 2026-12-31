@@ -145,6 +145,12 @@ Check the resulting Google cards, repeat the preview for zero pending
 and remove the private input after verification. Never use the batch
 as a separate contact directory. The scheduled handle lookup is read-only.
 
+Set `google_contacts` in private `collector.json` to an object containing
+`account` (the personal Google email) and `container` (the verified native
+identifier). The handle lookup checks the CardDAV collection against both
+values. A missing or mismatched source stops the lookup. Duplicate phone
+numbers inside this address book remain unresolved.
+
 ## Personal Messenger
 
 Chrome schedules Messenger independently of the supervisor. Remove `facebook`

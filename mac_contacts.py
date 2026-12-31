@@ -1,10 +1,13 @@
 """Resolve communication handles and write confirmed cards to Google Contacts."""
 import sqlite3
+import json
 from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
+from urllib.parse import unquote
 
 from activity import send
+from pqm_runtime import ROOT, private_text
 
 LIB = Path.home()/"Library"
 
@@ -21,11 +24,29 @@ def canonical(value):
     return None
 
 
+def google_book(books, account, container):
+    prefix = container.split(':')[0].casefold()
+    candidates = [path for path in books if path.parent.name.casefold() == prefix]
+    if len(candidates) != 1:
+        raise ValueError("GoogleContainerUnavailable")
+    path = candidates[0]
+    with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)) as db:
+        paths = [unquote(value).casefold().split('/') for value, in db.execute(
+            "select distinct zexternalcollectionpath from zabcdrecord where zexternalcollectionpath is not null")]
+    if not paths or not account or any(account.casefold() not in parts for parts in paths):
+        raise ValueError("GoogleAccountUnverified")
+    return path
+
+
 def directory():
     matches = defaultdict(set)
     books = list((LIB/"Application Support/AddressBook").rglob("AddressBook*.abcddb"))
     if not books:
         raise FileNotFoundError("Address book unavailable")
+    settings = ROOT/'collector.json'
+    source = json.loads(private_text(settings)).get('google_contacts') if settings.exists() else None
+    if source is not None:
+        books = [google_book(books, source['account'], source['container'])]
     for path in books:
         with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)) as db:
             for table, field in (("ZABCDPHONENUMBER","ZFULLNUMBER"),("ZABCDEMAILADDRESS","ZADDRESS")):
@@ -82,7 +103,7 @@ def plan_cards(cards, incoming):
 
     rows = list(cards)
     actions = []
-    for card in incoming:
+    for card in sorted(incoming, key=lambda c: (name(c), sorted(identity(c)))):
         ids = identity(card)
         if not ids or not name(card):
             raise ValueError('MissingContactIdentity')
@@ -101,9 +122,8 @@ def plan_cards(cards, incoming):
 
 def google_contacts(mode):
     import Contacts as cn
-    import json
     import threading
-    from pqm_runtime import ROOT, save_private, private_text
+    from pqm_runtime import save_private
 
     report = ROOT/'google-contacts-status.json'
     def status(**data):

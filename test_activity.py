@@ -115,6 +115,29 @@ class Activity(unittest.TestCase):
         with self.assertRaises(ValueError):
             mac_contacts.plan_cards([], [dict(first='Jo', last='Smith')])
 
+    def test_shared_number_cannot_choose_a_contact_by_input_order(self):
+        a = dict(first='Jo', last='Smith', phones=['021 000 1234'])
+        b = dict(first='Pat', last='Jones', phones=['+64210001234'])
+        for cards in ([a, b], [b, a]):
+            with self.assertRaisesRegex(ValueError, 'ContactNeedsReview'):
+                mac_contacts.plan_cards([], cards)
+
+    def test_google_source_requires_enrolled_account_and_container(self):
+        account = 'personal@example.org'
+        path = self.root/'abc'/'AddressBook.abcddb'
+        path.parent.mkdir()
+        db = sqlite3.connect(path)
+        db.executescript("""
+            create table zabcdrecord(zexternalcollectionpath);
+            insert into zabcdrecord values ('/accounts/personal%40example.org/cards/');
+        """)
+        db.close()
+        self.assertEqual(mac_contacts.google_book([path], account, 'ABC:ABAccount'),path)
+        with self.assertRaisesRegex(ValueError, 'GoogleAccountUnverified'):
+            mac_contacts.google_book([path], 'other@example.org', 'abc')
+        with self.assertRaisesRegex(ValueError, 'GoogleContainerUnavailable'):
+            mac_contacts.google_book([path], account, 'other')
+
     def test_same_name_different_contact_ids(self):
         folder = self.root/"Application Support/AddressBook"
         folder.mkdir(parents=True)
@@ -128,5 +151,5 @@ class Activity(unittest.TestCase):
             insert into ZABCDEMAILADDRESS values(2,'jo@example.com');
         """)
         db.close()
-        with patch.object(mac_contacts,"LIB",self.root):
+        with patch.object(mac_contacts,"LIB",self.root), patch.object(mac_contacts,"ROOT",self.root):
             self.assertEqual(mac_contacts.directory(),{"jo@example.com":("b","Jo Smith")})
