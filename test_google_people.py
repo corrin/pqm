@@ -1,0 +1,111 @@
+import json
+import tempfile
+import unittest
+from datetime import datetime, timedelta, UTC
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+import google_people as gp
+import mac_contacts as mc
+from pqm_runtime import save_private
+
+
+class GooglePeople(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for module in (mc,gp):
+            self.enterContext(patch.object(module,'ROOT',self.root))
+        self.account = 'test@example.com'
+        save_private(self.root/'collector.json',dict(google_contacts=dict(account=self.account)))
+        self.person = dict(resourceName='people/c1',names=[dict(givenName='Jo',familyName='Lee')],
+                           metadata=dict(sources=[dict(type='CONTACT',etag='version')]),
+                           urls=[dict(value='https://example.org',type='work')])
+        self.row = dict(resource='people/c1',first='Jo',last='Lee',urls=['https://example.org/jo'])
+        self.writes = []
+        self.client = self.enterContext(httpx.Client(transport=httpx.MockTransport(self.api)))
+        self.people = gp.People(self.client)
+
+    def api(self, req):
+        path = req.url.path
+        if path.endswith('/userinfo'):
+            return httpx.Response(200,json=dict(email_verified=True,email=self.account))
+        if path.endswith('/connections'):
+            if 'pageToken' not in req.url.params:
+                return httpx.Response(200,json=dict(nextPageToken='next',totalItems=1))
+            return httpx.Response(200,json=dict(connections=[self.person],totalItems=1))
+        if req.method=='PATCH':
+            self.assertEqual(path,'/v1/people/c1:updateContact')
+            self.assertEqual(req.url.params['updatePersonFields'],'urls')
+            payload = json.loads(req.content)
+            self.assertEqual(set(payload),{'urls','metadata'})
+            self.assertEqual(payload['metadata'],self.person['metadata'])
+            self.writes.append(payload)
+            self.person.update(payload)
+        elif req.method=='POST':
+            self.assertEqual(path,'/v1/people:createContact')
+            self.writes.append(json.loads(req.content))
+            self.person.update(self.writes[-1])
+        else:
+            self.assertEqual(path,'/v1/people/c1')
+        return httpx.Response(200,json=self.person)
+
+    def test_preview_update_readback_replay(self):
+        save_private(self.root/'google-contacts-import.json',dict(account=self.account,cards=[self.row]))
+        with patch.object(mc,'connect') as connect:
+            connect.return_value.__enter__.return_value = self.people
+            mc.google_contacts('--contacts-preview')
+            self.assertFalse(self.writes)
+            for _ in range(2):
+                mc.google_contacts('--contacts-sync')
+                connect.assert_called_with(self.account,authorize=False)
+        self.assertEqual(len(self.writes),1)
+        self.assertEqual(self.person['urls'],[dict(value='https://example.org',type='work'),
+                                             dict(value='https://example.org/jo')])
+
+    def test_creation(self):
+        new = dict(first='Jo',last='Lee',phones=['+64210000000'])
+        self.assertEqual(self.people.write(new)['phones'],new['phones'])
+        self.assertEqual(len(self.writes),1)
+
+    def test_wrong_account_or_changed_card(self):
+        with self.assertRaisesRegex(ValueError,'GoogleAccountUnverified'):
+            gp.verify_account(self.client,'someone@example.com')
+        with self.assertRaisesRegex(ValueError,'ContactChanged'):
+            self.people.write(dict(self.row,last='Another'))
+        self.person['metadata']['sources'][0].pop('etag')
+        with self.assertRaisesRegex(ValueError,'MissingContactVersion'):
+            self.people.write(self.row)
+        self.assertFalse(self.writes)
+
+    def test_stale_version_never_creates(self):
+        with patch.object(self.client,'patch',return_value=httpx.Response(
+                400,request=httpx.Request('PATCH',gp.BASE+'people/c1:updateContact'))):
+            with self.assertRaises(httpx.HTTPStatusError):
+                self.people.write(self.row)
+        self.assertFalse(self.writes)
+
+    def test_unattended_refresh_survives_restart(self):
+        save_private(self.root/'google-token.json',dict(client_id='test',client_secret='test',
+                     refresh_token='test',scopes=gp.SCOPES,expiry='2020-01-01T00:00:00Z'))
+        def refresh(creds,request):
+            creds.token='renewed'
+            creds.expiry=datetime.now(UTC).replace(tzinfo=None)+timedelta(hours=1)
+        with patch('google.oauth2.credentials.Credentials.refresh',autospec=True,side_effect=refresh) as renew, \
+             patch('google_auth_oauthlib.flow.InstalledAppFlow.run_local_server') as consent, \
+             patch.object(gp.httpx,'Client') as client:
+            client.return_value.__enter__.return_value=self.client
+            for _ in range(2):
+                with gp.connect(self.account) as people:
+                    self.assertEqual(people.list_cards()[0]['resource'],'people/c1')
+            renew.assert_called_once()
+            consent.assert_not_called()
+
+    def test_missing_grant_does_not_prompt(self):
+        with patch('google_auth_oauthlib.flow.InstalledAppFlow.run_local_server') as consent:
+            with self.assertRaises(gp.GoogleEnrollmentRequired):
+                with gp.connect(self.account):
+                    self.fail()
+            consent.assert_not_called()

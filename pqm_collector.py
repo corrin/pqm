@@ -156,7 +156,7 @@ def main():
     os.umask(0o077)
     private_dir(ROOT)
     args = sys.argv[1:]
-    if MAC and args in (['--contacts-authorize'], ['--contacts-preview'], ['--contacts-sync']):
+    if args in (['--contacts-authorize'], ['--contacts-preview'], ['--contacts-sync']):
         from mac_contacts import google_contacts
         return google_contacts(args[0])
     if not MAC and args and args[0] in ("--draft-check","--permissions","--send","--backfill","--only"):

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 import httpx
 import activity as a
@@ -126,36 +126,20 @@ class Activity(unittest.TestCase):
 
     def test_sender_replay_uses_google_without_creating_a_second_card(self):
         from pqm_runtime import save_private
-        target = self.root/'AddressBook.abcddb'
-        db = sqlite3.connect(target)
-        db.executescript("""
-          create table ZABCDRECORD(ZFIRSTNAME,ZLASTNAME);
-          create table ZABCDURLADDRESS(ZURL);
-          create table ZABCDPHONENUMBER(ZFULLNUMBER);
-          insert into ZABCDRECORD values('Alex','Smith');
-        """)
-        self.addCleanup(db.close)
-        source = dict(account='personal@example.org',container='a')
+        existing = [dict(first='Alex', last='Smith', resource='people/c1')]
+        people = Mock()
+        people.write.side_effect = lambda card: dict(card,resource='people/c2')
         stamp = int(START.timestamp()*1000)
         save_private(self.root/'messenger-sync.json',dict(owner='10',
             chats={'1111111':dict(peer='Jo Smith'),'2222222':dict(peer='Alex Smith')},
             known={'a':['1111111',stamp,False,None],'b':['2222222',stamp,False,None],
                    'c':['3333333',stamp,True,None],'d':['4444444',stamp-1,False,None]}))
         (self.root/'facebook-owner').write_text('10')
-        def write_batch(container, cards):
-            self.assertEqual(container,'a')
-            self.assertEqual(len(cards),1)
-            self.assertEqual(cards[0]['first'],'Jo')
-            db.execute("insert into ZABCDURLADDRESS values(?)",(cards[0]['urls'][0],))
-            db.commit()
-            return 1
-        with patch.object(mac_contacts,'ROOT',self.root), patch('collector.START',START), \
-                patch('local_imports.WHATSAPP',self.root/'absent'), \
-                patch.object(mac_contacts,'google_book',return_value=target), \
-                patch.object(mac_contacts,'save_senders',side_effect=write_batch) as save:
+        with patch.object(mac_contacts,'ROOT',self.root), patch('collector.START',START), patch('local_imports.WHATSAPP',self.root/'absent'):
             for _ in range(2):
-                mac_contacts.sync_senders(source,END)
-            self.assertEqual(save.call_count,1)
+                mac_contacts.sync_senders(people,existing,END)
+            people.write.assert_called_once()
+            self.assertEqual(existing[-1]['first'],'Jo')
             report = json.loads((self.root/'google-senders-status.json').read_text())
             self.assertEqual((report['review'],report['added']),(1,0))
 
@@ -177,34 +161,7 @@ class Activity(unittest.TestCase):
             db.commit()
             self.assertEqual(read(),[])
 
-    def test_google_source_requires_enrolled_account_and_container(self):
-        account = 'personal@example.org'
-        path = self.root/'abc'/'AddressBook.abcddb'
-        path.parent.mkdir()
-        db = sqlite3.connect(path)
-        db.executescript("""
-            create table zabcdrecord(zexternalcollectionpath);
-            insert into zabcdrecord values ('/accounts/personal%40example.org/cards/');
-        """)
-        db.close()
-        self.assertEqual(mac_contacts.google_book([path], account, 'ABC:ABAccount'),path)
-        with self.assertRaisesRegex(ValueError, 'GoogleAccountUnverified'):
-            mac_contacts.google_book([path], 'other@example.org', 'abc')
-        with self.assertRaisesRegex(ValueError, 'GoogleContainerUnavailable'):
-            mac_contacts.google_book([path], account, 'other')
-
     def test_same_name_different_contact_ids(self):
-        folder = self.root/"Application Support/AddressBook"
-        folder.mkdir(parents=True)
-        db = sqlite3.connect(folder/"AddressBook.abcddb")
-        db.executescript("""
-            create table ZABCDRECORD(Z_PK,ZUNIQUEID,ZFIRSTNAME,ZLASTNAME);
-            create table ZABCDPHONENUMBER(ZOWNER,ZFULLNUMBER);
-            create table ZABCDEMAILADDRESS(ZOWNER,ZADDRESS);
-            insert into ZABCDRECORD values(1,'a','Jo','Smith'),(2,'b','Jo','Smith');
-            insert into ZABCDPHONENUMBER values(1,'021 000 1234'),(2,'+64210001234');
-            insert into ZABCDEMAILADDRESS values(2,'jo@example.com');
-        """)
-        db.close()
-        with patch.object(mac_contacts,"LIB",self.root), patch.object(mac_contacts,"ROOT",self.root):
-            self.assertEqual(mac_contacts.directory(),{"jo@example.com":("b","Jo Smith")})
+        cards = [dict(resource='a',first='Jo',last='Smith',phones=['021 000 1234']),
+                 dict(resource='b',first='Jo',last='Smith',phones=['+64210001234'],emails=['jo@example.com'])]
+        self.assertEqual(mac_contacts.directory(cards),{"jo@example.com":("b","Jo Smith")})

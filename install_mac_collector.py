@@ -13,6 +13,13 @@ from messenger_native import install as install_messenger
 os.umask(0o077)
 from pqm_runtime import ROOT as root
 entry = Path(__file__).resolve().with_name("pqm_collector.py")
+from mac_contacts import enrollment
+from google_people import connect
+
+source = enrollment()
+if source:
+    with connect(source['account']) as people:
+        people.list_cards()
 subprocess.run([sys.executable, str(entry), "--job", "check"], check=True)
 name = "local.pqm.collector"
 domain = f"gui/{os.getuid()}"

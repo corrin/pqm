@@ -121,66 +121,52 @@ archive or export config exists. Strava uses your Chrome extension or strava.zip
 Use an explicit list to control enrolment. A host may collect only a subset
 of the sources expected by the whole deployment.
 
-## Google Contacts on the Mac
+## Google Contacts
 
-Keep the enrolled PQM Collector bundle in place. The Mac supervisor runs
-the Python source independently. Deploy routine changes to that source.
-The bundled Contacts writer has an ad hoc signature tied to its executable
-hash. A rebuild with the same bundle ID can require fresh permission.
-Keep test builds away from the enrolled path and do not launch them
-against the live account.
+PQM Collector uses the Google People API. The same client and refresh token
+survive application updates. Keep them outside the checkout and builds in
+the private collector data directory. The contacts code runs on the
+supervisor's Python interpreter. Install `google-auth-oauthlib==1.6.0`
+and HTTPX in that environment.
 
-For first enrollment only, install
-`pyobjc-framework-Contacts` at the same version as `pyobjc-core` in the build
-environment. Build `PQM Collector.spec` with the enrolled bundle identifier.
-Run `--contacts-authorize` from that application once. Check the private
-`google-contacts-status.json` report. The Google container must belong to
-the personal account. Verify it in Internet Accounts before preparing a batch.
+Enable the People API in the PQM Collector Google Cloud project. Use a
+Desktop OAuth client with the personal Google account. Use production
+publishing status for ongoing sync. Google's external testing mode expires
+Contacts refresh tokens after seven days. See [Google's token expiration
+rules](https://developers.google.com/identity/protocols/oauth2#expiration).
 
-For confirmed contacts, supply an owner-only `google-contacts-import.json`
-in the collector data directory. Use the exact `google_container` from the
-authorization report and a `cards` array. Each entry needs `first` and
-`last` plus at least one verified identifier in `phones`, `emails`, `urls`
-or `messaging` (pairs of service and username). A nickname is optional.
-Keep personal data out of the checkout.
+Place the downloaded Desktop client in `google-client.json` with owner-only
+access. Set `google_contacts.account` in private `collector.json` to the
+personal email and `google_contacts.collect_senders` to true. Remove the
+Mac container setting at cutover. Run
+`python pqm_collector.py --contacts-authorize` once in the signed-in user's
+desktop session. Grant Contacts access and account identification to PQM
+Collector. Enrollment verifies a token refresh, account email and Google
+contact list before saving `google-token.json`. Scheduled jobs use that file
+and report authentication errors without opening a browser.
 
-To verify retained permission, use an empty `cards` array with that
-container and run `--contacts-preview` twice across separate launches.
-Check for a fresh `Preview` report with the expected Google card count
-each time. Remove the temporary batch. If a batch already exists, leave
-it alone. A permission failure requires diagnosis before any new request.
+For a verified batch, write owner-only `google-contacts-import.json` with
+`account` and `cards`. Each card needs `first`, `last` and verified
+`phones`, `emails`, `urls` or `messaging` pairs of service and username.
+For an existing card specify its exact Google `resource` such as
+`people/c123`. An edit appends missing identifiers and preserves unrelated
+fields. Google checks the contact version during the update. A name alone
+cannot target an edit.
 
-Run `--contacts-preview` and check the number pending. Run
-`--contacts-sync` to add missing cards to that specific Google container.
-Both commands stop on a conflicting match. This import leaves existing
-cards unchanged. A local save alone cannot confirm server delivery.
-Check the resulting Google cards, repeat the preview for zero pending
-and remove the private input after verification. Never use the batch
-as a separate contact directory.
+Run the candidate from a staging directory before switching production.
+Run `--contacts-preview`, inspect the fresh `google-contacts-status.json`,
+then run `--contacts-sync` for a confirmed change. Check the saved fields
+in Google Contacts. Start a fresh process and repeat the preview for zero
+pending changes without consent. Remove the batch after verification.
+Keep the running installation intact until a live write passes these checks.
+The Mac installer checks connectivity before restarting the supervisor.
 
-Set `google_contacts` in private `collector.json` to an object containing
-`account` (the personal Google email) and `container` (the verified native
-identifier). The handle lookup checks the CardDAV collection against both
-values. A missing or mismatched source stops the lookup. Duplicate phone
-numbers inside this address book remain unresolved.
-
-To include sender checks in the existing Mac activity job, set
-`google_contacts.collect_senders` to true after verifying permission and
-the account. Install the authorized PQM Collector bundle at
-`~/.pqm-activity/dist/PQM Collector.app`. Keep the collector source and
-bundle on the same import format. The activity job reads enrolled Messenger
-direct chats and the WhatsApp desktop address book for received messages.
-WhatsApp requires a unique local ID, exact full name and matching telephone
-and WhatsApp account numbers. Messenger requires an enrolled peer with
-a numeric ID and two-part name. The first pass starts at the project cutoff.
-Subsequent passes overlap by 48 hours and include missed runs.
-
-Existing identifiers are skipped. Conflicting candidates and occupied names
-stay out of the automatic write. Inspect the counts in
-`google-senders-status.json`. A failed save leaves the previous checkpoint
-in place. The writer uses the same bundle and permission as the manual
-import. It removes its temporary input after the attempt. No scheduled
-process copies iCloud cards or guesses WeChat or Signal identities.
+The Mac activity job checks direct Messenger and WhatsApp senders from
+the project cutoff, then overlaps each run by 48 hours. Existing names
+with unmatched identifiers require review. See `google-senders-status.json`
+for counts within that window. A failed write leaves the checkpoint in
+place. A Google contact resource ID identifies each uniquely matched
+Messages or Calls handle. WeChat and Signal require verified identifiers.
 
 ## Personal Messenger
 
