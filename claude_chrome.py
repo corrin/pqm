@@ -22,7 +22,7 @@ class Browser:
         if reply.get("ok") is not True:
             reason = str(reply.get("error"))
             if reply.get("detail"):
-                print("claude",name,reason,repr(str(reply["detail"])[:400]),flush=True)
+                print("claude",name,reason,repr(str(reply["detail"])[:1500]),flush=True)
             raise ExportError(reason if re.fullmatch("Claude[A-Za-z0-9]{1,40}",reason) else "ClaudeBrowserFailed")
         return reply
 

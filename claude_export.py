@@ -207,7 +207,9 @@ def fetch(day, cfg, pending, archive, browser):
     if browser is None:
         raise ExportError("ClaudeArchiveRequired")
     # Links expire after 24 hours and work once. Starting over requests a new export.
-    if pending.exists() and time.time()-pending.stat().st_mtime > 86400:
+    from claude_web import REQUEST_SECONDS
+    waiting, limit = (archive,86400) if archive.exists() else (pending,REQUEST_SECONDS)
+    if waiting.exists() and time.time()-waiting.stat().st_mtime > limit:
         cleanup(archive)
     try:
         if not archive.exists():
@@ -215,6 +217,7 @@ def fetch(day, cfg, pending, archive, browser):
         for part, link in parts(archive):
             if not part.exists():
                 browser.download(link,part)
+        pending.unlink(missing_ok=True)
     except ExportError as exc:
         if str(exc) == "ClaudeLinkUsed":
             cleanup(archive)

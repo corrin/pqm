@@ -11,6 +11,7 @@ from collector import ROOT, Writer, neon_row, read
 
 CATCH_UP_DAYS = 7
 RETRY_SECONDS = 3600
+REQUEST_SECONDS = 4*3600
 
 
 def due_day(now):
@@ -20,6 +21,10 @@ def due_day(now):
         return (nz.date() - timedelta(days=1)).isoformat() if morning else None
     if (nz.hour,nz.minute) < (5,12):
         return
+    # The mail does not name its export, so only one request may be open.
+    for pending in (ROOT/"claude-exports").glob("*.pending"):
+        if now.timestamp()-pending.stat().st_mtime < REQUEST_SECONDS:
+            return pending.stem
     # Newest first, so a backlog never delays the day the planner needs.
     for back in range(1,CATCH_UP_DAYS+1):
         day = (nz.date() - timedelta(days=back)).isoformat()

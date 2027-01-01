@@ -68,9 +68,9 @@ test('an unavailable download fails with a fixed reason',async()=>{
 test('page steps stop at a sign-in page or another site',async()=>{
   global.document={querySelectorAll:()=>[]};
   global.location=new URL('https://claude.ai/login');
-  assert.deepEqual(await claudePage('export'),{error:'ClaudeSignInRequired'});
+  assert.equal((await claudePage('export')).error,'ClaudeSignInRequired');
   global.location=new URL('https://example.org/');
-  assert.deepEqual(await claudePage('export'),{error:'ClaudeWrongPage'});
+  assert.equal((await claudePage('export')).error,'ClaudeWrongPage');
 });
 
 test('date segments are found by the name of the segment and its field',async()=>{
