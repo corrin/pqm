@@ -169,7 +169,7 @@ Dot is his ChatGPT agent. It takes tasks by email, only from his own Gmail addre
    - An offer to do something he hasn't approved is a question for him. Never approve it in his name.
    - No reply two days after the last message: ask once in the thread. None two days after that: put the task back with "Dot didn't answer" in a comment.
 2. Then go through every open task, not only new ones. Hand over each one an agent could finish, or finish all but his part of. Search the sent threads first so nothing goes twice. Do it yourself instead when your own connectors can finish it in this run.
-3. Send one email per task, subject `[PQM] ` and the task title without its score. Give the outcome wanted, everything in the task's description and comments that Dot needs, and the links. Ask it to reply at once to say it has it, to do everything it can without him, to ask him only yes-or-no questions, and to reply with DONE on the first line when finished. Never include a password or key.
+3. Send one email per task, subject `[PQM] ` and the task title without its score. Give the outcome wanted, everything in the task's description and comments that Dot needs, and the links. Ask it to reply at once to say it has it, to do everything it can without him, to ask him only yes-or-no questions, and to reply with DONE on the first line when finished. When he has to act on the result, ask for everything he needs to act, such as the account name, number, amount and reference for a payment. Add no limits he has not asked for.
 4. Leave the task on his list until Dot replies that it has it. Then comment "Handed to Dot" with the thread's link and complete it. That completion records the handover, not the work: give it no time and don't report it as done.
 
 ## B. Plan
