@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import mac_apps
 from collector import MAC, ROOT, machine_id, read
 from pqm_runtime import private_dir
 
@@ -109,11 +110,18 @@ def supervise(enabled,children):
     from activity_watch import due, snapshot
     last = {}
     retry = {}
+    apps_due = 0
     while True:
         if MAC:
             awake = keep_display_awake(children.pop("awake",None))
             if awake:
                 children["awake"] = awake
+            if time.monotonic() >= apps_due:
+                apps_due = time.monotonic()+300
+                try:
+                    mac_apps.keep_open()
+                except (OSError, subprocess.SubprocessError) as exc:
+                    print("apps", type(exc).__name__, flush=True)
         now = datetime.now(UTC)
         for name in enabled:
             proc = children.get(name)
