@@ -106,9 +106,13 @@ create function followup.unread(since timestamptz, until timestamptz) returns js
 language sql stable set search_path = pg_catalog, pg_temp as $$
 with t as (select * from followup.turns where at >= since and at < until),
 last as (select distinct on (tool, chat) * from t where role <> 'system' order by tool, chat, at desc),
-cut as (select tool, count(*) as n from last where role = 'user' and at < until - interval '10 min'
-        and tool in ('codex', 'claude-code') group by tool),
-hidden as (select tool, count(distinct chat) as n from t where withheld is not null group by tool),
+gaps as (select tool, chat, 'no saved reply at the end of ' as gap from last
+         where role = 'user' and at < until - interval '10 min' and tool in ('codex', 'claude-code')
+         union select tool, chat, 'hidden messages in ' from t where withheld is not null),
+named as (select g.tool, g.gap, row_number() over (partition by g.tool, g.gap order by f.at desc) as n,
+                 '"' || coalesce(left(regexp_replace(f.body, '\s+', ' ', 'g'), 40), 'chat ' || left(g.chat, 8)) || '"' as name
+          from gaps g cross join lateral (select at, body from followup.turns u
+              where (u.tool, u.chat) = (g.tool, g.chat) and u.role = 'user' order by at limit 1) f),
 days as (select d::date as day from generate_series((since at time zone 'Pacific/Auckland')::date,
          ((until - interval '6 hours') at time zone 'Pacific/Auckland')::date, interval '1 day') d),
 web as (select p.provider, d.day from days d cross join (values ('claude'), ('chatgpt')) p(provider)
@@ -116,8 +120,9 @@ web as (select p.provider, d.day from days d cross join (values ('claude'), ('ch
         where r.day is null or r.coverage = 'unavailable'
            or (r.coverage = 'partial' and jsonb_array_length(r.items) = 0))
 select coalesce(jsonb_agg(x.line order by x.line), '[]'::jsonb) from (
-    select tool || ': ' || n || case n when 1 then ' chat ends' else ' chats end' end || ' without a saved reply' as line from cut
-    union all select tool || ': ' || n || case n when 1 then ' chat has' else ' chats have' end || ' a withheld message' from hidden
+    select case tool when 'claude-code' then 'Claude Code' when 'codex' then 'Codex' when 'chatgpt' then 'ChatGPT' else 'Claude web' end
+        || ': ' || gap || string_agg(name, ', ' order by n) filter (where n <= 3)
+        || case when count(*) > 3 then ' and ' || count(*) - 3 || ' more' else '' end as line from named group by tool, gap
     union all select case provider when 'claude' then 'Claude web' else 'ChatGPT' end || ': nothing collected for '
         || string_agg(to_char(day, 'FMDD Mon'), ', ' order by day) from web group by provider
 ) x
@@ -163,7 +168,7 @@ begin
 
     for j in select value from jsonb_array_elements(doc->'jobs') loop
         old := null;
-        if j ? 'id' then
+        if j->>'id' is not null then
             select * into old from followup.jobs where id = (j->>'id')::integer;
             if old.id is null then raise exception 'No job %', j->>'id'; end if;
             if (j->>'evidence_at')::timestamptz < old.evidence_at then
@@ -232,7 +237,7 @@ $$;
 -- status "shown". Before 07:00 a missing run is only early; after that it is reported.
 create function ai_chats.job_brief(p_computer text) returns jsonb
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
-declare today date := (now() at time zone 'Pacific/Auckland')::date; run followup.runs; prior integer; ids integer[]; out jsonb;
+declare today date := (now() at time zone 'Pacific/Auckland')::date; run followup.runs; ids integer[]; out jsonb;
 begin
     if exists (select from followup.briefs where day = today) then return jsonb_build_object('status', 'shown', 'day', today); end if;
     select * into run from followup.runs where saved_at is not null order by id desc limit 1;
@@ -250,7 +255,8 @@ begin
         'chat', j.chat, 'computer', j.computer, 'folder', j.folder, 'deadline', j.deadline) order by o.n)
     into out from unnest(ids) with ordinality o(id, n) join followup.jobs j on j.id = o.id;
     return jsonb_build_object('status', 'jobs', 'day', today, 'jobs', coalesce(out, '[]'), 'unread', run.unread, 'open', run.open_after,
-        'before', run.open_before, 'waiting', (select count(*) from followup.jobs where state = 'waiting'));
+        'before', (select open_after from followup.runs where (saved_at at time zone 'Pacific/Auckland')::date < today order by id desc limit 1),
+        'waiting', (select count(*) from followup.jobs where state = 'waiting'));
 end $$;
 revoke all on function ai_chats.job_brief(text) from public;
 grant execute on function ai_chats.job_brief(text) to chat_writer;

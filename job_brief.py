@@ -36,7 +36,8 @@ def text(r, here):
         return "PQM: this morning's check for unfinished AI jobs didn't run." + (f" It last ran {last[:10]}." if last else "")
     jobs, waiting = r["jobs"], r["waiting"]
     yours = r["open"] - waiting
-    counts = f"{r['open']} unfinished in all, {r['before']} at the last check: {yours} for you, {waiting} waiting on someone else."
+    before = "" if r["before"] is None else f" ({r['before']} the day before)"
+    counts = f"{r['open']} unfinished in all{before}: {yours} for you, {waiting} waiting on someone else."
     lines = [f"PQM: {len(jobs)} AI job{'s' * (len(jobs) != 1)} to finish. {counts}" if jobs
              else f"PQM: no new AI job needs you. {counts}"]
     for n, job in enumerate(jobs, 1):

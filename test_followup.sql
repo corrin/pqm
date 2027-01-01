@@ -26,7 +26,7 @@ begin
         raise exception 'Wrong chats to read'; end if;
     if (select distinct started from followup.turns where chat = 'pump-1') <> 'C:\home' then raise exception 'Wrong folder to reopen'; end if;
     got := followup.unread('2026-12-20T00:00+13', '2026-12-20T12:00Z');
-    if got <> '["Claude web: nothing collected for 20 Dec", "codex: 1 chat ends without a saved reply"]' then
+    if got <> '["Claude web: nothing collected for 20 Dec", "Codex: no saved reply at the end of \"stopped halfway\""]' then
         raise exception 'Unread chats misreported: %', got; end if;
 
     doc := '{"chats": [{"tool":"claude-code","chat":"pump-1","finding":"pump"},{"tool":"codex","chat":"pump-2","finding":"pump"},

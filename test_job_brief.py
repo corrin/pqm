@@ -36,7 +36,7 @@ class BriefTest(unittest.TestCase):
         out = json.loads(job_brief.brief({"source": "startup"}))
         seen = out["systemMessage"]
         for part in ("Needs version 4, not 9", r'cd "C:\My Home"; claude --resume abc', "Say: Install version 4.",
-                     "5 unfinished in all, 7 at the last check: 3 for you, 2 waiting", "Couldn't read: codex: 1 chat"):
+                     "5 unfinished in all (7 the day before): 3 for you, 2 waiting", "Couldn't read: codex: 1 chat"):
             self.assertIn(part, seen)
         self.assertIn(seen, out["hookSpecificOutput"]["additionalContext"])
         self.assertIsNone(job_brief.brief({"source": "startup"}))
