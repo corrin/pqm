@@ -110,16 +110,19 @@ async function sync(api) {
 
 if (typeof chrome==='undefined') module.exports={withWindow,sync};
 else {
-  importScripts('sync.js','content.js');
+  importScripts('sync.js','content.js','claude.js');
   let running;
   const start=()=>running ??= sync(chrome).finally(()=>{running=null;});
   async function schedule() {
     if (!await chrome.alarms.get('messenger')) await chrome.alarms.create('messenger',{periodInMinutes:60});
+    if (!await chrome.alarms.get('claude')) await chrome.alarms.create('claude',{periodInMinutes:5});
     await start();
   }
+  let exporting;
+  const exportDay=()=>exporting ??= claude(chrome,withWindow).catch(()=>{}).finally(()=>{exporting=null;});
   chrome.runtime.onInstalled.addListener(schedule);
   chrome.runtime.onStartup.addListener(schedule);
-  chrome.alarms.onAlarm.addListener(a=>{if(a.name==='messenger') start();});
+  chrome.alarms.onAlarm.addListener(a=>{if(a.name==='messenger') start(); if(a.name==='claude') exportDay();});
   chrome.action.onClicked.addListener(start);
   chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     if (!['replay','incoming'].includes(message) || sender.url!==chrome.runtime.getURL('report.html')) return;

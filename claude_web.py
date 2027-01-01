@@ -27,7 +27,7 @@ def receipt(writer, day, start):
         return int(result['topics']), result['coverage']
 
 
-def collect(day):
+def collect(day, browser=None):
     from claude_export import deliver, ExportError
     day = date.fromisoformat(day).isoformat()
     export = ROOT/"claude-export.json"
@@ -38,7 +38,7 @@ def collect(day):
         writer = Writer(client)
         try:
             if export.is_file():
-                count = deliver(ROOT, day, read(export), writer)
+                count = deliver(ROOT, day, read(export), writer, browser)
                 error = "ClaudePartial" if count else "ClaudeAutomationOnly"
             else:
                 if not marker.exists():

@@ -11,14 +11,13 @@ import os
 import re
 import time
 from urllib.parse import urlsplit
-from zipfile import is_zipfile
+from zipfile import ZipFile, is_zipfile
 
 from claude_export_probe import read_chats, review_items
-from collector import MAC, chrome_root, neon_row
+from collector import neon_row
 from pqm_runtime import ROOT, save_private
 
 
-SETTINGS = "https://claude.ai/new#settings/data-privacy-controls/export-data"
 READY = "your data is ready for download"
 CLAUDE_MAIL = "mail.anthropic.com"
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
@@ -174,14 +173,20 @@ def parts(path):
     return [(path.with_suffix(f".{i}.zip"), link) for i,link in enumerate(links)]
 
 
-def enrolled():
-    directory = chrome_root()
-    if not (directory/"Local State").is_file():
-        raise ExportError("ClaudeProfileUnavailable")
-    return directory
+def accept_download(source, path):
+    if source.is_symlink() or not source.is_file() or source.suffix.lower() not in (".zip",".json"):
+        raise ExportError("ClaudeInvalidArchive")
+    if is_zipfile(source):
+        with ZipFile(source) as archive:
+            if not any(name.rsplit("/",1)[-1] == "conversations.json" for name in archive.namelist()):
+                raise ExportError("ClaudeInvalidArchive")
+    else:
+        parts(source)
+    source.chmod(0o600)
+    source.replace(path)
 
 
-def export_link(page, day, cfg, pending, request):
+def export_link(day, cfg, pending, request):
     with mailbox(cfg) as mail:
         if pending.exists():
             marker = json.loads(pending.read_text())
@@ -190,31 +195,25 @@ def export_link(page, day, cfg, pending, request):
         elif request is None:
             raise ExportError("ClaudeRequestMismatch")
         else:
-            marker = request(page, day, mail, cfg, pending)
+            marker = request(day, mail, cfg, pending)
         return wait_mail(mail, cfg, marker, "link", 180)
 
 
-def fetch(root, day, cfg, pending, archive):
+def fetch(day, cfg, pending, archive, browser):
     if cfg.get("automation_permitted") is not True:
         raise ExportError("ClaudeAutomationPermissionRequired")
     if cfg["sender"] != CLAUDE_MAIL and not re.fullmatch(r"[\w.+-]+@(?:anthropic\.com|claude\.ai)", cfg["sender"]):
         raise ExportError("ClaudeMailSender")
-    link = None
-    if not archive.exists() and pending.exists():
-        link = export_link(None,day,cfg,pending,None)
-    if not MAC:
+    if browser is None:
         raise ExportError("ClaudeArchiveRequired")
-    import claude_mac
-    with claude_mac.task_window() as (window, _):
-        if not archive.exists():
-            link = link or export_link(window,day,cfg,pending,claude_mac.request)
-            claude_mac.save_download(window,link,archive)
-        for part, link in parts(archive):
-            if not part.exists():
-                claude_mac.save_download(window, link, part)
+    if not archive.exists():
+        browser.download(export_link(day,cfg,pending,browser.request),archive)
+    for part, link in parts(archive):
+        if not part.exists():
+            browser.download(link,part)
 
 
-def deliver(root, day, cfg, writer):
+def deliver(root, day, cfg, writer, browser=None):
     target = date.fromisoformat(day)
     if not isinstance(cfg.get("account_uuid"), str) or not cfg["account_uuid"].strip():
         raise ExportError("ClaudeAccountRequired")
@@ -230,7 +229,7 @@ def deliver(root, day, cfg, writer):
         cleanup(archive)
         return receipt["count"]
     if not archive.exists() or any(not part.exists() for part,_ in parts(archive)):
-        fetch(root, target, cfg, pending, archive)
+        fetch(target, cfg, pending, archive, browser)
     chats = []
     for part,_ in parts(archive):
         if not is_zipfile(part):
