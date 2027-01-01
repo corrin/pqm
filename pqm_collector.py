@@ -170,8 +170,16 @@ def main():
         from claude_web import run
         return run(datetime.now(UTC).date().isoformat(), check_only=True)
     if len(args)==2 and args[0]=='--claude-review':
+        from datetime import date
+        day = date.fromisoformat(args[1]).isoformat()
+        if MAC and (ROOT/"claude-export.json").is_file():
+            folder = ROOT/"claude-exports"
+            private_dir(folder)
+            (folder/(day+".requested")).touch()
+            print("Chrome will collect",day,"within five minutes")
+            return 0
         from claude_web import collect
-        return collect(args[1])
+        return collect(day)
     if not args or args==["--serve"]:
         return serve()
     if args[0].startswith("chrome-extension://"):
@@ -197,7 +205,10 @@ def main():
     if name == "claude":
         from claude_web import collect, due_day
         day = due_day(datetime.now(UTC))
-        return collect(day) if day else 0
+        # On the Mac the Chrome extension runs the export, so it works with the screen locked.
+        if not day or (MAC and (ROOT/"claude-export.json").is_file()):
+            return 0
+        return collect(day)
     if name == "activity":
         import mac_activity
         from activity_watch import report
@@ -243,7 +254,7 @@ def main():
             from foreground import check_desktop
             check_desktop()
         if "activity" in enabled:
-            import mac_activity, ApplicationServices, AppKit
+            import mac_activity, ApplicationServices, AppKit, sqlcipher3.dbapi2
         print("PQM Collector dependencies loaded", *enabled)
     else:
         raise ValueError(name)

@@ -8,19 +8,22 @@ import claude_web as web
 import claude_mac as mac
 import claude_export as export
 
+URL = 'https://claude.ai/new'
+
 
 class ClaudeReview(unittest.TestCase):
     def test_missing_profile_never_launches(self):
-        with TemporaryDirectory() as d, patch.object(export,"chrome_root") as chrome_root:
-            root = chrome_root.return_value = Path(d)
+        with TemporaryDirectory() as d, patch.object(mac,'chrome_root',return_value=Path(d)), \
+                patch.object(mac.subprocess,'run') as launch, \
+                patch.dict('sys.modules',AppKit=MagicMock(),Quartz=MagicMock(),ApplicationServices=MagicMock(),wechat=MagicMock()):
             with self.assertRaisesRegex(export.ExportError,'ClaudeProfileUnavailable'):
-                export.enrolled()
-            (root/'Local State').touch()
-            self.assertEqual(export.enrolled(),root)
+                with mac.task_window(URL):
+                    self.fail('missing profile')
+            launch.assert_not_called()
 
     def test_only_new_window_closed_even_on_failure(self):
         ax, chrome, lock = MagicMock(), MagicMock(), MagicMock()
-        area = dict(AXRole='AXWebArea',AXURL=mac.SETTINGS)
+        area = dict(AXRole='AXWebArea',AXURL=URL)
         old, new = [dict(AXRole='AXWindow',AXCloseButton=name, AXChildren=[area,dict(AXSubrole='AXTabButton')])
                     for name in ('old','new')]
         windows = [old]
@@ -30,10 +33,10 @@ class ClaudeReview(unittest.TestCase):
         quartz = MagicMock()
         quartz.CGSessionCopyCurrentDictionary.return_value = {}
         with patch.dict('sys.modules',AppKit=chrome, Quartz=quartz, ApplicationServices=ax,wechat=MagicMock(attr=dict.get)), \
-                patch.object(mac,'enrolled',return_value=lock), patch.object(mac.os,'readlink',return_value='mac-123'), \
+                patch.object(mac,'chrome_root',return_value=lock), patch.object(mac.os,'readlink',return_value='mac-123'), \
                 patch.object(mac.subprocess,'run',side_effect=lambda *a,**kw: windows.append(new)) as launch:
             with self.assertRaisesRegex(RuntimeError,'timeout'):
-                with mac.task_window() as (window,_):
+                with mac.task_window(URL) as (window,_):
                     self.assertIs(window,new)
                     raise RuntimeError('timeout')
             self.assertIn('--new-window',launch.call_args.args[0])
@@ -45,13 +48,13 @@ class ClaudeReview(unittest.TestCase):
                 mac.close_window(new,dict.get,ax.AXUIElementPerformAction)
             windows[:] = [dict(AXRole='AXApplication')]
             with self.assertRaisesRegex(export.ExportError,'ClaudeWindowsUnavailable'):
-                with mac.task_window():
+                with mac.task_window(URL):
                     self.fail('inaccessible windows')
             launch.assert_called_once()
             windows.clear()
             quartz.CGSessionCopyCurrentDictionary.return_value = {'CGSSessionScreenIsLocked':True}
             with self.assertRaisesRegex(export.ExportError,'ClaudeDesktopLocked'):
-                with mac.task_window():
+                with mac.task_window(URL):
                     self.fail('locked desktop')
             launch.assert_called_once()
 
@@ -60,20 +63,20 @@ class ClaudeReview(unittest.TestCase):
         tab = dict(AXSubrole='AXTabButton')
         def window(name, url):
             return dict(AXRole='AXWindow',AXCloseButton=name,AXDocument=url,AXChildren=[tab])
-        old = window('old',mac.SETTINGS)
+        old = window('old',URL)
         other = window('other','https://example.org/')
-        owned = window('owned',mac.SETTINGS)
+        owned = window('owned',URL)
         windows = [old]
         ax.AXUIElementCreateApplication.return_value = dict(AXWindows=windows)
         ax.AXUIElementPerformAction.side_effect = lambda button,action: windows.remove(owned)
         chrome.NSRunningApplication.runningApplicationWithProcessIdentifier_.return_value.bundleIdentifier.return_value = 'com.google.Chrome'
         with patch.dict('sys.modules',AppKit=chrome,ApplicationServices=ax,wechat=MagicMock(attr=dict.get),
                         Quartz=MagicMock(CGSessionCopyCurrentDictionary=lambda:{})), \
-                patch.object(mac,'enrolled',return_value=MagicMock()), patch.object(mac.os,'readlink',return_value='mac-123'), \
+                patch.object(mac,'chrome_root',return_value=MagicMock()), patch.object(mac.os,'readlink',return_value='mac-123'), \
                 patch.object(mac.subprocess,'run',side_effect=lambda *a,**kw: windows.extend([other,owned])), \
                 patch.object(mac.time,'monotonic',side_effect=[0,1,30,31,32]), patch.object(mac.time,'sleep'):
             with self.assertRaisesRegex(export.ExportError,'ClaudeControlUnavailable'):
-                with mac.task_window():
+                with mac.task_window(URL):
                     self.fail('page unavailable')
             self.assertEqual(windows,[old,other])
             ax.AXUIElementPerformAction.assert_called_once_with('owned','AXPress')
@@ -94,23 +97,15 @@ class ClaudeReview(unittest.TestCase):
                 web.run('2026-12-29',check_only=True)
 
     def test_pending_mail_timeout_opens_no_window(self):
-        with TemporaryDirectory() as d, patch.object(export,"MAC",True), \
-                patch.object(export,"export_link",side_effect=export.ExportError("ClaudeExportPending")), \
-                patch.object(mac,"task_window") as task:
+        with TemporaryDirectory() as d, \
+                patch.object(export,"export_link",side_effect=export.ExportError("ClaudeExportPending")):
+            browser = MagicMock()
             pending = Path(d)/"request"
             pending.touch()
             cfg = dict(automation_permitted=True, sender=export.CLAUDE_MAIL)
             with self.assertRaisesRegex(export.ExportError,"ClaudeExportPending"):
-                export.fetch(Path(d),date.today(),cfg,pending,Path(d)/"data.zip")
-            task.assert_not_called()
-
-    def test_export_redirect_and_download(self):
-        button = dict(AXRole="AXButton",AXEnabled=True,AXDescription="Send code")
-        area = dict(AXRole="AXWebArea",AXURL=mac.PRIVACY,AXChildren=[button])
-        with patch.dict("sys.modules",wechat=MagicMock(attr=dict.get)):
-            self.assertIs(mac.control(dict(AXChildren=[area]),"AXButton","Send code"),button)
-        with self.assertRaisesRegex(export.ExportError,"ClaudeDownloadOrigin"):
-            mac.save_download(None,"https://example.com/export",None)
+                export.fetch(date.today(),cfg,pending,Path(d)/"data.zip",browser)
+            self.assertEqual(browser.mock_calls,[])
 
     def test_late_mail_only_resumes_yesterdays_pending_export(self):
         with TemporaryDirectory() as d, patch.object(web,'ROOT',Path(d)):

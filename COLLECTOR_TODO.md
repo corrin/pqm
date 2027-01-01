@@ -25,7 +25,7 @@ Checks on 30 December 2026 cover the 29 December Auckland day. Counts refer to r
 - [ ] **Strava** Confirm a scheduled delivery after restarting Chrome. Two manual runs of the extension in normal Chrome matched both workouts since the cutoff. Each appeared once in the planner input.
 - [ ] **WeChat** — [Mac spike](wechat_spike.md). Verify delivery of a known phone message, stable IDs, timestamps, direction and recovery across downtime before enabling ingestion.
 - [ ] **Discord export** — No archive was available. Verify what the existing importer covers and establish whether supported daily delivery is possible. A manually supplied archive of sent messages cannot establish continuous coverage. Keep the gap red.
-- [ ] **Signal** — The live reader is inactive because it needs Keychain access, which PQM Collector does not use. Find a supported way to read messages without it, then verify a known phone message. Keep the gap red.
+- [ ] **Signal** — The [reader](collector_setup.md#signal) uses a saved database key and passes its fixtures. Save the key on the Mac and install. Verify one known phone message and one sent message in Neon, a replay without duplicates, and a run with the Mac locked. Keep the gap red until then.
 
 Use normal Chrome. Close the windows created for collection. Record permission failures in the scheduled user session separately from interactive tests.
 
@@ -48,7 +48,7 @@ Run the ordinary collection path now for each row. Mark each cell with a dated p
 | Phone | 4 call IDs, directions, durations and contact labels matched. | — | 30 Dec passed after Full Disk Access approval and restart. | — |
 | WhatsApp | 0 eligible records locally and in PQM. Linked phone unverified. | — | 30 Dec Desktop read passed. | — |
 | Facebook Messenger | [31 Dec deployment](facebook_spike.md). Four direct chats enrolled. Six messages added. All 52 stored events reached both day inputs exactly once. Incoming and outgoing holdouts passed. | Verify hourly delivery of a fresh phone message while locked. | Check new threads and groups. | Compare delayed arrivals with the next export. |
-| Signal | 43 stored records. Reader inactive. Coverage unverified. | — | — | — |
+| Signal | 43 stored records. Reader awaits its key and installation. Coverage unverified. | — | — | — |
 | Contacts | 4 of 4 call labels matched. | — | 30 Dec passed after Full Disk Access approval and restart. | — |
 | Home Assistant, all enrolled sensors | All 6 sources matched, 80 observation timestamps. | — | — | — |
 | Windows foreground | Verify Windows spans alone. Exclude all monitoring Mac samples. | — | — | — |

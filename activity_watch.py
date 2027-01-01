@@ -7,7 +7,7 @@ import httpx
 
 from collector import ROOT, Writer, read
 
-SOURCES = {"apple":"Messages", "calls":"Calls"}
+SOURCES = {"apple":"Messages", "calls":"Calls", "signal":"Signal"}
 
 
 def attempts(state, lines):
