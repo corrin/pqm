@@ -8,7 +8,7 @@ from pathlib import Path
 
 from strava_native import install
 from chatgpt_native import install as install_chatgpt
-from messenger_native import install as install_messenger
+from messenger_native import install as install_messenger, origin
 
 os.umask(0o077)
 from pqm_runtime import ROOT as root
@@ -41,3 +41,6 @@ for _ in range(60):
 else:
     raise TimeoutError("Collector is still shutting down")
 subprocess.run(["launchctl","bootstrap",domain,str(path)],check=True)
+# Chrome keeps running the cached extension across restarts until the extension reloads itself.
+if subprocess.run(["pgrep","-x","Google Chrome"],stdout=subprocess.DEVNULL).returncode == 0:
+    subprocess.run(["open","-g","-a","Google Chrome",origin()+"reload.html"],check=True)

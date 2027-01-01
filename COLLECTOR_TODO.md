@@ -20,7 +20,7 @@ For every source, compare a known phone event and a known desktop event where su
 
 Checks on 30 December 2026 cover the 29 December Auckland day. Counts refer to records in the planner input unless otherwise stated. A matching day does not establish unattended access.
 
-- [ ] **Claude Web** — Reload PQM Collector in `chrome://extensions` on the Mac to load extension 1.1.0. Run `pqm_collector.py --claude-review` for one day with the Mac locked. Verify the 05:12 account export against Projects, Duet and older threads revisited that day. Compare individual user turns against known conversations. Keep inaccessible conversations red.
+- [ ] **Claude Web** — Run `pqm_collector.py --claude-review` for one day with the Mac locked. Verify the 05:12 account export against Projects, Duet and older threads revisited that day. Compare individual user turns against known conversations. Keep inaccessible conversations red.
 - [ ] **ChatGPT** Verify a known phone-only send. Reconcile the 48 remaining untimed legacy entries. Check automation, archived chats and edited branches against independent account evidence. Run verify_chatgpt.sql to compare timed turns with planner and reconstruction events.
 - [ ] **Strava** The 1 January 05:05 run reported SignIn. Check the next scheduled run, then confirm a scheduled delivery after restarting Chrome. Two manual runs of the extension in normal Chrome matched both workouts since the cutoff. Each appeared once in the planner input.
 - [ ] **WeChat** — [Mac spike](wechat_spike.md). Verify delivery of a known phone message, stable IDs, timestamps, direction and recovery across downtime before enabling ingestion.

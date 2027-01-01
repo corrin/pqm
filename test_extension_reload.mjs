@@ -40,7 +40,7 @@ async function start(extension, profile) {
     })]);
   async function worker(expression, wanted) {
     let value;
-    for (let i = 0; i < 40; i++, await pause(250)) {
+    for (let i = 0; i < 16; i++, await pause(250)) {
       const targets = (await send('Target.getTargets')).result?.targetInfos || [];
       const target = targets.find(t => t.type === 'service_worker' && t.url.endsWith('/worker.js'));
       if (!target) continue;
@@ -52,12 +52,21 @@ async function start(extension, profile) {
     }
     return value ?? 'no worker';
   }
+  // Chrome switches an unpacked extension off on reload when developer mode is off.
+  async function developerMode() {
+    const {targetId} = (await send("Target.createTarget", {url:"chrome://extensions"})).result;
+    const {sessionId} = (await send("Target.attachToTarget", {targetId, flatten:true})).result;
+    await pause(1000);
+    const {result} = await send("Runtime.evaluate", {awaitPromise:true, returnByValue:true, expression:
+      "chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode:true}).then(()=>chrome.developerPrivate.getProfileConfiguration()).then(p=>p.inDeveloperMode)"}, sessionId);
+    assert.equal(result?.result?.value, true);
+  }
   async function stop() {
     const closed = once(chrome, 'exit');
     send('Browser.close');
     await closed;
   }
-  return {send, worker, stop};
+  return {send, worker, developerMode, stop};
 }
 
 test('the reload page runs deployed code that a browser restart leaves cached', {timeout:90000}, async () => {
@@ -69,6 +78,7 @@ test('the reload page runs deployed code that a browser restart leaves cached', 
   try {
     const marker = "typeof deployed==='undefined' ? 'old' : 'new'";
     chrome = await start(extension, profile);
+    await chrome.developerMode();
     assert.equal(await chrome.worker(marker, 'old'), 'old');
     const origin = await chrome.worker("location.origin", undefined);
     await pause(1500);
@@ -77,11 +87,11 @@ test('the reload page runs deployed code that a browser restart leaves cached', 
     writeFileSync(manifest, JSON.stringify({...JSON.parse(readFileSync(manifest, 'utf8')), version:'99.0.0'}));
     appendFileSync(join(extension, 'worker.js'), '\nvar deployed=true;\n');
     chrome = await start(extension, profile);
-    console.log('after a browser restart:', await chrome.worker(marker, 'new'));
+    assert.equal(await chrome.worker(marker, 'new'), 'old');
 
     appendFileSync(join(extension, 'worker.js'), '\nvar again=true;\n');
     writeFileSync(manifest, JSON.stringify({...JSON.parse(readFileSync(manifest, 'utf8')), version:'99.0.1'}));
-    await chrome.send('Target.createTarget', {url:origin + '/reload.html'});
+    await chrome.send("Target.createTarget", {url:origin + "/reload.html"});
     assert.equal(await chrome.worker("typeof again==='undefined' ? 'old' : 'new'", 'new'), 'new');
   } finally {
     await chrome?.stop();
