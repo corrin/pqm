@@ -234,8 +234,9 @@ run `python facebook_feed.py` once before enrolment.
    ```
 
 3. Run `python messenger_native.py --install` (included in the Mac installer).
-   Load or reload the adjacent `pqm_chrome` folder unpacked in that Chrome
-   profile. The native host registration depends on the absolute folder path.
+   Load the adjacent `pqm_chrome` folder unpacked in that Chrome profile and
+   keep developer mode on. Raise the manifest version with each change to the
+   extension. The Mac installer reloads it. Restarting Chrome does not. The native host registration depends on the absolute folder path.
    Leave Chrome running in the background for hourly alarms.
 4. Check Extension options and `~/.pqm-activity/messenger-status.json`.
    The two replay buttons test held-out messages without uploading. The private
