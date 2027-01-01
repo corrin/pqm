@@ -13,6 +13,7 @@ from pathlib import Path
 import httpx
 import typedstream
 
+import signal_desktop
 from activity import DATA, collect
 from collector import HOST, START
 from pqm_runtime import config as collector_config
@@ -81,7 +82,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--send", action="store_true")
     parser.add_argument("--backfill", action="store_true")
-    parser.add_argument("--only", choices=["apple","calls"])
+    parser.add_argument("--only", choices=["apple","calls","signal"])
     args = parser.parse_args()
     lock = (DATA/"collector.lock").open("a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -94,7 +95,8 @@ def main():
     state = json.loads(path.read_text()) if path.exists() else {}
     failed = False
     with httpx.Client(timeout=45, trust_env=False) as http:
-        for label, feed, reader in [("apple","messages",messages), ("calls","calls",calls)]:
+        for label, feed, reader in [("apple","messages",messages), ("calls","calls",calls),
+                                    ("signal","messages",signal_desktop.messages)]:
             if args.only and args.only != label:
                 continue
             try:

@@ -81,7 +81,7 @@ class Feeds(unittest.TestCase):
             proc.terminate.assert_called_once()
 
     def test_messages_failure_and_recovery(self):
-        state = {k:dict(checked=START.isoformat()) for k in ("apple","calls")}
+        state = {k:dict(checked=START.isoformat()) for k in ("apple","signal","calls")}
         now = START+timedelta(minutes=1)
         lines = [now.isoformat()+" 22 background",
                  "apple PermissionError mac_activity.py 88 "]

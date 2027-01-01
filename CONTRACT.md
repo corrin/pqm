@@ -67,7 +67,7 @@ Without that file the collector opens the shared review prompt in your normal Ch
 
 Apply `claude_receipt.sql` after `chat_reviews.sql` and deploy `chat_review.md` beside the Mac config. The collector checks for a receipt from the same provider and day after the send marker. That cannot distinguish two simultaneous successful Claude submissions. A partial review can have zero topics. The marker prevents another Return on restart. An interrupted send needs checking against Claude and Neon before retrying. The job can start through 05:54 NZ. Failed morning jobs retry at five-minute intervals. A send marker restricts Claude retries to checking the receipt. A sign-in error needs interactive renewal. No password is stored by PQM.
 
-The user LaunchAgent runs PQM Collector for Messages and calls. Signal is unavailable without Keychain access.
+The user LaunchAgent runs PQM Collector for Messages, calls and Signal. Signal reads the local Signal Desktop database with the key in the private data directory. See [Signal setup](collector_setup.md#signal).
 
 ### Finding a day
 
@@ -110,7 +110,7 @@ Use activity.md for build and permission instructions. Keep all private state in
 
 The Office MacBook is an unattended monitor. For every source, collect user activity from the phone, kitchen computer and other devices through account history, linked apps or originating-device feeds. Exclude monitor automation. Check known remote events against the planner before claiming coverage.
 
-One supervisor runs under local.pqm.collector. Check service.log for exits, runs.log for Messages and calls, and collector.health for individual checkpoints.
+One supervisor runs under local.pqm.collector. Check service.log for exits, runs.log for Messages, calls and Signal, and collector.health for individual checkpoints.
 
 * The supervisor checks every ten minutes at :05, :15 and so on. It retries failed sources and requests a morning refresh between 05:10 and 05:45. Apple covers iMessage, SMS and RCS.
 * **imports** runs at :05 and :35. WhatsApp Desktop needs a linked phone and a locally synced ChatStorage.sqlite. The read-only query imports direct and group message metadata for recognised message types. It skips unknown types and broadcasts. It rechecks four days and replays from 15 December at 05:05 and 05:35. A local scan does not establish that the phone has synced.

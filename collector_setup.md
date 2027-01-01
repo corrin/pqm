@@ -112,7 +112,7 @@ private directory. Time windows use Pacific/Auckland.
 | imports | Discord archive. macOS also reads linked WhatsApp and checks WeChat. |
 | foreground | Active application sampling on macOS or an X11 desktop with xprop and a window manager publishing process IDs. Leave disabled on Wayland and headless hosts. |
 | claude | [Account export](claude_web_spike.md#export-mode) from normal Chrome on macOS, or an existing archive. The chat prompt requires macOS. |
-| activity | macOS Messages, calls and contacts |
+| activity | macOS Messages, calls, Signal and contacts |
 | display | Mac virtual display helper |
 
 When `jobs` is absent the signed Mac build keeps its full schedule.
@@ -178,6 +178,41 @@ with unmatched identifiers require review. See `google-senders-status.json`
 for counts within that window. A failed write leaves the checkpoint in
 place. A Google contact resource ID identifies each uniquely matched
 Messages or Calls handle. WeChat and Signal require verified identifiers.
+
+## Signal
+
+The Mac activity job reads the database of the Signal Desktop app linked to
+the phone. It opens `~/Library/Application Support/Signal/sql/db.sqlite`
+read-only and uploads incoming and outgoing messages. Keep Signal Desktop
+running and linked. The reader sees only messages the app has synced.
+
+The key lives in `.env` in the private data directory, owned by the collector
+user with mode 0600
+
+```
+SIGNAL_DB_KEY=<64 hexadecimal characters>
+```
+
+This is the database key itself, which differs from the "Signal Safe Storage"
+password that protects it. The collector reads the file on every run and never
+queries Keychain. Supply the key once by hand without displaying it.
+Reinstalling or relinking Signal Desktop can create a new key.
+
+Each error leaves Signal red in the morning report and the checkpoint unchanged.
+
+| Error | Cause |
+|---|---|
+| SignalKeyMissing | No `.env`, or no `SIGNAL_DB_KEY` in it |
+| SignalKeyMalformed | The value is not 64 hexadecimal characters |
+| SignalKeyRejected | The key does not open the database |
+| PermissionError | Other accounts can read `.env` |
+| OperationalError | The database is missing, locked or has an unknown schema |
+
+A run starts four days before the last successful check. Without a checkpoint it
+starts from the collection cutoff. Replays keep the same message keys. Run
+`python pqm_collector.py --only signal --send --backfill` to reread everything
+since the cutoff. A successful check proves the database was read. It cannot
+show that the phone has synced, so compare a known phone message.
 
 ## Personal Messenger
 
