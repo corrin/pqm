@@ -18,7 +18,9 @@ class Browser:
         reply = self.ask(dict(step=name,**values))
         if reply.get("ok") is not True:
             reason = str(reply.get("error"))
-            raise ExportError(reason if re.fullmatch("Claude[A-Za-z]{1,40}",reason) else "ClaudeBrowserFailed")
+            if reply.get("detail"):
+                print("claude",name,reason,repr(str(reply["detail"])[:400]),flush=True)
+            raise ExportError(reason if re.fullmatch("Claude[A-Za-z0-9]{1,40}",reason) else "ClaudeBrowserFailed")
         return reply
 
     def request(self, day, mail, cfg, pending):
@@ -26,8 +28,8 @@ class Browser:
             raise ExportError("ClaudeVerificationRequired")
         self.step("range",**{"from":day.isoformat(),"to":(day+timedelta(days=1)).isoformat()})
         marker = request_marker(cfg,pending)
-        self.step("export")
-        self.step("code",code=wait_mail(mail,cfg,marker,"code",120))
+        if self.step("export").get("code"):
+            self.step("code",code=wait_mail(mail,cfg,marker,"code",120))
         return marker
 
     def download(self, link, path):

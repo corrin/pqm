@@ -225,8 +225,9 @@ class ExportTest(unittest.TestCase):
                 self.assertEqual(marker.exists(),job["step"]!="range")
                 if job["step"]=="code":
                     messages.append(mail(LINK,export.READY,sender))
-                return dict(ok=True,path=str(download))
+                return dict(ok=True,path=str(download),code=challenge)
 
+            challenge = True
             day = date.fromisoformat(DAY)
             with patch.object(export,"mailbox",return_value=nullcontext(inbox(messages))):
                 export.fetch(day,cfg,marker,archive,Browser(ask))
@@ -236,6 +237,15 @@ class ExportTest(unittest.TestCase):
             self.assertEqual(json.loads(marker.read_text())["account"],"acct")
             self.assertEqual(export.read_chats(archive)[0]["uuid"],"chat")
             self.assertFalse(download.exists())
+            challenge = False
+            jobs.clear()
+            messages[:] = [mail(LINK,export.READY,sender)]
+            marker.unlink()
+            archive.unlink()
+            download.write_bytes(archive_bytes())
+            with patch.object(export,"mailbox",return_value=nullcontext(inbox(messages))):
+                export.fetch(day,cfg,marker,archive,Browser(ask))
+            self.assertEqual([job["step"] for job in jobs],["range","export","download"])
             with self.assertRaisesRegex(export.ExportError,"ClaudeSignInRequired"):
                 Browser(lambda job: dict(error="ClaudeSignInRequired")).step("range")
             with self.assertRaisesRegex(export.ExportError,"ClaudeBrowserFailed"):

@@ -50,7 +50,12 @@ async function claudePage(step,arg) {
       await wait(()=>find('button','Export'));
     } else if (step==='export') {
       (await wait(()=>find('button','Export'))).click();
-      (await wait(()=>find('button','Send code'),15000)).click();
+      // Claude asks for an emailed code on some exports only.
+      let send;
+      try { send=await wait(()=>find('button','Send code'),15000); }
+      catch (e) { if (e.message!=='ClaudeMissingSendcode') throw e; }
+      send?.click();
+      return {ok:true,code:Boolean(send)};
     } else if (step==='code') {
       const field=await wait(()=>find('field','Confirmation code'));
       field.focus();
@@ -65,11 +70,23 @@ async function claudePage(step,arg) {
   }
 }
 
-function claudeDownload(api,tabId,link,timeout=120000) {
+// A link that starts no download leaves the server's answer in the tab.
+async function claudeRefusal(api,tabId) {
+  const [frame]=await api.scripting.executeScript({target:{tabId},func:()=>({
+    status:performance.getEntriesByType('navigation')[0]?.responseStatus,
+    where:location.pathname.split('/')[1],text:(document.body?.innerText||'').slice(0,300)})});
+  const {status,where,text}=frame?.result||{};
+  const e=Error(status ? 'ClaudeDownloadHttp'+status : 'ClaudeDownloadUnavailable');
+  e.detail=where+': '+text;
+  return e;
+}
+
+function claudeDownload(api,tabId,link,timeout=120000,start=20000) {
   return new Promise((resolve,reject)=>{
     let id;
     const finish=(fn,value)=>{
       clearTimeout(timer);
+      clearTimeout(unstarted);
       api.downloads.onCreated.removeListener(created);
       api.downloads.onChanged.removeListener(changed);
       fn(value);
@@ -82,6 +99,10 @@ function claudeDownload(api,tabId,link,timeout=120000) {
       const [item]=await api.downloads.search({id});
       finish(resolve,{ok:true,path:item.filename});
     };
+    const unstarted=setTimeout(async()=>{
+      if (id!==undefined) return;
+      finish(reject,await claudeRefusal(api,tabId).catch(()=>Error('ClaudeDownloadUnavailable')));
+    },start);
     const timer=setTimeout(()=>finish(reject,Error('ClaudeDownloadUnavailable')),timeout);
     api.downloads.onCreated.addListener(created);
     api.downloads.onChanged.addListener(changed);
@@ -117,7 +138,7 @@ async function claude(api,withWindow) {
             reply=frame?.result || {error:'ClaudePageFailed'};
           }
         } catch (e) {
-          reply={error:/^Claude[A-Za-z]{1,40}$/.test(e.message)?e.message:'ClaudeBrowserFailed'};
+          reply={error:/^Claude[A-Za-z0-9]{1,40}$/.test(e.message)?e.message:'ClaudeBrowserFailed',detail:e.detail};
         }
         port.postMessage(reply);
       }

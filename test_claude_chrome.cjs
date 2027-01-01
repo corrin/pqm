@@ -92,3 +92,11 @@ test('date segments are found by the name of the segment and its field',async()=
   assert.deepEqual(await claudePage('range',{from:'2027-01-01',to:'2027-01-02'}),{ok:true});
   assert.deepEqual(spins.map(n=>Number(n.getAttribute('aria-valuenow'))),[2027,1,1,2027,1,2]);
 });
+
+test('a refused download reports the server status',async()=>{
+  const b=browser([]);
+  b.api.tabs.update=async()=>{};
+  b.api.scripting.executeScript=async()=>[{result:{status:410,where:'export',text:'used'}}];
+  await assert.rejects(claudeDownload(b.api,9,'https://claude.ai/export/x',5000,5),
+    e=>e.message==='ClaudeDownloadHttp410' && e.detail==='export: used');
+});
