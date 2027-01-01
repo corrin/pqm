@@ -22,6 +22,8 @@ class FakeNeon(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if FakeNeon.down or self.headers["Neon-Connection-String"] != KEY:
             self.send_response(500); self.end_headers(); self.wfile.write(b"down"); return
+        if "job_brief" in body["query"]:
+            self.send_response(200); self.end_headers(); self.wfile.write(b'{"rows": [{"r": true}]}'); return
         computer, rows = body["params"][0], json.loads(body["params"][1])
         procedure = "record_outcomes" if "ai_chats.record_outcomes(" in body["query"] else "record"
         FakeNeon.calls.append((computer, rows, procedure))
@@ -126,6 +128,16 @@ chatlog.main()
         self.run_("disable-outcomes")
         for path in files:
             self.assertEqual(list(json.loads(path.read_text())["hooks"]), ["UserPromptSubmit"])
+
+    def test_brief_is_opt_in_and_for_claude_code_only(self):
+        self.run_("install")
+        for _ in range(2):
+            self.assertEqual(self.run_("enable-brief").returncode, 0)
+        hooks = lambda p: json.loads((self.home / p).read_text())["hooks"]
+        self.assertEqual(len(hooks(".claude/settings.json")["SessionStart"]), 1)
+        self.assertNotIn("SessionStart", hooks(".codex/hooks.json"))
+        self.run_("disable-brief")
+        self.assertEqual(list(hooks(".claude/settings.json")), ["UserPromptSubmit"])
 
     def test_reply_filter_retains_results_and_omits_key_blocks(self):
         from source_text import reply_wording
