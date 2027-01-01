@@ -9,14 +9,25 @@ import httpx
 from collector import ROOT, Writer, neon_row, read
 
 
+CATCH_UP_DAYS = 7
+RETRY_SECONDS = 3600
+
+
 def due_day(now):
     nz = now.astimezone(ZoneInfo("Pacific/Auckland"))
-    day = (nz.date() - timedelta(days=1)).isoformat()
-    if nz.hour == 5 and 12 <= nz.minute < 55:
-        return day
-    if ((nz.hour,nz.minute) >= (5,55) and (ROOT/"claude-export.json").is_file()
-            and (ROOT/"claude-exports"/(day+".pending")).is_file()):
-        return day
+    morning = nz.hour == 5 and 12 <= nz.minute < 55
+    if not (ROOT/"claude-export.json").is_file():
+        return (nz.date() - timedelta(days=1)).isoformat() if morning else None
+    if (nz.hour,nz.minute) < (5,12):
+        return
+    # Newest first, so a backlog never delays the day the planner needs.
+    for back in range(1,CATCH_UP_DAYS+1):
+        day = (nz.date() - timedelta(days=back)).isoformat()
+        attempt = ROOT/"claude-exports"/(day+".tried")
+        if (ROOT/"claude-exports"/(day+".done")).exists() or (ROOT/("claude-send-"+day)).exists():
+            continue
+        if (back == 1 and morning) or not attempt.exists() or now.timestamp()-attempt.stat().st_mtime >= RETRY_SECONDS:
+            return day
 
 
 def receipt(writer, day, start):
@@ -27,7 +38,7 @@ def receipt(writer, day, start):
         return int(result['topics']), result['coverage']
 
 
-def collect(day, browser=None):
+def collect(day, browser=None, report=True):
     from claude_export import deliver, ExportError
     day = date.fromisoformat(day).isoformat()
     export = ROOT/"claude-export.json"
@@ -63,8 +74,9 @@ def collect(day, browser=None):
         except Exception as exc:
             error = type(exc).__name__
         print(day,'review',error or 'ok',flush=True)
-        writer.send('claude-web','Claude web review','scan',
-                    [start,datetime.now(UTC).isoformat(),count,error])
+        if report:
+            writer.send('claude-web','Claude web review','scan',
+                        [start,datetime.now(UTC).isoformat(),count,error])
     return int(error is not None)
 
 

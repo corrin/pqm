@@ -160,11 +160,13 @@ Retries resume waiting for fresh mail or uploading staged data. A successful
 receipt leaves a count and account marker and removes the staged downloads.
 Failures can leave sensitive archives or temporary files. Keep this directory
 private. If a request is interrupted before verification, inspect its status
-before retiring its pending marker. Links may be single-use and expire after
-24 hours. The scheduled job starts between 05:12 and 05:55 Auckland time.
-Pending exports retry through the evening until Auckland midnight. Mail
-polling on retries runs before opening a browser. For later arrivals use
-the dated job.
+before retiring its pending marker. Each link works once and expires after
+24 hours. Its page starts the download without a click, so PQM opens every
+link in a new window. A used link or a request older than 24 hours is
+discarded and the next attempt requests a new export.
+The scheduled job starts at 05:12 Auckland time and tries every five minutes
+until 05:55, then hourly until midnight. Any of the last seven days without a
+receipt is retried the same way, newest first.
 Do not run overlapping exports from the same mailbox.
 
 The scheduled job reports `ClaudePartial` even after a successful upload.

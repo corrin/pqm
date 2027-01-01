@@ -5,9 +5,12 @@ The extension works with the screen locked. Accessibility control of Chrome does
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from claude_export import ExportError, accept_download, download_link, request_marker, wait_mail
 from pqm_runtime import ROOT
+
+NZ = ZoneInfo("Pacific/Auckland")
 
 
 class Browser:
@@ -59,4 +62,8 @@ def run(ask):
         if day:
             if manual:
                 manual.unlink()
-            collect(day,browser=Browser(ask))
+            (ROOT/"claude-exports").mkdir(mode=0o700,exist_ok=True)
+            (ROOT/"claude-exports"/(day+".tried")).touch()
+            # Health describes yesterday. An older day would hide its result.
+            yesterday = datetime.now(NZ).date()-timedelta(days=1)
+            collect(day,browser=Browser(ask),report=day>=yesterday.isoformat())

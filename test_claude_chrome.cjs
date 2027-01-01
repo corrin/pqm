@@ -61,7 +61,8 @@ test('a page failure reaches Python and a dead host still closes the window',asy
 test('an unavailable download fails with a fixed reason',async()=>{
   const b=browser([]);
   b.api.tabs.update=async()=>{};
-  await assert.rejects(claudeDownload(b.api,9,'https://claude.ai/export/x',5),/ClaudeDownloadUnavailable/);
+  b.api.scripting.executeScript=async()=>{throw Error('gone');};
+  await assert.rejects(claudeDownload(b.api,withWindow,'https://claude.ai/export/x',{start:5}),/ClaudeDownloadUnavailable/);
 });
 
 test('page steps stop at a sign-in page or another site',async()=>{
@@ -97,6 +98,6 @@ test('a refused download reports the server status',async()=>{
   const b=browser([]);
   b.api.tabs.update=async()=>{};
   b.api.scripting.executeScript=async()=>[{result:{status:410,where:'export',text:'used'}}];
-  await assert.rejects(claudeDownload(b.api,9,'https://claude.ai/export/x',5000,5),
+  await assert.rejects(claudeDownload(b.api,withWindow,'https://claude.ai/export/x',{start:5}),
     e=>e.message==='ClaudeDownloadHttp410' && e.detail==='export: used');
 });
