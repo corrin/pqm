@@ -14,8 +14,8 @@ Creating an empty `~/.pqm-activity/keep-display-awake-on-ac` file lets the super
 
 Run `python pqm_collector.py --draft-check` to test Claude in normal Chrome. It opens a short draft and checks for one matching editor and an enabled Send button without submitting or creating a daily send marker.
 
-Use Python 3.13 with pytypedstream, PyObjC for ApplicationServices and Cocoa, certifi and httpx. Compile pqm-display as described in CONTRACT.md. Run `python install_mac_collector.py` as the logged-in user to register the Strava native host and start the LaunchAgent.
+Use Python 3.13 with pytypedstream, sqlcipher3, python-dotenv, PyObjC for ApplicationServices and Cocoa, certifi and httpx. Compile pqm-display as described in CONTRACT.md. Run `python install_mac_collector.py` as the logged-in user to register the Strava native host and start the LaunchAgent.
 
-Messages and calls require Full Disk Access. Contacts provides address resolution and Accessibility supports WeChat and Chrome. Check runs.log for counts and failures. The collector does not query Keychain or import Signal.
+Messages and calls require Full Disk Access. Contacts provides address resolution and Accessibility supports WeChat and Chrome. Check runs.log for counts and failures. The collector does not query Keychain. Signal needs its database key in `~/.pqm-activity/.env`. See [Signal setup](collector_setup.md#signal).
 
-Apple Messages excludes reactions and system events. Calls include provider, type, participant, originating and answered flags and duration. Run `python pqm_collector.py --send --backfill` after syncing older data.
+Apple Messages excludes reactions and system events. Signal includes incoming and outgoing records. Timed Signal messages can leave metadata after deletion. Calls include provider, type, participant, originating and answered flags and duration. Run `python pqm_collector.py --send --backfill` after syncing older data.
