@@ -1,6 +1,6 @@
 from base64 import urlsafe_b64encode
 from contextlib import nullcontext
-from datetime import date, datetime, UTC
+from datetime import date, datetime, timedelta, UTC
 from email.message import EmailMessage
 from email.utils import format_datetime
 from io import BytesIO
@@ -15,7 +15,7 @@ import httpx
 
 import claude_export as export
 import claude_web
-import claude_mac as mac
+from claude_chrome import Browser
 
 
 CFG = dict(account_uuid="acct", sender="test@anthropic.com",
@@ -95,12 +95,9 @@ class ExportTest(unittest.TestCase):
             export.mail_value(mail("Start a data export. 12345678 87654321",
                                    export.EXPORT_SUBJECT,sender),cfg,0,"code")
 
-    @patch.object(export, "MAC", True)
     def test_manifest_retry_and_duplicate_across_parts(self):
-        with TemporaryDirectory() as d, patch.object(export,"neon_row") as upload, \
-                patch.object(mac,"task_window") as browser, \
-                patch.object(mac,"request") as request, \
-                patch.object(mac,"save_download") as download:
+        with TemporaryDirectory() as d, patch.object(export,"neon_row") as upload:
+            browser = Mock()
             root = Path(d)
             folder = root/"claude-exports"
             folder.mkdir()
@@ -109,31 +106,26 @@ class ExportTest(unittest.TestCase):
             files = export.parts(path)
             files[0][0].write_bytes(archive_bytes())
             files[1][0].write_bytes(archive_bytes())
-            browser.return_value.__enter__.return_value = (Mock(),Mock())
-            download.side_effect = lambda page,url,p: p.write_bytes(archive_bytes("reply"))
+            browser.download.side_effect = lambda url,p: p.write_bytes(archive_bytes("reply"))
             upload.return_value = dict(n=2)
-            result = export.deliver(root,DAY,dict(CFG,automation_permitted=True),Mock())
+            result = export.deliver(root,DAY,dict(CFG,automation_permitted=True),Mock(),browser)
             self.assertEqual(result,2)
-            self.assertEqual(download.call_args.args[1],LINK+"3")
-            self.assertEqual(download.call_count,1)
-            request.assert_not_called()
-            browser.return_value.__exit__.assert_called_once()
+            browser.download.assert_called_once_with(LINK+"3",files[2][0])
+            browser.request.assert_not_called()
             self.assertEqual(len(json.loads(upload.call_args.args[-1][1])),2)
             self.assertFalse(list(folder.glob("*.zip")))
             self.assertNotIn("secret",path.with_suffix(".done").read_text())
 
     def test_pending_request_resumes_without_second_click(self):
         with TemporaryDirectory() as d, patch.object(export,"mailbox") as mailbox, \
-                patch.object(mac,"request") as request, \
-                patch.object(export,"wait_mail",return_value=LINK), \
-                patch.object(mac,"save_download") as save:
+                patch.object(export,"wait_mail",return_value=LINK):
+            request = Mock()
             pending = Path(d)/"request"
             pending.write_text(json.dumps(dict(account="acct",since=0)))
-            self.assertEqual(export.export_link(None,date.fromisoformat(DAY),CFG,pending,None),LINK)
+            self.assertEqual(export.export_link(date.fromisoformat(DAY),CFG,pending,request),LINK)
             request.assert_not_called()
-            save.assert_not_called()
             with self.assertRaisesRegex(export.ExportError,"RequestMismatch"):
-                export.export_link(None,date.fromisoformat(DAY),dict(CFG,account_uuid="other"),pending,None)
+                export.export_link(date.fromisoformat(DAY),dict(CFG,account_uuid="other"),pending,None)
 
     def test_account_manifest_only_downloads_conversations(self):
         with TemporaryDirectory() as d:
@@ -217,24 +209,39 @@ class ExportTest(unittest.TestCase):
             fetch.assert_not_called()
 
     def test_controlled_download_and_email_challenge(self):
-        with TemporaryDirectory() as d, patch.object(export,"MAC",True), patch.object(mac,"task_window") as task, \
-                patch.object(mac,"set_range"), patch.object(mac,"control",return_value=Mock()), \
-                patch.object(mac,"press"), patch.object(mac,"type_digits") as digits, \
-                patch.object(mac,"save_download") as save:
-            window = Mock()
-            task.return_value.__enter__.return_value = (window,None)
-            save.side_effect = lambda w,url,path: path.write_bytes(archive_bytes())
+        with TemporaryDirectory() as d:
             cfg = dict(CFG,sender="mail.anthropic.com",export_code_subject="Your Claude confirmation code",
-                       mailbox="test@gmail.com")
+                       mailbox="test@gmail.com",automation_permitted=True)
             marker = Path(d)/"request"
             archive = Path(d)/"export.zip"
+            download = Path(d)/"download.zip"
+            download.write_bytes(archive_bytes())
             sender = "Anthropic <no-reply-test_123@mail.anthropic.com>"
             messages = [mail("Enter this code to start a data export. 12345678",export.EXPORT_SUBJECT,sender)]
-            digits.side_effect = lambda *args: messages.append(mail(LINK,export.READY,sender))
+            jobs = []
+
+            def ask(job):
+                jobs.append(job)
+                self.assertEqual(marker.exists(),job["step"]!="range")
+                if job["step"]=="code":
+                    messages.append(mail(LINK,export.READY,sender))
+                return dict(ok=True,path=str(download))
+
+            day = date.fromisoformat(DAY)
             with patch.object(export,"mailbox",return_value=nullcontext(inbox(messages))):
-                export.fetch(Path(d),date.fromisoformat(DAY),dict(cfg,automation_permitted=True),marker,archive)
-            self.assertEqual(digits.call_args.args[-1],"12345678")
-            save.assert_called_once_with(window,LINK,archive)
+                export.fetch(day,cfg,marker,archive,Browser(ask))
+            self.assertEqual(jobs,[{"step":"range","from":DAY,"to":(day+timedelta(days=1)).isoformat()},
+                                   dict(step="export"),dict(step="code",code="12345678"),
+                                   dict(step="download",link=LINK)])
             self.assertEqual(json.loads(marker.read_text())["account"],"acct")
             self.assertEqual(export.read_chats(archive)[0]["uuid"],"chat")
-            task.return_value.__exit__.assert_called_once()
+            self.assertFalse(download.exists())
+            with self.assertRaisesRegex(export.ExportError,"ClaudeSignInRequired"):
+                Browser(lambda job: dict(error="ClaudeSignInRequired")).step("range")
+            with self.assertRaisesRegex(export.ExportError,"ClaudeBrowserFailed"):
+                Browser(lambda job: dict(error="private page text")).step("range")
+            with self.assertRaisesRegex(export.ExportError,"ClaudeDownloadOrigin"):
+                Browser(ask).download("https://example.com/export",archive)
+            download.write_text("not an archive")
+            with self.assertRaises(ValueError):
+                Browser(ask).download(LINK,Path(d)/"other.zip")

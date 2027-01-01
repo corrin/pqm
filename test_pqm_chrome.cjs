@@ -27,7 +27,8 @@ test('visible check targets only the selected site and refuses multiple tabs',as
   await controls['#facebook'].onclick();
   assert.match(controls['#coverage'].textContent,/Found 2/);
   assert.deepEqual(checked,[7]);
-  assert.deepEqual(queries.sort(),require('./pqm_chrome/manifest.json').host_permissions.slice().sort());
+  assert.deepEqual(queries.sort(),require('./pqm_chrome/manifest.json').host_permissions
+    .filter(site=>!site.includes('claude.ai')).sort());
 });
 
 test('scroll requires a standalone thread and a single message list',async ()=>{

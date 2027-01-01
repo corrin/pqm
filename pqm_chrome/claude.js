@@ -1,0 +1,124 @@
+// The page functions run in the task tab in the signed-in Chrome session.
+const claudeHost='nz.pqm.messenger';
+const claudeExport='https://claude.ai/new#settings/data-privacy-controls/export-data';
+
+async function claudePage(step,arg) {
+  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const name=n=>(n.getAttribute('aria-label') || (n.getAttribute('aria-labelledby')||'').split(/\s+/)
+    .map(id=>document.getElementById(id)?.textContent||'').join(' ').trim() ||
+    [...(n.labels||[])].map(l=>l.textContent.trim()).join(' ') || n.textContent || '').trim();
+  const roles={button:'button',radio:'[role=radio],input[type=radio]',spin:'[role=spinbutton]',
+    field:'input:not([type=radio]):not([type=checkbox])'};
+  const find=(role,label)=>{
+    const hits=[...document.querySelectorAll(roles[role])].filter(n=>
+      name(n)===label && !n.disabled && n.getAttribute('aria-disabled')!=='true');
+    return hits.length===1 ? hits[0] : null;
+  };
+  const wait=async (fn,ms=25000)=>{
+    for (const end=Date.now()+ms; Date.now()<end; await pause(300)) {
+      if (location.origin!=='https://claude.ai') throw Error('ClaudeWrongPage');
+      if (location.pathname.startsWith('/login')) throw Error('ClaudeSignInRequired');
+      const value=fn();
+      if (value) return value;
+    }
+    throw Error('ClaudeControlUnavailable');
+  };
+  const bounds=[['From',arg?.from],['To',arg?.to]];
+  const units=['year','month','day'];
+  const shown=n=>Number(n?.getAttribute('aria-valuenow'));
+  try {
+    if (step==='range') {
+      (await wait(()=>find('radio','Custom'))).click();
+      for (const [bound,date] of bounds) for (const [i,unit] of units.entries()) {
+        const target=Number(date.split('-')[i]), label=unit+', '+bound;
+        await wait(()=>find('spin',label));
+        for (let tries=0; shown(find('spin',label))!==target; tries++) {
+          if (tries>70) throw Error('ClaudeDateMismatch');
+          const field=find('spin',label), before=shown(field);
+          field.focus();
+          field.dispatchEvent(new KeyboardEvent('keydown',{key:before<target?'ArrowUp':'ArrowDown',
+            bubbles:true,cancelable:true}));
+          await wait(()=>shown(find('spin',label))!==before,3000);
+        }
+      }
+      for (const [bound,date] of bounds) for (const [i,unit] of units.entries())
+        if (shown(find('spin',unit+', '+bound))!==Number(date.split('-')[i])) throw Error('ClaudeDateMismatch');
+      await wait(()=>find('button','Export'));
+    } else if (step==='export') {
+      (await wait(()=>find('button','Export'))).click();
+      (await wait(()=>find('button','Send code'),15000)).click();
+    } else if (step==='code') {
+      const field=await wait(()=>find('field','Confirmation code'));
+      field.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,arg.code);
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+      (await wait(()=>find('button','Continue'))).click();
+      await wait(()=>!find('field','Confirmation code'));
+    } else throw Error('ClaudeProtocol');
+    return {ok:true};
+  } catch (e) {
+    return {error:/^Claude[A-Za-z]{1,40}$/.test(e.message)?e.message:'ClaudePageFailed'};
+  }
+}
+
+function claudeDownload(api,tabId,link,timeout=120000) {
+  return new Promise((resolve,reject)=>{
+    let id;
+    const finish=(fn,value)=>{
+      clearTimeout(timer);
+      api.downloads.onCreated.removeListener(created);
+      api.downloads.onChanged.removeListener(changed);
+      fn(value);
+    };
+    const created=item=>{ if (id===undefined && item.url===link) id=item.id; };
+    const changed=async delta=>{
+      if (delta.id!==id || !delta.state) return;
+      if (delta.state.current==='interrupted') finish(reject,Error('ClaudeDownloadInterrupted'));
+      if (delta.state.current!=='complete') return;
+      const [item]=await api.downloads.search({id});
+      finish(resolve,{ok:true,path:item.filename});
+    };
+    const timer=setTimeout(()=>finish(reject,Error('ClaudeDownloadUnavailable')),timeout);
+    api.downloads.onCreated.addListener(created);
+    api.downloads.onChanged.addListener(changed);
+    api.tabs.update(tabId,{url:link}).catch(()=>finish(reject,Error('ClaudeDownloadUnavailable')));
+  });
+}
+
+// Python decides what is due, reads the mail and checks the archive. An open
+// native port keeps this service worker alive while it waits.
+async function claude(api,withWindow) {
+  const port=api.runtime.connectNative(claudeHost);
+  const inbox=[];
+  let wake, closed=false;
+  port.onMessage.addListener(m=>{inbox.push(m);wake?.();});
+  port.onDisconnect.addListener(()=>{void api.runtime.lastError;closed=true;wake?.();});
+  const next=async ()=>{
+    while (!inbox.length && !closed) await new Promise(resolve=>{wake=resolve;});
+    return inbox.shift() || {step:'done'};
+  };
+  try {
+    port.postMessage({kind:'claude',desktop:await api.idle.queryState(60)});
+    let job=await next();
+    if (job.step==='done') return;
+    await withWindow(api,'claude',claudeExport,async tabId=>{
+      for (; job.step!=='done'; job=await next()) {
+        let reply;
+        try {
+          if (job.step==='download') reply=await claudeDownload(api,tabId,job.link);
+          else {
+            for (let i=0; (await api.tabs.get(tabId)).status!=='complete' && i<100; i++)
+              await new Promise(resolve=>setTimeout(resolve,300));
+            const [frame]=await api.scripting.executeScript({target:{tabId},func:claudePage,args:[job.step,job]});
+            reply=frame?.result || {error:'ClaudePageFailed'};
+          }
+        } catch (e) {
+          reply={error:/^Claude[A-Za-z]{1,40}$/.test(e.message)?e.message:'ClaudeBrowserFailed'};
+        }
+        port.postMessage(reply);
+      }
+    },{timeout:840000});
+  } finally {port.disconnect();}
+}
+
+if (typeof module!=='undefined') module.exports={claude,claudePage,claudeDownload};

@@ -1,4 +1,5 @@
 """Chrome native host for the enrolled Messenger.com account."""
+from contextlib import redirect_stdout
 from datetime import UTC, datetime
 from hashlib import sha256
 import json
@@ -211,6 +212,18 @@ def handle(request):
         return result
 
 
+def receive():
+    size,=struct.unpack('=I',sys.stdin.buffer.read(4))
+    require(0<size<=16000000,'MessageSize')
+    return json.loads(sys.stdin.buffer.read(size))
+
+
+def reply(message):
+    data = json.dumps(message).encode()
+    sys.__stdout__.buffer.write(struct.pack('=I',len(data))+data)
+    sys.__stdout__.buffer.flush()
+
+
 def main():
     os.umask(0o077)
     if sys.argv[1:]==['--install']:
@@ -218,10 +231,15 @@ def main():
         return
     if sys.argv[1:]!=[origin()]:
         raise SystemExit(1)
-    size,=struct.unpack('=I',sys.stdin.buffer.read(4))
-    require(0<size<=16000000,'MessageSize')
-    response = json.dumps(handle(json.loads(sys.stdin.buffer.read(size)))).encode()
-    sys.stdout.buffer.write(struct.pack('=I',len(response))+response)
+    request = receive()
+    if request.get('kind')=='claude':
+        from claude_chrome import run
+        # Chrome owns stdout. Anything printed there would corrupt the protocol.
+        with (ROOT/'claude.log').open('a') as log, redirect_stdout(log):
+            run(lambda job: reply(job) or receive())
+        reply(dict(step='done'))
+        return
+    reply(handle(request))
 
 
 if __name__=='__main__':
