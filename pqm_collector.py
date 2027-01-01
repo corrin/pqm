@@ -254,7 +254,7 @@ def main():
             from foreground import check_desktop
             check_desktop()
         if "activity" in enabled:
-            import mac_activity, ApplicationServices, AppKit, sqlcipher3.dbapi2
+            import mac_activity, ApplicationServices, AppKit
         print("PQM Collector dependencies loaded", *enabled)
     else:
         raise ValueError(name)

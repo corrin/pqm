@@ -67,7 +67,7 @@ Without that file the collector opens the shared review prompt in your normal Ch
 
 Apply `claude_receipt.sql` after `chat_reviews.sql` and deploy `chat_review.md` beside the Mac config. The collector checks for a receipt from the same provider and day after the send marker. That cannot distinguish two simultaneous successful Claude submissions. A partial review can have zero topics. The marker prevents another Return on restart. An interrupted send needs checking against Claude and Neon before retrying. The job can start through 05:54 NZ. Failed morning jobs retry at five-minute intervals. A send marker restricts Claude retries to checking the receipt. A sign-in error needs interactive renewal. No password is stored by PQM.
 
-The user LaunchAgent runs PQM Collector for Messages, calls and Signal. Signal reads the local Signal Desktop database with the key in the private data directory. See [Signal setup](collector_setup.md#signal).
+The user LaunchAgent runs PQM Collector for Messages, calls and Signal. Signal messages arrive through signal-cli, linked to the phone as its own device. See [Signal setup](collector_setup.md#signal).
 
 ### Finding a day
 

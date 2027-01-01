@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 import typedstream
 
-import signal_desktop
+import signal_cli
 from activity import DATA, collect
 from collector import HOST, START
 from pqm_runtime import config as collector_config
@@ -96,7 +96,7 @@ def main():
     failed = False
     with httpx.Client(timeout=45, trust_env=False) as http:
         for label, feed, reader in [("apple","messages",messages), ("calls","calls",calls),
-                                    ("signal","messages",signal_desktop.messages)]:
+                                    ("signal","messages",signal_cli.messages)]:
             if args.only and args.only != label:
                 continue
             try:
