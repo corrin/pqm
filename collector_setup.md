@@ -181,40 +181,37 @@ Messages or Calls handle. WeChat and Signal require verified identifiers.
 
 ## Signal
 
-The Mac activity job reads the database of the Signal Desktop app linked to
-the phone. It opens `~/Library/Application Support/Signal/sql/db.sqlite`
-read-only and uploads incoming and outgoing messages. Keep Signal Desktop
-linked. The reader sees only messages the app has synced.
+The Mac activity job receives messages with [signal-cli](https://github.com/AsamK/signal-cli),
+linked to the phone as the device "PQM". It has no window, never uses Keychain
+and keeps its keys in `signal-cli` in the private data directory. Signal Desktop
+is not involved.
 
-The key lives in `.env` in the private data directory, owned by the collector
-user with mode 0600
+Install it with `brew install signal-cli`, then link it from a terminal. Scan the
+QR code under Linked devices in Signal on the phone.
 
 ```
-SIGNAL_DB_KEY=<64 hexadecimal characters>
+signal-cli --config ~/.pqm-activity/signal-cli link -n PQM
 ```
 
-This is the database key itself, which differs from the "Signal Safe Storage"
-password that protects it. The collector reads the file on every run and never
-queries Keychain. Run `python signal_key_setup.py` once in the logged-in desktop
-session to save it. macOS asks you to approve the read.
-Reinstalling or relinking Signal Desktop can create a new key.
+Signal delivers each message to a linked device once. Receive only through the
+collector, which appends everything to `signal-received.jsonl` before reading it.
+Keep that file and the `signal-cli` folder across upgrades. Linking brings no
+older messages. `signal-chats.json` maps Signal IDs to chat IDs stored before
+signal-cli, so those chats stay in one piece.
 
 Each error leaves Signal red in the morning report and the checkpoint unchanged.
 
 | Error | Cause |
 |---|---|
-| SignalKeyMissing | No `.env`, or no `SIGNAL_DB_KEY` in it |
-| SignalKeyMalformed | The value is not 64 hexadecimal characters |
-| SignalKeyRejected | The key does not open the database |
-| PermissionError | Other accounts can read `.env` |
-| SignalNotRunning | Signal Desktop is closed or waiting for a password on screen. Open it at the Mac, where you can answer the prompt |
-| OperationalError | The database is missing, locked or has an unknown schema |
+| SignalCliMissing | signal-cli is not installed by Homebrew |
+| SignalReceiveFailed | The phone removed the device, Signal is unreachable or signal-cli needs `brew upgrade` |
+| TimeoutExpired | Receiving took over five minutes. The next run continues |
+| PermissionError | Other accounts can read `signal-received.jsonl` |
 
 A run starts four days before the last successful check. Without a checkpoint it
 starts from the collection cutoff. Replays keep the same message keys. Run
 `python pqm_collector.py --only signal --send --backfill` to reread everything
-since the cutoff. A successful check proves the database was read. It cannot
-show that the phone has synced, so compare a known phone message.
+since the cutoff. Compare a known phone message to confirm delivery.
 
 ## Personal Messenger
 

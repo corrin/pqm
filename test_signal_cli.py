@@ -1,6 +1,8 @@
+import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import UTC, datetime
@@ -8,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import signal_cli
+from activity_watch import attempts
 
 ME, FRIEND = "me-uuid", "friend-uuid"
 AT = 1798790400000
@@ -95,6 +98,26 @@ class Receive(unittest.TestCase):
         with (patch.object(signal_cli.shutil,"which",lambda *_,**__: None),
               self.assertRaises(signal_cli.SignalCliMissing)):
             list(signal_cli.messages(START,END))
+
+
+@unittest.skipUnless(os.name=="posix" and importlib.util.find_spec("typedstream"),"needs fcntl and typedstream")
+class Job(unittest.TestCase):
+    def test_job_logs_only_the_error_class(self):
+        import mac_activity
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            host = "ep-fixture.example.neon.tech"
+            with (patch.object(mac_activity,"DATA",root), patch.object(mac_activity,"HOST",host),
+                  patch.object(mac_activity,"collector_config",
+                               return_value=dict(computer="x",key=f"postgres://chat_writer@{host}/neondb")),
+                  patch.object(signal_cli.shutil,"which",lambda *_,**__: None),
+                  patch.object(sys,"argv",["activity","--only","signal","--send"]),
+                  self.assertRaises(SystemExit) as stop):
+                mac_activity.run()
+            log = (root/"runs.log").read_text()
+        self.assertEqual(stop.exception.code,1)
+        self.assertIn("signal SignalCliMissing signal_cli.py",log)
+        self.assertEqual(attempts({},log.splitlines())["signal"][1],"SignalCliMissing")
 
 
 if __name__ == "__main__":
