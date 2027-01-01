@@ -4,7 +4,8 @@
 create schema followup;
 
 -- Every turn of every recorded chat. `started` is the folder the chat began in, which is where its tool can
--- reopen it; a chat that moves between folders has several ai_chats.sessions rows.
+-- reopen it; a chat that moves between folders has several ai_chats.sessions rows. The hooks record an agent's
+-- message with the same origin as his own, so only its opening tag keeps it from passing as his approval.
 create view followup.turns as
 with coding as (
     select s.tool, s.session as chat, s.computer, m.at, s.folder, m.origin, m.body, m.withheld
@@ -17,7 +18,9 @@ with coding as (
     from public.chat_reviews r cross join lateral jsonb_array_elements(r.items) with ordinality q(i, n)
 )
 select c.tool, c.chat, c.computer, f.folder as started, c.at,
-       case when c.origin like '%:%' or c.origin ~ '^(sdk|exec|subagent)' then 'system' else 'user' end as role,
+       case when c.origin like '%:%' or c.origin ~ '^(sdk|exec|subagent)'
+            or c.body ~ '^\s*(<(agent-message|teammate-message|task-notification|system-reminder|local-command|command)|Another Claude session sent)'
+            then 'system' else 'user' end as role,
        c.body, c.withheld
 from coding c join first f using (tool, chat)
 union all
@@ -107,8 +110,7 @@ language sql stable set search_path = pg_catalog, pg_temp as $$
 with t as (select * from followup.turns where at >= since and at < until),
 last as (select distinct on (tool, chat) * from t where role <> 'system' order by tool, chat, at desc),
 gaps as (select tool, chat, 'no saved reply at the end of ' as gap from last
-         where role = 'user' and at < until - interval '10 min' and tool in ('codex', 'claude-code')
-         union select tool, chat, 'hidden messages in ' from t where withheld is not null),
+         where role = 'user' and at < until - interval '10 min' and tool in ('codex', 'claude-code')),
 named as (select g.tool, g.gap, row_number() over (partition by g.tool, g.gap order by f.at desc) as n,
                  '"' || coalesce(left(regexp_replace(f.body, '\s+', ' ', 'g'), 40), 'chat ' || left(g.chat, 8)) || '"' as name
           from gaps g cross join lateral (select at, body from followup.turns u
@@ -125,6 +127,8 @@ select coalesce(jsonb_agg(x.line order by x.line), '[]'::jsonb) from (
         || case when count(*) > 3 then ' and ' || count(*) - 3 || ' more' else '' end as line from named group by tool, gap
     union all select case provider when 'claude' then 'Claude web' else 'ChatGPT' end || ': nothing collected for '
         || string_agg(to_char(day, 'FMDD Mon'), ', ' order by day) from web group by provider
+    union all select 'parts of ' || count(distinct (tool, chat)) || ' chats hidden as possible passwords' from t
+        where withheld is not null or body like '%[possible credential omitted]%' having count(*) > 0
 ) x
 $$;
 
@@ -216,7 +220,7 @@ begin
 
     select count(*) into now_open from followup.jobs where state in ('open', 'waiting');
     update followup.runs set saved_at = clock_timestamp(), open_after = now_open,
-        unread = followup.unread(since, until) where id = p_run;
+        unread = coalesce(doc->'unread', '[]') || followup.unread(since, until) where id = p_run;
     return (select jsonb_build_object('run', id, 'open_before', open_before, 'open_after', open_after, 'unread', unread)
             from followup.runs where id = p_run);
 end $$;

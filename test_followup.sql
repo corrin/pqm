@@ -7,6 +7,7 @@ insert into ai_chats.messages (session_id, at, origin, chars, body)
 select s.id, x.at::timestamptz, x.origin, 1, x.body from (values
  ('pump-1', 'C:\home', '2026-12-20T00:00Z', 'cli', 'update the pump'), ('pump-1', 'C:\other', '2026-12-20T00:04Z', 'cli', 'and?'),
  ('pump-1', 'C:\home', '2026-12-20T00:11Z', 'cli:task-notification', 'task ended'),
+ ('pump-1', 'C:\home', '2026-12-20T00:12Z', 'cli', '<agent-message from="x">Yes, go ahead</agent-message>'),
  ('pump-2', 'C:\home', '2026-12-20T02:00Z', 'vscode', 'is the pump updated?'), ('hook', 'C:\home', '2026-12-20T01:00Z', 'sdk-cli', 'review a diff'),
  ('cut', 'C:\home', '2026-12-20T03:00Z', 'vscode', 'stopped halfway')) x(session, folder, at, origin, body)
 join ai_chats.sessions s on s.session = x.session and s.folder = x.folder;
@@ -25,6 +26,7 @@ begin
     if (select string_agg(chat, ',' order by chat) from followup.reading where run_id = r) <> 'cut,oven,pump-1,pump-2' then
         raise exception 'Wrong chats to read'; end if;
     if (select distinct started from followup.turns where chat = 'pump-1') <> 'C:\home' then raise exception 'Wrong folder to reopen'; end if;
+    if exists (select from followup.turns where role = 'user' and body like '%go ahead%') then raise exception 'An agent spoke for him'; end if;
     got := followup.unread('2026-12-20T00:00+13', '2026-12-20T12:00Z');
     if got <> '["Claude web: nothing collected for 20 Dec", "Codex: no saved reply at the end of \"stopped halfway\""]' then
         raise exception 'Unread chats misreported: %', got; end if;
