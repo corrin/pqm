@@ -9,9 +9,11 @@ async function claudePage(step,arg) {
     [...(n.labels||[])].map(l=>l.textContent.trim()).join(' ') || n.textContent || '').trim();
   const roles={button:'button',radio:'[role=radio],input[type=radio]',spin:'[role=spinbutton]',
     field:'input:not([type=radio]):not([type=checkbox])'};
+  let missing='ControlUnavailable';
   const find=(role,label)=>{
     const hits=[...document.querySelectorAll(roles[role])].filter(n=>
       name(n)===label && !n.disabled && n.getAttribute('aria-disabled')!=='true');
+    if (hits.length!==1) missing=((hits.length?'Ambiguous':'Missing')+label.replace(/[^A-Za-z]/g,'')).slice(0,40);
     return hits.length===1 ? hits[0] : null;
   };
   const wait=async (fn,ms=25000)=>{
@@ -21,7 +23,7 @@ async function claudePage(step,arg) {
       const value=fn();
       if (value) return value;
     }
-    throw Error('ClaudeControlUnavailable');
+    throw Error('Claude'+missing);
   };
   const bounds=[['From',arg?.from],['To',arg?.to]];
   const units=['year','month','day'];
