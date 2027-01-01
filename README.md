@@ -29,6 +29,7 @@ This writes `plan.json` locally. If its status is `needs_review`, inspect `unrev
 | Stage | Where to look |
 |---|---|
 | Collect observations | [Collector contract](CONTRACT.md), [Mac installation](activity.md) and [chat review](chat_review.md). Neon holds the evidence and [run records](schema.sql). |
+| Finish what AI chats started | The [follow-up run](followup.md) keeps each unfinished job in [its own tables](followup.sql) until the evidence closes it. |
 | Rebuild the day | [Day reconstruction](day.py) produces a timeline, time allocations and possible completions. Assistant replies provide evidence without earning activity minutes. |
 | Review and schedule | The [morning agent](morning.md) checks open tasks, then runs the [planner](pqm_planner.py). Todoist owns task state and Google Calendar owns bookings. |
 | Respond to changes | [Conversation instructions](chat.md) cover the morning suggestion, daytime checks and evening corrections. |
@@ -79,6 +80,14 @@ Apply `outcomes.sql` and then `source_words.sql` on the existing PQM database. F
 The Stop hooks send final assistant text, session ID, machine, tool, event time and a turn ID when available. A local filter omits likely credential lines and private key blocks. Replies over 32,000 characters retain the beginning and end. Filtering can miss sensitive content. Keep the spool private. Set `prompt_text` to false in the machine's chatlog config for metadata-only user prompts. This setting is independent of final replies.
 
 Run `python chatlog.py preview-outcomes` for local counts. After activation, `python chatlog.py backfill-outcomes` uploads the preceding 14 days up to the activation time. Replays use native IDs. Codex requires a local user turn and task completion. Claude Code requires a main-session end turn. Missing final messages and subagent stops supply no evidence. A final answer can describe a failure. The morning reviewer checks it against the task and later events.
+
+### Unfinished AI jobs
+
+Apply `followup.sql` after `outcomes.sql` and `chat_reviews.sql`. `sh test_followup.sh` checks it in a throwaway Postgres. Schedule a cloud task at 05:45 Pacific/Auckland that follows `followup.md`, with the Neon, Gmail and Home Assistant connectors. Leave out Todoist and Google Calendar: the run must not write to either.
+
+Then run `python chatlog.py enable-brief` from the checkout that owns the prompt hooks. The day's first Claude Code session prints up to three jobs, each with the command that reopens its chat and what to say there. It asks Neon once a day per computer and waits at most six seconds. `python chatlog.py disable-brief` turns it off. The machine key can then read those jobs as well as send messages.
+
+`select id, until, open_before, open_after, unread from followup.runs order by id` shows whether the number is falling. `followup.history` holds the evidence behind each job.
 
 ## How a day is built (`day.py`, run at 06:00)
 The morning agent prepares `input.json`, `tasks.tsv` and `projects.tsv`. Each run writes a private offline timeline alongside the day sheet. Use IDs for matching. Names in the timeline are display labels.
