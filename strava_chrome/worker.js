@@ -12,11 +12,33 @@ async function request(path) {
   return response.json();
 }
 
+// Only a real page load restores a remembered login. It lands on /login when there is none.
+async function openPage() {
+  const page = await chrome.windows.create({url:"https://www.strava.com/dashboard", focused:false, type:"popup"});
+  try {
+    for (let i = 0; i < 40; i++) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const tab = await chrome.tabs.get(page.tabs[0].id);
+      if (tab.status !== "complete" || !tab.url?.startsWith("https://www.strava.com/")) continue;
+      if (new URL(tab.url).pathname.startsWith("/login")) throw Error("SignIn");
+      return;
+    }
+    throw Error("RequestFailed");
+  } finally {
+    await chrome.windows.remove(page.id);
+  }
+}
+
 async function sync(enrol) {
   const until = new Date().toISOString();
   let result;
   try {
-    const {currentAthlete} = await request("/frontend/athletes/current");
+    let {currentAthlete} = await request("/frontend/athletes/current");
+    if (!currentAthlete) {
+      await openPage();
+      ({currentAthlete} = await request("/frontend/athletes/current"));
+      if (!currentAthlete) throw Error("InvalidData");
+    }
     if (!Number.isSafeInteger(currentAthlete?.id)) throw Error("SignIn");
     const athlete = String(currentAthlete.id);
     const check = await chrome.runtime.sendNativeMessage(host, {kind:"check", athlete, enrol});

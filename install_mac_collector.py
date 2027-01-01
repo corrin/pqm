@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-from strava_native import install
+from strava_native import install, ORIGIN as strava
 from chatgpt_native import install as install_chatgpt
 from messenger_native import install as install_messenger, origin
 
@@ -41,6 +41,7 @@ for _ in range(60):
 else:
     raise TimeoutError("Collector is still shutting down")
 subprocess.run(["launchctl","bootstrap",domain,str(path)],check=True)
-# Chrome keeps running the cached extension across restarts until the extension reloads itself.
+# Chrome keeps running the cached extensions across restarts until they reload themselves.
 if subprocess.run(["pgrep","-x","Google Chrome"],stdout=subprocess.DEVNULL).returncode == 0:
-    subprocess.run(["open","-g","-a","Google Chrome",origin()+"reload.html"],check=True)
+    for extension in (origin(),strava):
+        subprocess.run(["open","-g","-a","Google Chrome",extension+"reload.html"],check=True)

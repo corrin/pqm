@@ -71,3 +71,24 @@ test('page steps stop at a sign-in page or another site',async()=>{
   global.location=new URL('https://example.org/');
   assert.deepEqual(await claudePage('export'),{error:'ClaudeWrongPage'});
 });
+
+test('date segments are found by the name of the segment and its field',async()=>{
+  const node=(attrs,textContent='')=>({textContent,disabled:false,labels:[],focus(){},click(){},
+    getAttribute:k=>attrs[k]??null,setAttribute:(k,v)=>{attrs[k]=v;}});
+  const ids={}, spins=[];
+  for (const bound of ['From','To']) {
+    ids[bound]=node({},bound);
+    for (const [unit,value] of [['year',2026],['month',12],['day',30]]) {
+      const id=bound+unit;
+      const n=node({'aria-label':unit+', ','aria-labelledby':id+' '+bound,'aria-valuenow':String(value)},String(value));
+      n.dispatchEvent=e=>n.setAttribute('aria-valuenow',String(Number(n.getAttribute('aria-valuenow'))+(e.key==='ArrowUp'?1:-1)));
+      ids[id]=n; spins.push(n);
+    }
+  }
+  global.KeyboardEvent=class {constructor(type,o){Object.assign(this,o);}};
+  global.location=new URL('https://claude.ai/new');
+  global.document={getElementById:id=>ids[id]||null,querySelectorAll:q=>
+    q.includes('spinbutton') ? spins : q.includes('radio') ? [node({'aria-label':'Custom'})] : [node({},'Export')]};
+  assert.deepEqual(await claudePage('range',{from:'2027-01-01',to:'2027-01-02'}),{ok:true});
+  assert.deepEqual(spins.map(n=>Number(n.getAttribute('aria-valuenow'))),[2027,1,1,2027,1,2]);
+});
