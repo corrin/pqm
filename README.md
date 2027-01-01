@@ -85,7 +85,7 @@ Run `python chatlog.py preview-outcomes` for local counts. After activation, `py
 
 Apply `followup.sql` after `outcomes.sql` and `chat_reviews.sql`. `sh test_followup.sh` checks it in a throwaway Postgres. Schedule a cloud task at 05:45 Pacific/Auckland that follows `followup.md`, with the Neon, Gmail and Home Assistant connectors. Leave out Todoist and Google Calendar: the run must not write to either.
 
-Then run `python chatlog.py enable-brief` from the checkout that owns the prompt hooks. The day's first Claude Code session prints up to three jobs, each with the command that reopens its chat and what to say there. It asks Neon once a day per computer and waits at most six seconds. `python chatlog.py disable-brief` turns it off. The machine key can then read those jobs as well as send messages.
+Then run `python chatlog.py enable-brief` from the checkout that owns the prompt hooks. The day's first Claude Code session asks about up to three jobs, one short yes-or-no question each. Answer "1 yes" in that session and the next run closes the job. Answer "1 no" and Claude gives the command that reopens its chat and what to say there. It asks Neon once a day per computer and waits at most six seconds. `python chatlog.py disable-brief` turns it off. The machine key can then read those jobs as well as send messages.
 
 `select id, until, open_before, open_after, unread from followup.runs order by id` shows whether the number is falling. `followup.history` holds the evidence behind each job.
 
