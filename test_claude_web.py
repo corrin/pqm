@@ -1,4 +1,5 @@
 import unittest
+import os
 from datetime import date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -107,18 +108,48 @@ class ClaudeReview(unittest.TestCase):
                 export.fetch(date.today(),cfg,pending,Path(d)/"data.zip",browser)
             self.assertEqual(browser.mock_calls,[])
 
-    def test_late_mail_only_resumes_yesterdays_pending_export(self):
+    def test_used_or_expired_links_request_a_new_export(self):
+        with TemporaryDirectory() as d:
+            archive = Path(d)/"2026-12-29.zip"
+            pending = archive.with_suffix(".pending")
+            cfg = dict(automation_permitted=True, sender=export.CLAUDE_MAIL)
+            browser = MagicMock()
+            browser.download.side_effect = export.ExportError("ClaudeLinkUsed")
+            pending.touch()
+            with patch.object(export,"export_link",return_value="link"), \
+                    self.assertRaisesRegex(export.ExportError,"ClaudeLinkUsed"):
+                export.fetch(date(2026,12,29),cfg,pending,archive,browser)
+            self.assertFalse(pending.exists())
+            pending.touch()
+            os.utime(pending,(0,0))
+            def link(*args):
+                self.assertFalse(pending.exists())
+                raise export.ExportError("ClaudeExportPending")
+            with patch.object(export,"export_link",side_effect=link), \
+                    self.assertRaisesRegex(export.ExportError,"ClaudeExportPending"):
+                export.fetch(date(2026,12,29),cfg,pending,archive,browser)
+
+    def test_missed_days_catch_up_newest_first(self):
         with TemporaryDirectory() as d, patch.object(web,'ROOT',Path(d)):
             late = datetime.fromisoformat("2026-12-30T18:15+13:00")
             folder = Path(d)/"claude-exports"
             folder.mkdir()
-            pending = folder/"2026-12-29.pending"
-            pending.touch()
             self.assertIsNone(web.due_day(late))
             (Path(d)/"claude-export.json").touch()
+            self.assertIsNone(web.due_day(late.replace(hour=5,minute=11)))
             self.assertEqual(web.due_day(late),"2026-12-29")
-            self.assertIsNone(web.due_day(late.replace(day=31)))
-            pending.unlink()
+            tried = folder/"2026-12-29.tried"
+            tried.touch()
+            os.utime(tried,(late.timestamp()-60,)*2)
+            self.assertEqual(web.due_day(late),"2026-12-28")
+            os.utime(tried,(late.timestamp()-3600,)*2)
+            self.assertEqual(web.due_day(late),"2026-12-29")
+            for day in range(23,30):
+                (folder/f"2026-12-{day}.done").touch()
+            self.assertIsNone(web.due_day(late))
+            (folder/"2026-12-25.done").unlink()
+            self.assertEqual(web.due_day(late),"2026-12-25")
+            (Path(d)/"claude-send-2026-12-25").touch()
             self.assertIsNone(web.due_day(late))
 
     def test_auckland_window(self):

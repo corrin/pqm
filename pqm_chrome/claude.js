@@ -50,7 +50,12 @@ async function claudePage(step,arg) {
       await wait(()=>find('button','Export'));
     } else if (step==='export') {
       (await wait(()=>find('button','Export'))).click();
-      (await wait(()=>find('button','Send code'),15000)).click();
+      // Claude asks for an emailed code on some exports only.
+      let send;
+      try { send=await wait(()=>find('button','Send code'),15000); }
+      catch (e) { if (e.message!=='ClaudeMissingSendcode') throw e; }
+      send?.click();
+      return {ok:true,code:Boolean(send)};
     } else if (step==='code') {
       const field=await wait(()=>find('field','Confirmation code'));
       field.focus();
@@ -65,28 +70,43 @@ async function claudePage(step,arg) {
   }
 }
 
-function claudeDownload(api,tabId,link,timeout=120000) {
-  return new Promise((resolve,reject)=>{
-    let id;
-    const finish=(fn,value)=>{
-      clearTimeout(timer);
-      api.downloads.onCreated.removeListener(created);
-      api.downloads.onChanged.removeListener(changed);
-      fn(value);
-    };
-    const created=item=>{ if (id===undefined && item.url===link) id=item.id; };
-    const changed=async delta=>{
-      if (delta.id!==id || !delta.state) return;
-      if (delta.state.current==='interrupted') finish(reject,Error('ClaudeDownloadInterrupted'));
-      if (delta.state.current!=='complete') return;
+// A link that starts no download leaves the server's answer in the tab.
+async function claudeRefusal(api,tabId) {
+  const [frame]=await api.scripting.executeScript({target:{tabId},func:()=>({
+    status:performance.getEntriesByType('navigation')[0]?.responseStatus,
+    where:location.pathname.split('/')[1],text:(document.body?.innerText||'').slice(0,300)})});
+  const {status,where,text}=frame?.result||{};
+  const e=Error(/already used/i.test(text) ? 'ClaudeLinkUsed' :
+    status ? 'ClaudeDownloadHttp'+status : 'ClaudeDownloadUnavailable');
+  e.detail=where+': '+text;
+  return e;
+}
+
+// The link's page starts the download without a click. Chrome allows one such
+// download per tab and silently drops the next, which still uses up its link.
+async function claudeDownload(api,withWindow,link,{timeout=120000,start=20000}={}) {
+  let id, started, finish;
+  const begun=new Promise(resolve=>{started=resolve;});
+  const ended=new Promise(resolve=>{finish=resolve;});
+  const created=item=>{ if (id===undefined && item.url===link) { id=item.id; started(); } };
+  const changed=delta=>{
+    if (delta.id===id && ['complete','interrupted'].includes(delta.state?.current)) finish(delta.state.current);
+  };
+  api.downloads.onCreated.addListener(created);
+  api.downloads.onChanged.addListener(changed);
+  try {
+    return await withWindow(api,'claude-download',link,async tabId=>{
+      await Promise.race([begun,new Promise(resolve=>setTimeout(resolve,start))]);
+      if (id===undefined)
+        throw await claudeRefusal(api,tabId).catch(()=>Error('ClaudeDownloadUnavailable'));
+      if (await ended==='interrupted') throw Error('ClaudeDownloadInterrupted');
       const [item]=await api.downloads.search({id});
-      finish(resolve,{ok:true,path:item.filename});
-    };
-    const timer=setTimeout(()=>finish(reject,Error('ClaudeDownloadUnavailable')),timeout);
-    api.downloads.onCreated.addListener(created);
-    api.downloads.onChanged.addListener(changed);
-    api.tabs.update(tabId,{url:link}).catch(()=>finish(reject,Error('ClaudeDownloadUnavailable')));
-  });
+      return {ok:true,path:item.filename};
+    },{timeout});
+  } finally {
+    api.downloads.onCreated.removeListener(created);
+    api.downloads.onChanged.removeListener(changed);
+  }
 }
 
 // Python decides what is due, reads the mail and checks the archive. An open
@@ -109,7 +129,7 @@ async function claude(api,withWindow) {
       for (; job.step!=='done'; job=await next()) {
         let reply;
         try {
-          if (job.step==='download') reply=await claudeDownload(api,tabId,job.link);
+          if (job.step==='download') reply=await claudeDownload(api,withWindow,job.link);
           else {
             for (let i=0; (await api.tabs.get(tabId)).status!=='complete' && i<100; i++)
               await new Promise(resolve=>setTimeout(resolve,300));
@@ -117,7 +137,7 @@ async function claude(api,withWindow) {
             reply=frame?.result || {error:'ClaudePageFailed'};
           }
         } catch (e) {
-          reply={error:/^Claude[A-Za-z]{1,40}$/.test(e.message)?e.message:'ClaudeBrowserFailed'};
+          reply={error:/^Claude[A-Za-z0-9]{1,40}$/.test(e.message)?e.message:'ClaudeBrowserFailed',detail:e.detail};
         }
         port.postMessage(reply);
       }

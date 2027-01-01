@@ -206,11 +206,19 @@ def fetch(day, cfg, pending, archive, browser):
         raise ExportError("ClaudeMailSender")
     if browser is None:
         raise ExportError("ClaudeArchiveRequired")
-    if not archive.exists():
-        browser.download(export_link(day,cfg,pending,browser.request),archive)
-    for part, link in parts(archive):
-        if not part.exists():
-            browser.download(link,part)
+    # Links expire after 24 hours and work once. Starting over requests a new export.
+    if pending.exists() and time.time()-pending.stat().st_mtime > 86400:
+        cleanup(archive)
+    try:
+        if not archive.exists():
+            browser.download(export_link(day,cfg,pending,browser.request),archive)
+        for part, link in parts(archive):
+            if not part.exists():
+                browser.download(link,part)
+    except ExportError as exc:
+        if str(exc) == "ClaudeLinkUsed":
+            cleanup(archive)
+        raise
 
 
 def deliver(root, day, cfg, writer, browser=None):

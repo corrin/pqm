@@ -1,8 +1,9 @@
-// Runs the extension in Playwright's Chromium with networking blocked. Usage: node --test test_extension_reload.mjs
+// Runs the extension in Playwright's Chromium with networking blocked. Usage: node --test test_extension_browser.mjs
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {appendFileSync, cpSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {appendFileSync, cpSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {homedir, tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -95,6 +96,44 @@ test('the reload page runs deployed code that a browser restart leaves cached', 
     assert.equal(await chrome.worker("typeof again==='undefined' ? 'old' : 'new'", 'new'), 'new');
   } finally {
     await chrome?.stop();
+    rmSync(root, {recursive:true, force:true, maxRetries:10, retryDelay:200});
+  }
+});
+
+test('each link of an export downloads on its only use', {timeout:90000}, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pqm-download-'));
+  const profile = join(root, 'profile');
+  const used = new Set();
+  const server = createServer((request, response) => {
+    // Claude's link opens a page that starts the download itself, without a click.
+    response.setHeader('Content-Type', 'text/html');
+    if (used.has(request.url)) return response.end('Link already used');
+    if (request.method === 'GET')
+      return response.end('<form method=post></form><script>setTimeout(()=>document.forms[0].submit(),500)</script>');
+    used.add(request.url);
+    response.writeHead(200, {'Content-Type':'application/zip', 'Content-Disposition':'attachment; filename="part.zip"'});
+    response.end('part');
+  }).listen(0, '127.0.0.1');
+  let chrome;
+  try {
+    await once(server, 'listening');
+    mkdirSync(join(profile, 'Default'), {recursive:true});
+    writeFileSync(join(profile, 'Default', 'Preferences'),
+      JSON.stringify({download:{default_directory:root, prompt_for_download:false}}));
+    chrome = await start(join(process.cwd(), 'pqm_chrome'), profile);
+    await chrome.worker(`(async () => {
+      const results = [];
+      for (const n of [1, 2, 3])
+        results.push(await claudeDownload(chrome, withWindow, 'http://127.0.0.1:${server.address().port}/export/' + n, {timeout:8000, start:4000})
+          .then(() => 'ok', e => e.message));
+      globalThis.results = results.join();
+    })(), 'started'`, 'started');
+    let results;
+    for (let i = 0; !results && i < 8; i++) results = await chrome.worker('globalThis.results || null', 'ok,ok,ok').then(r => r === 'no worker' ? null : r);
+    assert.equal(results, 'ok,ok,ok');
+  } finally {
+    await chrome?.stop();
+    server.close();
     rmSync(root, {recursive:true, force:true, maxRetries:10, retryDelay:200});
   }
 });
