@@ -2,12 +2,17 @@ const cutoff = Date.parse("2026-12-15T00:00:00+13:00");
 const host = "nz.pqm.strava";
 let active;
 
-async function request(path) {
+async function request(path, renew = true) {
   const response = await fetch("https://www.strava.com" + path, {
     credentials: "include", redirect: "manual", cache: "no-store",
     headers: {"X-Requested-With":"XMLHttpRequest", Accept:"application/json"}
   });
-  if (response.status === 401 || response.type === "opaqueredirect") throw Error("SignIn");
+  if (response.status === 401 || response.type === "opaqueredirect") {
+    if (!renew) throw Error("SignIn");
+    // Strava renews an expired session by redirecting an ordinary page load.
+    await fetch("https://www.strava.com/dashboard", {credentials: "include", cache: "no-store"});
+    return request(path, false);
+  }
   if (!response.ok) throw Error("RequestFailed");
   return response.json();
 }

@@ -30,6 +30,13 @@ vm.runInContext(fs.readFileSync("strava_chrome/worker.js","utf8"),context);
   await handlers.click();
   assert.equal(messages[0].enrol,true);
   assert.deepEqual(JSON.parse(JSON.stringify(messages[1].rows)),[item]);
+  let renewed = false;
+  context.fetch = async(url, options)=>{
+    if (url.endsWith("/dashboard")) { renewed = true; return {status:200}; }
+    return renewed ? fetch(url, options) : {type:"opaqueredirect",status:0};
+  };
+  await handlers.click();
+  assert.equal(messages.at(-1).kind,"batch");
   context.fetch = async()=>({status:401});
   await handlers.click();
   assert.equal(messages.at(-1).reason,"SignIn");
