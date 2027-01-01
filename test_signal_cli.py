@@ -9,6 +9,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
+
+import activity
 import signal_cli
 from activity_watch import attempts
 
@@ -82,12 +85,17 @@ class Receive(unittest.TestCase):
               patch.object(signal_cli.subprocess,"run",run)):
             return list(signal_cli.messages(START,END))
 
-    def test_later_runs_replay_the_same_rows(self):
+    def test_messages_wait_until_uploaded_then_leave_no_copy(self):
         first = self.run_with(incoming(message="one"))
         self.assertEqual(self.run_with(),first)
-        self.assertEqual([r["body"] for r in self.run_with(outgoing(9,message="two"))],["one","two"])
         if os.name == "posix":
             self.assertEqual(self.file.stat().st_mode & 0o777,0o600)
+        signal_cli.uploaded()
+        self.assertFalse(self.file.exists())
+        self.assertEqual([r["body"] for r in self.run_with(outgoing(9,message="two"))],["two"])
+
+    def test_a_message_delayed_past_the_window_is_still_uploaded(self):
+        self.assertEqual(len(self.run_with(incoming(-90*86400000,message="late"))),1)
 
     def test_a_failed_receive_keeps_what_arrived_and_reports(self):
         with self.assertRaises(signal_cli.SignalReceiveFailed):
@@ -102,6 +110,38 @@ class Receive(unittest.TestCase):
 
 @unittest.skipUnless(os.name=="posix" and importlib.util.find_spec("typedstream"),"needs fcntl and typedstream")
 class Job(unittest.TestCase):
+    def collect(self, status, *options):
+        import mac_activity
+        client = httpx.Client
+        def neon(request):
+            return httpx.Response(status,json={"rows":[{"added":1}]})
+        def receive(command, stdout, **_):
+            stdout.write((json.dumps(dict(envelope=incoming(message="private words")))+"\n").encode())
+            return subprocess.CompletedProcess(command,0)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            host = "ep-fixture.example.neon.tech"
+            with (patch.object(mac_activity,"DATA",root), patch.object(activity,"DATA",root),
+                  patch.object(mac_activity,"HOST",host),
+                  patch.object(mac_activity,"collector_config",
+                               return_value=dict(computer="x",key=f"postgres://chat_writer@{host}/neondb")),
+                  patch.object(mac_activity.httpx,"Client",
+                               side_effect=lambda **_: client(transport=httpx.MockTransport(neon))),
+                  patch.object(signal_cli,"RECEIVED",root/"received.jsonl"),
+                  patch.object(signal_cli,"CHATS",root/"chats.json"),
+                  patch.object(signal_cli.shutil,"which",lambda *_,**__: "signal-cli"),
+                  patch.object(signal_cli.subprocess,"run",receive),
+                  patch.object(sys,"argv",["activity","--only","signal",*options]),
+                  self.assertRaises(SystemExit) as stop):
+                mac_activity.run()
+            self.assertNotIn("private words",(root/"runs.log").read_text())
+            return stop.exception.code, (root/"received.jsonl").exists()
+
+    def test_the_copy_goes_only_after_neon_confirms(self):
+        self.assertEqual(self.collect(200,"--send"),(0,False))
+        self.assertEqual(self.collect(500,"--send"),(1,True))
+        self.assertEqual(self.collect(200),(0,True))
+
     def test_job_logs_only_the_error_class(self):
         import mac_activity
         with tempfile.TemporaryDirectory() as folder:
