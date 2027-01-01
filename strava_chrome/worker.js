@@ -2,17 +2,12 @@ const cutoff = Date.parse("2026-12-15T00:00:00+13:00");
 const host = "nz.pqm.strava";
 let active;
 
-async function request(path, renew = true) {
+async function request(path) {
   const response = await fetch("https://www.strava.com" + path, {
     credentials: "include", redirect: "manual", cache: "no-store",
     headers: {"X-Requested-With":"XMLHttpRequest", Accept:"application/json"}
   });
-  if (response.status === 401 || response.type === "opaqueredirect") {
-    if (!renew) throw Error("SignIn");
-    // Strava renews an expired session by redirecting an ordinary page load.
-    await fetch("https://www.strava.com/dashboard", {credentials: "include", cache: "no-store"});
-    return request(path, false);
-  }
+  if (response.status === 401 || response.type === "opaqueredirect") throw Error("SignIn");
   if (!response.ok) throw Error("RequestFailed");
   return response.json();
 }
@@ -21,7 +16,12 @@ async function sync(enrol) {
   const until = new Date().toISOString();
   let result;
   try {
-    const {currentAthlete} = await request("/frontend/athletes/current");
+    let {currentAthlete} = await request("/frontend/athletes/current");
+    if (!currentAthlete) {
+      // A page load restores a remembered login. This request alone reports no athlete.
+      await fetch("https://www.strava.com/dashboard", {credentials: "include", cache: "no-store"});
+      ({currentAthlete} = await request("/frontend/athletes/current"));
+    }
     if (!Number.isSafeInteger(currentAthlete?.id)) throw Error("SignIn");
     const athlete = String(currentAthlete.id);
     const check = await chrome.runtime.sendNativeMessage(host, {kind:"check", athlete, enrol});
