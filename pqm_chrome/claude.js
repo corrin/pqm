@@ -4,9 +4,11 @@ const claudeExport='https://claude.ai/new#settings/data-privacy-controls/export-
 
 async function claudePage(step,arg) {
   const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-  const name=n=>(n.getAttribute('aria-label') || (n.getAttribute('aria-labelledby')||'').split(/\s+/)
-    .map(id=>document.getElementById(id)?.textContent||'').join(' ').trim() ||
-    [...(n.labels||[])].map(l=>l.textContent.trim()).join(' ') || n.textContent || '').trim();
+  // A date segment names itself and its field: aria-label="year, " aria-labelledby="segment field".
+  const own=n=>n?.getAttribute('aria-label') || n?.textContent || '';
+  const name=n=>((n.getAttribute('aria-labelledby')||'').split(/\s+/)
+    .map(id=>own(document.getElementById(id))).join(' ').trim() || n.getAttribute('aria-label') ||
+    [...(n.labels||[])].map(l=>l.textContent.trim()).join(' ') || n.textContent || '').replace(/\s+/g,' ').trim();
   const roles={button:'button',radio:'[role=radio],input[type=radio]',spin:'[role=spinbutton]',
     field:'input:not([type=radio]):not([type=checkbox])'};
   let missing='ControlUnavailable';
