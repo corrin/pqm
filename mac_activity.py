@@ -104,6 +104,8 @@ def main():
                     return reader(max(start, START) if start else START, end)
                 collect(http, config, state, label, feed, window, datetime.now(UTC),
                         args.send, backfill=args.backfill)
+                if label == "signal" and args.send:
+                    signal_cli.uploaded()
             except Exception as error:
                 frame = traceback.extract_tb(error.__traceback__)[-1]
                 print(label, type(error).__name__, Path(frame.filename).name, frame.lineno,

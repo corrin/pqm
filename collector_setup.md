@@ -194,8 +194,8 @@ signal-cli --config ~/.pqm-activity/signal-cli link -n PQM
 ```
 
 Signal delivers each message to a linked device once. Receive only through the
-collector, which appends everything to `signal-received.jsonl` before reading it.
-Keep that file and the `signal-cli` folder across upgrades. Linking brings no
+collector. It holds new messages in `signal-received.jsonl` and deletes that file
+once Neon confirms the upload. Keep the `signal-cli` folder across upgrades. Linking brings no
 older messages. `signal-chats.json` maps Signal IDs to chat IDs stored before
 signal-cli, so those chats stay in one piece.
 
@@ -208,10 +208,8 @@ Each error leaves Signal red in the morning report and the checkpoint unchanged.
 | TimeoutExpired | Receiving took over five minutes. The next run continues |
 | PermissionError | Other accounts can read `signal-received.jsonl` |
 
-A run starts four days before the last successful check. Without a checkpoint it
-starts from the collection cutoff. Replays keep the same message keys. Run
-`python pqm_collector.py --only signal --send --backfill` to reread everything
-since the cutoff. Compare a known phone message to confirm delivery.
+After a failed upload the next run sends the waiting messages again with the same
+message keys. Compare a known phone message to confirm delivery.
 
 ## Personal Messenger
 
