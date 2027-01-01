@@ -23,7 +23,7 @@ class SignalReceiveFailed(Exception):
 
 
 def receive():
-    """Signal delivers each message to a device once, so output goes straight to disk."""
+    """Signal delivers each message to a device once, so output stays on disk until Neon has it."""
     command = shutil.which("signal-cli", path="/opt/homebrew/bin:/usr/local/bin")
     if not command:
         raise SignalCliMissing
@@ -62,9 +62,13 @@ def parse(lines, chats):
 
 
 def messages(start, end):
+    """Everything here is waiting for Neon, so the window does not apply."""
     receive()
     chats = json.loads(private_text(CHATS)) if CHATS.exists() else {}
     with RECEIVED.open(encoding="utf8") as lines:
-        for row in parse(lines, chats):
-            if start <= datetime.fromisoformat(row["at"]) < end:
-                yield row
+        yield from parse(lines, chats)
+
+
+def uploaded():
+    """Neon holds the messages. Keep no second copy."""
+    RECEIVED.unlink()
