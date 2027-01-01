@@ -147,12 +147,12 @@ class SignalDatabase(Fixture):
             with self.assertRaisesRegex(dbapi2.OperationalError,"readonly"):
                 db.execute("delete from messages")
 
-    def test_closed_signal_is_reopened_and_reported(self):
-        with (patch.object(signal_desktop,"running",lambda: False),
-              patch.object(signal_desktop.subprocess,"run") as opened,
+    def test_closed_signal_is_reported_and_left_closed(self):
+        with (patch.object(signal_desktop.subprocess,"run") as command,
+              patch.object(signal_desktop,"running",lambda: False),
               self.assertRaises(signal_desktop.SignalNotRunning)):
             list(signal_desktop.messages(GAP,NOW))
-        self.assertEqual(opened.call_args.args[0],["/usr/bin/open","-gj","-a","Signal"])
+        command.assert_not_called()
 
     def test_signal_waiting_for_a_password_is_reported(self):
         self.db.close()

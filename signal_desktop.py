@@ -37,11 +37,9 @@ def running():
 
 
 def require_running():
-    up = running()
-    if not up:
-        subprocess.run(["/usr/bin/open","-gj","-a","Signal"],check=False)
+    # Opening Signal here could raise a Keychain prompt on an unattended Mac.
     # Signal holds a WAL file while its database is open. Waiting for a password it has none.
-    if not up or not DATABASE.with_name(DATABASE.name+"-wal").exists():
+    if not running() or not DATABASE.with_name(DATABASE.name+"-wal").exists():
         raise SignalNotRunning
 
 

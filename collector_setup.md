@@ -207,7 +207,7 @@ Each error leaves Signal red in the morning report and the checkpoint unchanged.
 | SignalKeyMalformed | The value is not 64 hexadecimal characters |
 | SignalKeyRejected | The key does not open the database |
 | PermissionError | Other accounts can read `.env` |
-| SignalNotRunning | Signal Desktop is closed or waiting for a password on screen. The collector opens it if closed |
+| SignalNotRunning | Signal Desktop is closed or waiting for a password on screen. Open it at the Mac, where you can answer the prompt |
 | OperationalError | The database is missing, locked or has an unknown schema |
 
 A run starts four days before the last successful check. Without a checkpoint it
