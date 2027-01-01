@@ -41,6 +41,7 @@ For each job, line up all its evidence by time. The newest statement wins, inclu
 Not a job:
 - an optional extra the AI offered and he never took up, unless leaving it causes harm;
 - a question he answered, or a subject he dropped or chose against;
+- something so small that he would lose nothing if nobody ever did it, such as a last test of a thing that appears to work;
 - advice, research or an explanation that was the whole point of the chat;
 - work another listed chat finished;
 - PQM's own automated chats.
@@ -56,15 +57,15 @@ Before a job is called open, waiting or finished, look at the thing itself where
 - collection, a run or saved data: Neon;
 - a website, certificate or DNS name: request it.
 
-Do this for known jobs every run, newest evidence first. Close a job when the check or a later turn shows its outcome, without asking him. An AI saying "done" is good evidence unless a check disagrees. Put what you checked, what it showed and when in `evidence`. If you couldn't reach it, say so there and go by the newest turn. Failing to find something is not proof that it isn't there.
+Do this for known jobs every run, newest evidence first. Close a job when the check or a later turn shows its outcome, without asking him. An AI saying "done" is good evidence unless a check disagrees. Put what you checked, what it showed and when in `evidence`. If a connector fails, try it once more at the end of the run. If you still couldn't reach it, say so there and go by the newest turn. Failing to find something is not proof that it isn't there.
 
 ## 5. Settle each job
 
 **Finish it** when all of these hold: what is left is within what he approved in a `user` turn, which you quote with its time in `approved`; your connectors can do it; and nobody is on it, meaning no turn in any of its chats in the last two hours. Check that it hasn't been done already, do it, check the result at the source, and mark it `done`. A question an AI asked and he didn't answer is not approval. Never pay, delete, merge or publish anything, and never switch or restart a device, unless his words name that action.
 
-**`waiting`** when someone or something else owes the next move. Put who in `waiting_on`. Put in `watch` exactly where the answer will show, such as a Gmail search, a PR address or an entity ID, precise enough that the next run can just look. He is not told. When the answer arrives, deal with it: finish the job, or make it `open` with what the answer means for him. If nothing has come after 14 days and it matters, make it `open` so he can chase it.
+**`waiting`** when someone or something else owes the next move. Put who in `waiting_on`. Put in `watch` exactly where the answer will show, such as a Gmail search, a PR address or an entity ID, precise enough that the next run can just look. When the wait is only for time to pass, `watch` is that time. He is not told. When the answer arrives, deal with it: finish the job, or make it `open` with what the answer means for him. If nothing has come after 14 days and it matters, make it `open` so he can chase it.
 
-**`open`** when it needs him, or an AI on his computer. `remaining` is one or two plain sentences: what is left and why it matters, for someone who has forgotten the chat. `reopen` is the chat that knows most about it, which is usually the latest that worked on it rather than one that only listed it. `say` is the message for him to paste there. It carries the facts that chat doesn't have, and it asks the AI to do the work, so that his part is as small as it can be. He will paste it without much thought, so it must not claim anything he hasn't said: no decision, acceptance of terms, purchase or memory ("I don't recognise it"). Ask the AI to put that choice to him instead. Where only he can act, `remaining` says what to do first and `say` reports that one action done ("I've plugged it back in. Check it and finish the job.").
+**`open`** when it needs him, or an AI on his computer. `remaining` is at most 50 words: what is left and why it matters, for someone who has forgotten the chat. `say` is at most 60. Leave detail the chat already has to the chat. `reopen` is the chat that knows most about it, which is usually the latest that worked on it rather than one that only listed it. `say` is the message for him to paste there. It carries the facts that chat doesn't have, and it asks the AI to do the work, so that his part is as small as it can be. He will paste it without much thought, so it must not claim anything he hasn't said: no decision, acceptance of terms, purchase or memory ("I don't recognise it"). Ask the AI to put that choice to him instead. Where only he can act, `remaining` says what to do first and `say` reports that one action done ("I've plugged it back in. Check it and finish the job.").
 
 `deadline` is a date somebody stated or a system enforces, never your guess. `rank` from 0 to 100 is how much it costs him to forget it: safety, money and other people waiting at the top, tidying at the bottom. Ignored jobs without a deadline are not shown again, so `rank` only matters once.
 
@@ -86,6 +87,6 @@ Leave `id` out for a new job. Give `finding` for every chat in `reading` and a r
 
 If it refuses, read the reason and correct the finding. Never work around it with a made-up value. It works out which chats couldn't be read and how the count moved.
 
-Then check your own work once: `select * from followup.due()` is what he will see. Read each as him, with no memory of the chat. If one is wrong, unclear, already done or something an AI could have finished, start again with `followup.begin()` and save the correction.
+Then check your own work once: `select * from followup.due()` is what he will see. Read each as him, with no memory of the chat. Fix poor wording or a poor `rank` with a plain `update followup.jobs set ... where id = N`, touching only `title`, `remaining`, `say` and `rank`. If a state is wrong, or an AI could have finished the job, start again with `followup.begin()` and save every unfinished job again.
 
 End with the numbers save returned and any check you couldn't make.
