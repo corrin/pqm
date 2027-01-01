@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from hashlib import pbkdf2_hmac
 from pathlib import Path
 from unittest.mock import patch
 
@@ -45,7 +46,8 @@ class Fixture(unittest.TestCase):
         self.root = Path(folder.name)
         self.key = secrets.token_hex(32)
         for target, name, value in ((signal_desktop,"ROOT",self.root), (activity,"DATA",self.root),
-                                    (signal_desktop,"DATABASE",self.root/"db.sqlite")):
+                                    (signal_desktop,"DATABASE",self.root/"db.sqlite"),
+                                    (signal_desktop,"running",lambda: True)):
             patcher = patch.object(target,name,value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -57,6 +59,17 @@ class Fixture(unittest.TestCase):
 
 
 class SignalKey(Fixture):
+    @unittest.skipUnless(importlib.util.find_spec("cryptography"),"cryptography is not installed")
+    def test_setup_decrypts_what_electron_encrypts(self):
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        import signal_key_setup
+        derived = pbkdf2_hmac("sha1",b"fixture",b"saltysalt",1003,16)
+        cipher = Cipher(algorithms.AES(derived),modes.CBC(b" "*16)).encryptor()
+        stored = (b"v10"+cipher.update(self.key.encode()+b"\x10"*16)+cipher.finalize()).hex()
+        self.assertEqual(signal_key_setup.decrypt(stored,b"fixture"),self.key)
+        with self.assertRaises(ValueError):
+            signal_key_setup.decrypt(stored,b"wrong")
+
     def test_missing_key(self):
         with self.assertRaises(signal_desktop.SignalKeyMissing):
             signal_desktop.database_key()
@@ -134,9 +147,17 @@ class SignalDatabase(Fixture):
             with self.assertRaisesRegex(dbapi2.OperationalError,"readonly"):
                 db.execute("delete from messages")
 
-    def test_reads_while_signal_is_closed(self):
+    def test_closed_signal_is_reopened_and_reported(self):
+        with (patch.object(signal_desktop,"running",lambda: False),
+              patch.object(signal_desktop.subprocess,"run") as opened,
+              self.assertRaises(signal_desktop.SignalNotRunning)):
+            list(signal_desktop.messages(GAP,NOW))
+        self.assertEqual(opened.call_args.args[0],["/usr/bin/open","-gj","-a","Signal"])
+
+    def test_signal_waiting_for_a_password_is_reported(self):
         self.db.close()
-        self.assertEqual(len(list(signal_desktop.messages(GAP,NOW))),2)
+        with self.assertRaises(signal_desktop.SignalNotRunning):
+            list(signal_desktop.messages(GAP,NOW))
 
     def test_wrong_key(self):
         self.save_key(secrets.token_hex(32))
@@ -146,7 +167,8 @@ class SignalDatabase(Fixture):
 
     def test_missing_database_is_not_a_key_error(self):
         from sqlcipher3 import dbapi2
-        with patch.object(signal_desktop,"DATABASE",self.root/"absent.sqlite"):
+        with (patch.object(signal_desktop,"DATABASE",self.root/"absent.sqlite"),
+              patch.object(signal_desktop,"require_running")):
             with self.assertRaises(dbapi2.OperationalError):
                 list(signal_desktop.messages(GAP,NOW))
         self.assertFalse((self.root/"absent.sqlite").exists())

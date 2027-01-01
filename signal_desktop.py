@@ -1,6 +1,7 @@
 """Read messages from Signal Desktop's local encrypted database."""
 import io
 import re
+import subprocess
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,6 +26,23 @@ class SignalKeyMalformed(Exception):
 
 class SignalKeyRejected(Exception):
     pass
+
+
+class SignalNotRunning(Exception):
+    pass
+
+
+def running():
+    return subprocess.run(["/usr/bin/pgrep","-x","Signal"],stdout=subprocess.DEVNULL).returncode == 0
+
+
+def require_running():
+    up = running()
+    if not up:
+        subprocess.run(["/usr/bin/open","-gj","-a","Signal"],check=False)
+    # Signal holds a WAL file while its database is open. Waiting for a password it has none.
+    if not up or not DATABASE.with_name(DATABASE.name+"-wal").exists():
+        raise SignalNotRunning
 
 
 def database_key():
@@ -63,6 +81,7 @@ def connect(path, key):
 
 
 def messages(start, end):
+    require_running()
     with closing(connect(DATABASE, database_key())) as db:
         for row in db.execute("""
             select m.id,m.sent_at,m.conversationId,c.type,c.name,c.profileName,

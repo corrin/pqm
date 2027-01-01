@@ -184,7 +184,7 @@ Messages or Calls handle. WeChat and Signal require verified identifiers.
 The Mac activity job reads the database of the Signal Desktop app linked to
 the phone. It opens `~/Library/Application Support/Signal/sql/db.sqlite`
 read-only and uploads incoming and outgoing messages. Keep Signal Desktop
-running and linked. The reader sees only messages the app has synced.
+linked. The reader sees only messages the app has synced.
 
 The key lives in `.env` in the private data directory, owned by the collector
 user with mode 0600
@@ -195,7 +195,8 @@ SIGNAL_DB_KEY=<64 hexadecimal characters>
 
 This is the database key itself, which differs from the "Signal Safe Storage"
 password that protects it. The collector reads the file on every run and never
-queries Keychain. Supply the key once by hand without displaying it.
+queries Keychain. Run `python signal_key_setup.py` once in the logged-in desktop
+session to save it. macOS asks you to approve the read.
 Reinstalling or relinking Signal Desktop can create a new key.
 
 Each error leaves Signal red in the morning report and the checkpoint unchanged.
@@ -206,6 +207,7 @@ Each error leaves Signal red in the morning report and the checkpoint unchanged.
 | SignalKeyMalformed | The value is not 64 hexadecimal characters |
 | SignalKeyRejected | The key does not open the database |
 | PermissionError | Other accounts can read `.env` |
+| SignalNotRunning | Signal Desktop is closed or waiting for a password on screen. The collector opens it if closed |
 | OperationalError | The database is missing, locked or has an unknown schema |
 
 A run starts four days before the last successful check. Without a checkpoint it
