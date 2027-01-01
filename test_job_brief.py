@@ -9,9 +9,9 @@ from unittest.mock import patch
 
 import job_brief
 
-JOB = {"id": 1, "title": "Update the pump", "remaining": "Needs version 4, not 9", "say": "Install version 4.", "tool": "claude-code",
+JOB = {"id": 1, "title": "Is the pump updated?", "remaining": "Needs version 4, not 9", "say": "Install version 4.", "tool": "claude-code",
        "chat": "abc", "computer": "desk", "folder": r"C:\My Home", "deadline": None}
-REPLY = {"status": "jobs", "day": "2026-12-20", "jobs": [JOB], "unread": ["codex: 1 chat ends without a saved reply"],
+REPLY = {"status": "jobs", "day": "2026-12-20", "jobs": [JOB], "unread": ["Codex: no saved reply at the end of \"Pump\"", "Codex: a cut reply", "parts of 2 chats hidden"],
          "open": 5, "before": 7, "waiting": 2}
 
 
@@ -34,11 +34,12 @@ class BriefTest(unittest.TestCase):
 
     def test_he_sees_the_job_once_a_day(self):
         out = json.loads(job_brief.brief({"source": "startup"}))
-        seen = out["systemMessage"]
-        for part in ("Needs version 4, not 9", r'cd "C:\My Home"; claude --resume abc', "Say: Install version 4.",
-                     "5 unfinished in all (7 the day before): 3 for you, 2 waiting", "Couldn't read: codex: 1 chat"):
-            self.assertIn(part, seen)
-        self.assertIn(seen, out["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(out["systemMessage"],
+                         'PQM: sorted? Answer like "1 yes".\n1. Is the pump updated?\nNot fully read: Codex')
+        for part in (out["systemMessage"], "Left: Needs version 4, not 9", r'cd "C:\My Home"; claude --resume abc',
+                     "Say there: Install version 4.", "5 unfinished in all (7 the day before): 3 for him, 2 waiting",
+                     "parts of 2 chats hidden"):
+            self.assertIn(part, out["hookSpecificOutput"]["additionalContext"])
         self.assertIsNone(job_brief.brief({"source": "startup"}))
         self.assertEqual(len(self.calls), 1)
 
