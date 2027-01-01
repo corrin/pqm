@@ -109,7 +109,7 @@ private directory. Time windows use Pacific/Auckland.
 | Job | What it runs |
 |---|---|
 | collector | Chrome, configured recorder entities, queued foreground samples, Strava archive and optional coding hook checks |
-| imports | Discord archive. macOS also reads linked WhatsApp and checks WeChat. |
+| imports | Discord archive. macOS also reads linked WhatsApp and checks WeChat. The first run each day opens WhatsApp to sync and quits it again. |
 | foreground | Active application sampling on macOS or an X11 desktop with xprop and a window manager publishing process IDs. Leave disabled on Wayland and headless hosts. |
 | claude | [Account export](claude_web_spike.md#export-mode) from normal Chrome on macOS, or an existing archive. The chat prompt requires macOS. |
 | activity | macOS Messages, calls, Signal and contacts |
