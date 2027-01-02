@@ -77,6 +77,18 @@ class RunNow(unittest.TestCase):
         self.assertEqual(apps.call_count,2)
         timers.assert_called_once_with()
 
+    def test_a_locked_screen_is_woken_until_it_clears(self):
+        from unittest.mock import MagicMock
+        with patch.object(service,"MAC",True), patch.object(service,"keep_display_awake",return_value=MagicMock()), \
+                patch.object(service.mac_apps,"on_screen",return_value=True), patch.object(service.mac_apps,"keep_open"), \
+                patch.object(service.mac_apps,"keychain_open",return_value=True), \
+                patch.object(service.mac_apps,"screen_locked",side_effect=[True,True,False]), \
+                patch.object(service.mac_apps,"wake") as wake, \
+                patch.object(service.time,"sleep",side_effect=[None,None,KeyboardInterrupt]):
+            with self.assertRaises(KeyboardInterrupt):
+                service.supervise((),{})
+        self.assertEqual(wake.call_count,2)
+
     def test_chrome_timers_use_each_extension_and_never_open_chrome(self):
         import mac_apps
         with patch.object(mac_apps,"running",return_value=False), patch.object(mac_apps.subprocess,"run") as run:
