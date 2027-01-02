@@ -1,0 +1,8 @@
+[Unit]
+Description=Update PostgREST and FastMCP, which apt does not cover
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/pqm/server/setup.sh update

@@ -31,7 +31,7 @@ Ask which integrations the user wants. Where access is available, offer to look 
 | Paid work, personal time, friends and exercise in Todoist | `todoist.day_job`, `personal`, `friends` and `exercise` under `todoist` |
 | Rest, admin, weekend priorities and recurring jobs | Bare Todoist IDs in `planner.rest_branch`, `admin_branches`, `weekend_push`, `routine_days`, `routine_order` and `delegated_exceptions` |
 | Main calendar and shared commitments | `primary_calendar` and `family_calendar` IDs |
-| Neon project and direct database endpoint | `project` and `neon_host` with hostname only |
+| Database server: our own ([server](server/README.md)), or a Neon project and direct endpoint | `database_host`, or `project` and `neon_host`, with hostnames only |
 | Collector computer and devices that must never receive private history | `collector_device` and `excluded_device` as prompt wording. Verify actual access separately. |
 | Approved Home Assistant hosts and Mac application identity | `recorder_hosts` as hostnames only, or an empty list to allow none, and `bundle_id` for Mac packaging |
 

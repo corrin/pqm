@@ -1,0 +1,26 @@
+[Unit]
+Description=PQM database connector for Claude
+After=postgresql.service
+
+[Service]
+ExecStart=/opt/pqm/venv/bin/python /opt/pqm/server/connector.py /run/pqm-connector/connector.sock
+# PGPASSWORD for pqm_agent, and PQM_AGENT_KEY.
+EnvironmentFile=/etc/pqm/connector.env
+# FastMCP wants a home folder it can write to.
+StateDirectory=pqm-connector
+Environment=HOME=/var/lib/pqm-connector PGHOST=/var/run/postgresql
+User=pqm-connector
+Group=www-data
+RuntimeDirectory=pqm-connector
+RuntimeDirectoryMode=0750
+UMask=0007
+Restart=always
+RestartSec=5
+MemoryMax=512M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

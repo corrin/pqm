@@ -113,11 +113,14 @@ On Unix use directory mode 0700 and file mode 0600. These are plaintext
 files. Protect the disk and backups. Keep private values out of command
 arguments, shell startup files and service definitions.
 
-* `profile.json` holds the enrolled Neon hostname and allowed recorder hosts.
+* `profile.json` holds the enrolled database hostname and allowed recorder hosts.
+  `database_host` is our own server and `neon_host` is Neon.
   See `profile.example.json`. The source checkout also accepts
   `private/profile.json` when using default paths without a runtime profile.
-* `config.json` holds `computer` and `key`, the restricted chat_writer
-  connection string for that hostname and database neondb.
+* `config.json` holds `computer` and `key`. The key is either the line from
+  `setup.sh key add` ([server](server/README.md)) or the restricted
+  chat_writer connection string for Neon and database neondb. Its host must
+  match the profile. Nothing else differs between the two.
 * `collector.json` selects jobs and sources. For Chrome, map each profile
   directory to its enrolled Google ID. The collector checks ownership
   against Local State. Linux defaults to `$XDG_CONFIG_HOME/google-chrome`

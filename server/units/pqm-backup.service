@@ -1,0 +1,11 @@
+[Unit]
+Description=Dump PQM's database and copy the dumps off this server
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/pqm/server/backup.sh
+# PQM_BACKUPS, PQM_REMOTE and RCLONE_CONFIG.
+EnvironmentFile=/etc/pqm/backup.env
+User=postgres

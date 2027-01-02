@@ -1,0 +1,26 @@
+[Unit]
+Description=PQM database functions over HTTPS (PostgREST)
+After=postgresql.service
+
+[Service]
+ExecStart=/opt/pqm/postgrest /opt/pqm/server/postgrest.conf
+# PGPASSWORD for pqm_gateway.
+EnvironmentFile=/etc/pqm/api.env
+Environment=PGHOST=/var/run/postgresql
+LoadCredential=jwt-secret:/etc/pqm/jwt-secret
+User=pqm-api
+Group=www-data
+RuntimeDirectory=pqm-api
+RuntimeDirectoryMode=0750
+UMask=0007
+Restart=always
+RestartSec=5
+# This host runs other people's work and has no swap.
+MemoryMax=512M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
