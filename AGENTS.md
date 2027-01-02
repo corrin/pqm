@@ -10,6 +10,18 @@ Use the personal Google account for contacts and calendar events. Prefer the Goo
 
 The Office MacBook is a dedicated collection server. Nobody uses it for personal work. Every collector must capture the user's activity across devices, including phones, the kitchen computer and other desktops. Prefer account history, linked-device sync or direct evidence from the originating device. Exclude the server's own windows, foreground samples and automated prompts from human activity. A successful local read cannot establish cross-device coverage. Verify known remote events through Neon and the planner, check replay for duplicates and report missing or unverified coverage.
 
+## Collect forward, not from extracts
+
+Collect new activity as it happens, from the live account or a linked device. An extract is anything requested and downloaded later: an account export, a data package, an archive or an emailed link. Extracts are not a collection method. Do not build, extend, schedule or request one, and do not propose one as a fallback. Do not backfill old days. After an outage, a collector catches up from where it stopped through the same live source.
+
+Claude still depends on a daily account export. Replace it with an hourly reader like ChatGPT's, then delete the export code. Until then, fix the export only if it stops delivering.
+
+## Design for a Mac nobody touches
+
+Everything must survive a restart and run without anyone at the Mac. A step that needs a click, a password or an approval each time is a design fault. The one exception is signing in again when a service ends its session. A prompt on the Mac is a fault to trace to its cause, never something to ask the user to answer.
+
+## Access
+
 PQM Collector and every child process run as the user and access the user's own data through their normal accounts, profiles and logins. This applies to every integration, including Codex, Claude, Messenger and Strava. Never create or use isolated accounts, browser profiles, copied sessions or fallback logins. Open ordinary windows as needed and close the windows you create.
 
 Use the user's ordinary Chrome windows for browser access. Do not use Keychain for PQM Collector or its children.
