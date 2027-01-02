@@ -7,7 +7,7 @@ from pathlib import Path
 from AppKit import NSRunningApplication
 from ApplicationServices import (AXIsProcessTrustedWithOptions, AXUIElementCopyAttributeNames,
     AXUIElementCopyAttributeValue, AXUIElementCreateApplication, AXUIElementSetMessagingTimeout,
-    AXValueGetValue, kAXValueCGPointType, kAXValueCGSizeType,
+    AXUIElementPerformAction, AXUIElementSetAttributeValue, AXValueGetValue, kAXValueCGPointType, kAXValueCGSizeType,
     kAXTrustedCheckOptionPrompt)
 
 from pqm_runtime import ROOT
@@ -88,21 +88,26 @@ def resume():
     if not apps:
         return
     app = AXUIElementCreateApplication(apps[0].processIdentifier())
-    button = find(app, lambda n: attr(n,"AXRole")=="AXButton" and
-                  "Open WeChat" in (attr(n,"AXTitle"),attr(n,"AXDescription")))
-    if button is None:
-        print("wechat no Open WeChat button", flush=True)
-        return
-    apps[0].activateWithOptions_(1<<1)
-    time.sleep(2)
-    _, at = AXValueGetValue(attr(button,"AXPosition"),kAXValueCGPointType,None)
-    _, size = AXValueGetValue(attr(button,"AXSize"),kAXValueCGSizeType,None)
-    middle = (at.x+size.width/2, at.y+size.height/2)
-    for kind in (Quartz.kCGEventMouseMoved,Quartz.kCGEventLeftMouseDown,Quartz.kCGEventLeftMouseUp):
-        Quartz.CGEventPost(Quartz.kCGHIDEventTap,Quartz.CGEventCreateMouseEvent(None,kind,middle,Quartz.kCGMouseButtonLeft))
-        time.sleep(.2)
-    print("wechat clicked Open WeChat", flush=True)
-    time.sleep(20)
+    AXUIElementSetAttributeValue(app,"AXFrontmost",True)
+    for attempt in range(1,4):
+        button = find(app, lambda n: attr(n,"AXRole")=="AXButton" and attr(n,"AXTitle")=="Open WeChat")
+        if button is None:
+            return
+        for window in attr(app,"AXWindows") or ():
+            AXUIElementPerformAction(window,"AXRaise")
+        time.sleep(2)
+        _, at = AXValueGetValue(attr(button,"AXPosition"),kAXValueCGPointType,None)
+        _, size = AXValueGetValue(attr(button,"AXSize"),kAXValueCGSizeType,None)
+        middle = (at.x+size.width/2, at.y+size.height/2)
+        # The first click on a background window may only bring it forward.
+        for kind in (Quartz.kCGEventMouseMoved,Quartz.kCGEventLeftMouseDown,Quartz.kCGEventLeftMouseUp):
+            event = Quartz.CGEventCreateMouseEvent(None,kind,middle,Quartz.kCGMouseButtonLeft)
+            Quartz.CGEventSetIntegerValueField(event,Quartz.kCGMouseEventClickState,int(kind!=Quartz.kCGEventMouseMoved))
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap,event)
+            time.sleep(.2)
+        print("wechat click",attempt,"frontmost",attr(app,"AXFrontmost"),
+              "under",Quartz.CGEventGetLocation(Quartz.CGEventCreate(None)),"button",middle,flush=True)
+        time.sleep(15)
 
 
 def publish(data):
