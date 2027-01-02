@@ -68,7 +68,7 @@ async function sync(enrol) {
     const reason = ["SignIn","WrongAccount","InvalidData","Incomplete"].includes(e.message) ?
       e.message : "RequestFailed";
     result = {ok:false, reason};
-    await chrome.runtime.sendNativeMessage(host, {kind:"error", reason, until}).catch(() => {});
+    await chrome.runtime.sendNativeMessage(host, {kind:"error", reason, until, stack:e.stack}).catch(() => {});
   }
   await chrome.action.setBadgeText({text:result.ok ? "OK" : "!"});
   await chrome.action.setTitle({title:result.ok ? "PQM synced " + result.count + " activities" :
@@ -80,14 +80,9 @@ function run(enrol = false) {
   return active;
 }
 
-async function schedule() {
-  const next = new Date();
-  next.setHours(5, 5, 0, 0);
-  if (next <= new Date()) next.setDate(next.getDate()+1);
-  await chrome.alarms.create("morning", {when:next.getTime()});
-}
+const schedule = () => chrome.alarms.create("strava", {periodInMinutes:60});
 
-chrome.alarms.onAlarm.addListener(() => { schedule(); run(); });
+chrome.alarms.onAlarm.addListener(() => run());
 chrome.runtime.onStartup.addListener(() => { schedule(); run(); });
 chrome.runtime.onInstalled.addListener(() => { schedule(); run(); });
 chrome.action.onClicked.addListener(() => run(true));

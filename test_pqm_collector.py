@@ -13,6 +13,69 @@ import pqm_collector as service
 from pqm_runtime import private_text, save_private
 
 
+class FailureLog(unittest.TestCase):
+    def test_says_where_without_the_message(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from pqm_runtime import log_failure
+        def reader(): raise PermissionError("private words")
+        out = StringIO()
+        with redirect_stderr(out):
+            try:
+                reader()
+            except PermissionError as exc:
+                self.assertEqual(log_failure("apple",exc),"PermissionError")
+        self.assertRegex(out.getvalue(),r" apple PermissionError test_pqm_collector.py:\d+ < test_pqm_collector.py:\d+\n$")
+        self.assertNotIn("private",out.getvalue())
+
+
+    def test_extension_failure_names_the_script_line_only(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from pqm_runtime import log_chrome_failure
+        out = StringIO()
+        stack = "TypeError: private words\n at request (chrome-extension://abc/worker.js:12:26)\n at sync (chrome-extension://abc/worker.js:101:18)"
+        with redirect_stderr(out):
+            log_chrome_failure("chatgpt-web",dict(reason="TypeError",stack=stack))
+        self.assertRegex(out.getvalue(),r" chatgpt-web TypeError TypeError worker.js:12 < worker.js:101\n$")
+
+
+class RunNow(unittest.TestCase):
+    def test_signal_repeats_finished_jobs_within_the_same_hour(self):
+        started = []
+        class Child:
+            returncode = 0
+            def __init__(self, command, **kw): started.append(command[-1])
+            def poll(self): return 0
+        naps = iter([None,service.run_now.set,None])
+        def nap(_):
+            step = next(naps,StopIteration)
+            if step is StopIteration: raise KeyboardInterrupt
+            if step: step()
+        with tempfile.TemporaryDirectory() as folder, patch.object(service,"ROOT",Path(folder)), \
+                patch.object(service,"MAC",True), patch.object(service,"keep_display_awake",return_value=None), \
+                patch.object(service,"window",return_value=1), patch.object(service.subprocess,"Popen",Child), \
+                patch.object(service.time,"sleep",nap), patch.object(service.mac_apps,"keychain_open",return_value=True), \
+                patch.object(service.mac_apps,"keep_open") as apps, \
+                patch.object(service.mac_apps,"fire_chrome_timers") as timers:
+            with self.assertRaises(KeyboardInterrupt):
+                service.supervise(("activity","imports","collector"),{})
+        self.assertEqual(started,["activity","imports","collector"]*2)
+        self.assertEqual(apps.call_count,2)
+        timers.assert_called_once_with()
+
+    def test_chrome_timers_use_each_extension_and_never_open_chrome(self):
+        import mac_apps
+        with patch.object(mac_apps,"running",return_value=False), patch.object(mac_apps.subprocess,"run") as run:
+            mac_apps.fire_chrome_timers()
+            run.assert_not_called()
+        with patch.object(mac_apps,"running",return_value=True), patch.object(mac_apps.subprocess,"run") as run:
+            mac_apps.fire_chrome_timers()
+        pages = [call.args[0][-1] for call in run.call_args_list]
+        self.assertEqual(len(set(pages)),3)
+        self.assertTrue(all(p.startswith("chrome-extension://") and p.endswith("/run.html") for p in pages))
+
+
 class CollectorRuntime(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

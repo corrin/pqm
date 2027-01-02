@@ -20,6 +20,12 @@ An extract is an account export, a data package or an archive that is requested 
 
 Everything must survive a restart and run without anyone at the Mac. A step that needs a click, a password or an approval each time is a design fault. The one exception is signing in again when a service ends its session. A prompt on the Mac is a fault to trace to its cause, never something to ask the user to answer.
 
+## Write code that is easy to debug
+
+When something fails, the log must already say what failed, where and when. Record each caught exception with `log_failure` in `pqm_runtime.py`. It logs the type, HTTP status and source lines, and leaves out the message because that can hold private text. Never swallow an error or reduce it to a bare failure. Show a source that found nothing differently from one that failed.
+
+Every scheduled job needs a way to run immediately for testing, through the same code and trigger as its schedule. Test with it instead of waiting for the next slot. The routes are in [Run any schedule now](collector_setup.md#run-any-schedule-now).
+
 ## Access
 
 PQM Collector and every child process run as the user and access the user's own data through their normal accounts, profiles and logins. This applies to every integration, including Codex, Claude, Messenger and Strava. Never create or use isolated accounts, browser profiles, copied sessions or fallback logins. Open ordinary windows as needed and close the windows you create.

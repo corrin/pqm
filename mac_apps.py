@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 import os
 from pathlib import Path
 import subprocess
+import time
 
 ALWAYS = ("BlueBubbles", "Google Chrome", "WeChat", "WhatsApp")
 CHROME_SOURCES = {"chatgpt-web":"ChatGPT in Chrome", "claude-web":"Claude in Chrome", "facebook":"Messenger"}
@@ -27,7 +28,14 @@ def keychain_open():
     return not security.SecKeychainGetStatus(None,ctypes.byref(status)) and bool(status.value & 1)
 
 
+locked_reported = None
+
+
 def report_locked():
+    """Hourly, because every report wakes the database."""
+    global locked_reported
+    if locked_reported and time.monotonic()-locked_reported < 3600:
+        return
     import httpx
     from collector import Writer
     now = datetime.now(UTC).isoformat()
@@ -35,6 +43,18 @@ def report_locked():
         writer = Writer(client)
         for source,label in CHROME_SOURCES.items():
             writer.send(source,label,"scan",[None,now,None,"KeychainLocked"])
+    locked_reported = time.monotonic()
+
+
+def fire_chrome_timers():
+    """Make each extension's hourly timer fire in 30 seconds. Chrome itself is never opened here."""
+    import chatgpt_native
+    import messenger_native
+    import strava_native
+    if not running("Google Chrome"):
+        return
+    for origin in (messenger_native.origin(),chatgpt_native.ORIGIN,strava_native.ORIGIN):
+        subprocess.run(["open","-g","-a","Google Chrome",origin+"run.html"], check=True, timeout=30)
 
 
 def keep_open():

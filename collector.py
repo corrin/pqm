@@ -18,7 +18,7 @@ from uuid import uuid4
 import httpx
 from source_text import wording
 from pqm_profile import PROFILE
-from pqm_runtime import ROOT, config as collector_config, save_private
+from pqm_runtime import ROOT, config as collector_config, log_failure, save_private
 
 MAC = sys.platform == 'darwin'
 START = datetime.fromisoformat('2026-12-15T00:00:00+13:00')
@@ -73,7 +73,7 @@ class Writer:
                 self.send(source, label, kind, batch)
                 count += len(batch)
         except Exception as exc:
-            error = type(exc).__name__
+            error = log_failure(source,exc)
             raise
         finally:
             print(label, count, error or 'ok', flush=True)
@@ -289,7 +289,7 @@ def check_hooks(writer, end):
         try:
             chatlog.flush()
         except Exception as exc:
-            print(type(exc).__name__, flush=True)
+            log_failure('coding hooks',exc)
         finally:
             chatlog.LOCK.unlink(missing_ok=True)
     paths = {tool: path for tool, path, _ in chatlog.hook_files()}
@@ -298,7 +298,7 @@ def check_hooks(writer, end):
         try:
             error = hook_error(tool, paths.get(tool), end)
         except Exception as exc:
-            error = type(exc).__name__
+            error = log_failure(tool,exc)
         writer.send(tool, label, 'scan', [None, end.isoformat(), None, error])
         failed |= error is not None
     if failed:
@@ -326,7 +326,7 @@ def main():
                 fn(*args)
             except Exception as exc:
                 failed = True
-                print(type(exc).__name__, flush=True)
+                log_failure('collector',exc)
 
         if prefs.get("check_hooks",sys.platform == 'win32'):
             run(check_hooks, w, end)

@@ -77,6 +77,8 @@ test('a lost sign-in or a rate limit ends the run with its reason',async()=>{
   for (const reason of ['SignIn','HTTP429']) {
     const {api,sent}=host(['a']);
     await claudeSync(api,account(pages,{a:Error(reason)}).get,0);
-    assert.deepEqual(sent.at(-1),{kind:'error',reason});
+    const {stack,...last}=sent.at(-1);
+    assert.deepEqual(last,{kind:'error',reason});
+    assert.match(stack,new RegExp('^Error: '+reason));
   }
 });

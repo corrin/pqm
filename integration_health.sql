@@ -96,8 +96,8 @@ with bounds as (
  end reason
  from targets t cross join period p
 ), reviews as (
- -- The scan reports whether the account was read. A day without messages has no review.
- select v.source,v.label,a.attempted_at,
+ -- The scan reports whether and when the account was read. A day without messages has no review.
+ select v.source,v.label,null::timestamptz checked_at,
  case when a.outcome='retained' then 'failed'
       when exists (select from jsonb_array_elements(r.items) item
                    where item->>'basis' is distinct from 'conversation' or not (item ?| array['body','withheld']))

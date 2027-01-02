@@ -1,10 +1,13 @@
 """Shared collector paths and owner-only credential files."""
+from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import sys
 from tempfile import NamedTemporaryFile
+import traceback
 
 
 def data_dir():
@@ -18,6 +21,29 @@ def data_dir():
 
 
 ROOT = data_dir()
+
+
+def log_failure(source, exc):
+    """Log where a failure happened and return its type. The message is left out: it can hold private text."""
+    trail = " < ".join(f"{Path(f.filename).name}:{f.lineno}" for f in reversed(traceback.extract_tb(exc.__traceback__)))
+    status = getattr(getattr(exc,"response",None),"status_code",None)
+    print(datetime.now(UTC).isoformat(),source,type(exc).__name__,*([f"HTTP {status}"] if status else []),trail,
+          file=sys.stderr,flush=True)
+    return type(exc).__name__
+
+
+def log_chrome_failure(source, message):
+    """Log the error type and script lines from an extension's stack trace, without the error's own text."""
+    stack = message.get("stack") or ""
+    kind = re.match(r"\w+",stack)
+    trail = " < ".join(f"{name}:{line}" for name,line in re.findall(r"(\w+\.js):(\d+)",stack))
+    print(datetime.now(UTC).isoformat(),source,message["reason"],kind[0] if kind else "",trail,
+          file=sys.stderr,flush=True)
+
+
+def chrome_log():
+    """Chrome discards what a native host writes to stderr, so keep it in chrome.log."""
+    sys.stderr = (ROOT/"chrome.log").open("a",encoding="utf8",buffering=1)
 
 
 def private_dir(path):

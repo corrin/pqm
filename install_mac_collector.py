@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from strava_native import install, ORIGIN as strava
-from chatgpt_native import install as install_chatgpt
+from chatgpt_native import install as install_chatgpt, ORIGIN as chatgpt
 from messenger_native import install as install_messenger, origin
 
 os.umask(0o077)
@@ -43,5 +43,5 @@ else:
 subprocess.run(["launchctl","bootstrap",domain,str(path)],check=True)
 # Chrome keeps running the cached extensions across restarts until they reload themselves.
 if subprocess.run(["pgrep","-x","Google Chrome"],stdout=subprocess.DEVNULL).returncode == 0:
-    for extension in (origin(),strava):
+    for extension in (origin(),chatgpt,strava):
         subprocess.run(["open","-g","-a","Google Chrome",extension+"reload.html"],check=True)

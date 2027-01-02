@@ -3,6 +3,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import mac_apps
 from collector import MAC, ROOT, machine_id, read
-from pqm_runtime import private_dir
+from pqm_runtime import log_failure, private_dir
 
 
 NZ = ZoneInfo("Pacific/Auckland")
@@ -47,14 +48,16 @@ def child_command(name):
 
 
 def window(name, now):
-    minutes, offset = {"activity":(10,5),"imports":(30,5),"collector":(60,25)}[name]
+    # Neon's free plan allows about 400 awake hours a month and stays awake five minutes after each
+    # write. Jobs share their minutes so that an hour needs two wakes.
+    minutes, offset = {"activity":(30,5),"imports":(30,5),"collector":(60,5)}[name]
     return int((now.timestamp()/60-offset)//minutes)
 
 
 def retry_delay(name, now):
-    if name == "imports":
-        return 300 if now.astimezone(NZ).hour == 5 else None
-    return 300
+    if now.astimezone(NZ).hour == 5 or name in ("display","foreground"):
+        return 300
+    return 1800 if name == "collector" else None
 
 
 def keep_display_awake(proc):
@@ -68,7 +71,7 @@ def keep_display_awake(proc):
         if not ac and proc:
             proc.terminate()
     except (OSError, subprocess.SubprocessError) as exc:
-        print('display sleep', type(exc).__name__, flush=True)
+        log_failure('display sleep',exc)
     return proc
 
 
@@ -84,6 +87,7 @@ def serve():
         def stop(*args):
             raise SystemExit(0)
         previous = signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGUSR1, lambda *args: run_now.set())
         try:
             supervise(jobs(),children)
         finally:
@@ -99,13 +103,23 @@ def serve():
                     proc.wait()
 
 
+# SIGUSR1 runs every source at once through its scheduled path, so a check never waits for the hour.
+run_now = threading.Event()
+
+
 def supervise(enabled,children):
-    from activity_watch import due, snapshot
     last = {}
     retry = {}
     apps_due = 0
     unlocked = None
     while True:
+        asked = run_now.is_set()
+        if asked:
+            run_now.clear()
+            last.clear()
+            retry.clear()
+            apps_due = 0
+            print(datetime.now(UTC).isoformat(),"run now",flush=True)
         if MAC:
             awake = keep_display_awake(children.pop("awake",None))
             if awake:
@@ -119,7 +133,12 @@ def supervise(enabled,children):
                         print(datetime.now(UTC).isoformat(),"keychain","open" if state else "locked",flush=True)
                     mac_apps.keep_open()
                 except Exception as exc:
-                    print("apps", type(exc).__name__, flush=True)
+                    log_failure("apps",exc)
+            if asked:
+                try:
+                    mac_apps.fire_chrome_timers()
+                except Exception as exc:
+                    log_failure("chrome timers",exc)
         now = datetime.now(UTC)
         for name in enabled:
             proc = children.get(name)
@@ -146,8 +165,6 @@ def supervise(enabled,children):
                 if last.get(name)==slot:
                     continue
                 last[name] = slot
-                if name=="activity" and not due(snapshot(),now) and name not in retry:
-                    continue
             retry.pop(name,None)
             with (ROOT/(name+".log")).open("ab") as log:
                 child = subprocess.Popen(command,stdout=log,stderr=log,cwd=ROOT)
@@ -201,7 +218,7 @@ def main():
                 try:
                     count = mac_contacts.upload(client,config())
                 except Exception as exc:
-                    Writer(client).send("contacts","Contacts","scan",[None,at,0,type(exc).__name__])
+                    Writer(client).send("contacts","Contacts","scan",[None,at,0,log_failure("contacts",exc)])
                     raise
                 Writer(client).send("contacts","Contacts","scan",[None,at,count,None])
     elif name == "foreground":
@@ -220,7 +237,7 @@ def main():
         try:
             error = wechat.check()
         except Exception as exc:
-            error = type(exc).__name__
+            error = log_failure("wechat",exc)
         with httpx.Client(timeout=30,trust_env=False) as client:
             Writer(client).send("wechat","WeChat","scan",[None,datetime.now(UTC).isoformat(),None,error])
         return result or int(bool(error))

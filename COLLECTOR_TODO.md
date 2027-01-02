@@ -20,14 +20,14 @@ The goal is that new activity from every source arrives by itself, hourly or fas
 
 ### Keep what works running
 
-- [ ] 1. **Neon allowance.** The free plan stops the database at 100 CU-hours a month, and each write keeps it awake for five minutes. On 2 January the month's rate would have used it up around 21 January. Share upload times between jobs and retry less often. Branch `share-wakes` holds the change, not deployed. Measure compute for a full day afterwards.
-- [ ] 2. **WeChat About window.** It can open over the chats. The collector must close it. Also on `share-wakes`.
-- [ ] 3. **Strava.** Chrome on the Mac is signed out. The account owner signs in once. Then confirm an hourly delivery and that the login survives a restart. `share-wakes` changes the schedule from daily to hourly.
-- [ ] 4. **Claude Web.** The [hourly reader](collector_setup.md#claude-account-sync) works after a deployment and a restart. Confirm an hourly run starts by itself. Confirm a phone-only send, a Project chat, a Duet chat and a changed old chat arrive.
+- [ ] 1. **Neon allowance.** The free plan stops the database at 100 CU-hours a month, and each write keeps it awake for five minutes. On 2 January the month's rate would have used it up around 21 January. Jobs on the Mac share two upload times an hour and retry less often. Measure compute for a full day and confirm the month fits.
+- [x] 2. **WeChat About window.** On 2 January the collector closed it and kept the chats open.
+- [ ] 3. **Strava.** Chrome on the Mac is signed out. The account owner signs in once. Then run it on demand, confirm a delivery and confirm the login survives a restart.
+- [ ] 4. **Claude Web.** The [hourly reader](collector_setup.md#claude-account-sync) works, and its Chrome timer started it on 2 January. Confirm a phone-only send, a Project chat, a Duet chat and a changed old chat arrive.
 
 ### Build what is missing
 
-- [ ] 5. **Gmail.** Both mailboxes are collected once a day. Move them to hourly. The second may need its own sign-in.
+- [ ] 5. **Gmail.** Both mailboxes are collected once a day by a ChatGPT task, which PQM cannot run on demand. Move them to hourly. The second may need its own sign-in.
 - [ ] 6. **WeChat messages.** The collector resumes the saved account but reads no messages. Build the reader from the [Mac spike](wechat_spike.md) and compare it with the phone. Stable message IDs and senders are unresolved. Check timestamps, direction and recovery after downtime before enabling ingestion.
 - [ ] 7. **Discord.** Nothing live collects it. Build an hourly reader through the signed-in Chrome and prove it with a phone message. Automated reading risks an account ban, which the account owner must accept first. The importer reads a one-off data package. Keep the gap red until the reader works.
 - [ ] 8. **Signal.** The [reader](collector_setup.md#signal) connects at intervals. Keep it connected, save messages on the Mac as they arrive and upload them at the shared times.

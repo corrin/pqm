@@ -114,7 +114,7 @@ async function sync(api) {
   } catch (e) {
     controller.abort();
     const reason=/^[A-Za-z]{1,40}$/.test(e.message)?e.message:'BrowserFailure';
-    const failure=await api.runtime.sendNativeMessage(host,{kind:'failure',reason})
+    const failure=await api.runtime.sendNativeMessage(host,{kind:'failure',reason,stack:e.stack})
       .catch(()=>({error:'NativeHostUnavailable'}));
     await save(failure);
   }

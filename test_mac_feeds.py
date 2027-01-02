@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from activity_watch import attempts, due
+from activity_watch import attempts
 from pqm_collector import keep_display_awake, window
 from collector import START, APPLE
 from facebook_feed import flush
@@ -20,9 +20,10 @@ class Feeds(unittest.TestCase):
         from unittest.mock import MagicMock
         with patch.dict(sys.modules,AppKit=MagicMock(),ApplicationServices=MagicMock()):
             import wechat
-            root = {"AXChildren":[
+            root = {"AXWindows":[{"AXChildren":[
                 {"AXIdentifier":"session_list","AXChildren":[{"AXIdentifier":"virtual_cell"}]},
-                {"AXIdentifier":"chat_message_list","AXChildren":[]}]}
+                {"AXIdentifier":"chat_message_list","AXChildren":[]}]}]}
+            root["AXChildren"] = [root]
             with patch.object(wechat,"NSRunningApplication") as apps, \
                     patch.object(wechat,"AXUIElementCreateApplication",return_value=root), \
                     patch.object(wechat,"AXUIElementSetMessagingTimeout"), \
@@ -33,6 +34,7 @@ class Feeds(unittest.TestCase):
                 self.assertEqual(info["counts"]["session_list_virtual_cells"],1)
                 self.assertEqual(info["counts"].get("chat_message_list_children"),0)
                 self.assertNotIn("bubble",info["counts"])
+                self.assertFalse(info["truncated"])
 
     def test_wechat_probe_never_certifies_an_empty_inbox(self):
         import sys
@@ -40,7 +42,8 @@ class Feeds(unittest.TestCase):
         with patch.dict(sys.modules,AppKit=MagicMock(),ApplicationServices=MagicMock()):
             import wechat
             with patch.object(wechat,"AXIsProcessTrustedWithOptions",return_value=True), \
-                    patch.object(wechat,"publish"), patch.object(wechat,"inspect") as inspect:
+                    patch.object(wechat,"publish"), patch.object(wechat,"close_extras"), \
+                    patch.object(wechat,"inspect") as inspect:
                 for lists,bubbles,truncated,result in [
                     ([],0,False,"WeChatMessageViewUnavailable"),
                     (["session_list"],0,False,"WeChatConversationListOnly"),
@@ -59,6 +62,14 @@ class Feeds(unittest.TestCase):
                         inspect.side_effect = [closed,after]
                         self.assertEqual(wechat.check(),result)
                 self.assertEqual(resume.call_count,2)
+            press = {"about":"close-about","chats":"close-chats"}
+            values = {"AXWindows":["about","chats"]}
+            with patch.object(wechat,"attr",side_effect=lambda n,k: press[n] if k=="AXCloseButton" else values.get(k)), \
+                    patch.object(wechat,"find",side_effect=lambda w,_: w if w==["chats"] else None), \
+                    patch.object(wechat,"AXUIElementPerformAction") as act, \
+                    patch.object(wechat.NSRunningApplication,"runningApplicationsWithBundleIdentifier_",return_value=[MagicMock()]):
+                wechat.close_extras()
+                act.assert_called_once_with("close-about","AXPress")
 
     def setUp(self):
         td = tempfile.TemporaryDirectory()
@@ -66,7 +77,7 @@ class Feeds(unittest.TestCase):
         self.path = Path(td.name)/"data"
 
     def test_morning_slots(self):
-        for job,minute in (("collector",25),("activity",15),("imports",35)):
+        for job,minute in (("collector",5),("activity",35),("imports",35)):
             tick = START+timedelta(hours=5,minutes=minute)
             self.assertNotEqual(window(job,tick-timedelta(seconds=1)),window(job,tick))
             self.assertEqual(window(job,tick),window(job,tick+timedelta(minutes=2)))
@@ -94,9 +105,8 @@ class Feeds(unittest.TestCase):
         scans = attempts(state,lines)
         self.assertEqual(scans["apple"],(now,"PermissionError"))
         self.assertIsNone(scans["calls"][1])
-        self.assertTrue(due(scans,now+timedelta(minutes=10)))
         state["apple"]["checked"] = (now+timedelta(seconds=1)).isoformat()
-        self.assertFalse(due(attempts(state,lines),now+timedelta(minutes=10)))
+        self.assertIsNone(attempts(state,lines)["apple"][1])
 
     def test_activity_snapshot_starts_at_complete_header(self):
         import activity_watch

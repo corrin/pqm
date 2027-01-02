@@ -110,8 +110,8 @@ async function sync() {
     await send({kind:'finish'});
     await chrome.action.setBadgeText({text:''});
   } catch(e) {
-    const reason=/^[A-Za-z0-9]{1,42}$/.test(e.message)?e.message:'RequestFailed';
-    try { await send({kind:'error',reason}); } catch {}
+    const reason=/^[A-Za-z0-9]{1,42}$/.test(e.message)?e.message:e.name;
+    try { await send({kind:'error',reason,stack:e.stack}); } catch {}
     await chrome.action.setBadgeText({text:'!'});
   } finally {port.disconnect();}
 }

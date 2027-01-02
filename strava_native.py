@@ -12,6 +12,7 @@ from pathlib import Path
 import httpx
 
 from collector import ROOT, START, Writer
+from pqm_runtime import chrome_log, log_chrome_failure, log_failure
 from strava_feed import workout
 
 EXTENSION = 'jeiegpbajlchcdegcbbdohiblpkfojme'
@@ -64,6 +65,7 @@ def handle(msg, writer, owner=OWNER):
         raise ValueError('end')
     if kind=='error':
         reason = msg['reason']
+        log_chrome_failure('strava',msg)
         if reason not in ('SignIn','WrongAccount','InvalidData','Incomplete','RequestFailed'):
             raise ValueError('reason')
         writer.send(SOURCE,'Strava in Chrome','scan',[START.isoformat(),end.isoformat(),0,reason])
@@ -81,6 +83,7 @@ def main():
         return
     if sys.argv[1:] != [ORIGIN]:
         raise SystemExit(1)
+    chrome_log()
     try:
         size, = struct.unpack('=I',sys.stdin.buffer.read(4))
         if size>8_000_000:
@@ -89,7 +92,7 @@ def main():
         with redirect_stdout(io.StringIO()), httpx.Client(timeout=60,trust_env=False) as client:
             result = handle(msg,Writer(client))
     except Exception as exc:
-        result = dict(ok=False,reason=type(exc).__name__)
+        result = dict(ok=False,reason=log_failure('strava',exc))
     data = json.dumps(result).encode()
     sys.stdout.buffer.write(struct.pack('=I',len(data))+data)
 
