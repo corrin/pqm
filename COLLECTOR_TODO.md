@@ -23,7 +23,7 @@ Checks on 30 December 2026 cover the 29 December Auckland day. Counts refer to r
 - [ ] **Claude Web** — The [hourly reader](collector_setup.md#claude-account-sync) works. Confirm that a phone-only send arrives within the hour, that a Project chat and a Duet chat arrive, and that it recovers after a reboot.
 - [ ] **ChatGPT** Verify a known phone-only send. Reconcile the 48 remaining untimed legacy entries. Check automation, archived chats and edited branches against independent account evidence. Run verify_chatgpt.sql to compare timed turns with planner and reconstruction events.
 - [ ] **Strava** Chrome on the Mac is signed out of Strava. Sign in once, then confirm the login survives a reboot and a scheduled delivery. Two manual runs of the extension in normal Chrome matched both workouts since the cutoff. Each appeared once in the planner input.
-- [ ] **WeChat** — [Mac spike](wechat_spike.md). Verify delivery of a known phone message, stable IDs, timestamps, direction and recovery across downtime before enabling ingestion.
+- [ ] **WeChat** — [Mac spike](wechat_spike.md). PQM resumes the saved account by itself. Verify delivery of a known phone message, stable IDs, timestamps, direction and recovery across downtime before enabling ingestion.
 - [ ] **Discord** — Nothing live collects it. The importer reads a data package, which is an extract. Build a live reader or leave Discord out, then delete the importer. Keep the gap red until then.
 - [ ] **Signal** The [reader](collector_setup.md#signal) receives through signal-cli, linked on 1 January. Received and sent messages reached Neon on 2 January and a second run added none. Verify a run after a reboot.
 

@@ -105,8 +105,7 @@ def resume():
             Quartz.CGEventSetIntegerValueField(event,Quartz.kCGMouseEventClickState,int(kind!=Quartz.kCGEventMouseMoved))
             Quartz.CGEventPost(Quartz.kCGHIDEventTap,event)
             time.sleep(.2)
-        print("wechat click",attempt,"frontmost",attr(app,"AXFrontmost"),
-              "under",Quartz.CGEventGetLocation(Quartz.CGEventCreate(None)),"button",middle,flush=True)
+        print("wechat clicked Open WeChat, attempt",attempt,flush=True)
         time.sleep(15)
 
 

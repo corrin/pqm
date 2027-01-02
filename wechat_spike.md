@@ -10,7 +10,7 @@ The ordinary Mac account had Accessibility permission. WeChat was closed.
 Launching it reached the account screen. An Accessibility press returned
 success while the screen stayed unchanged. Clicking Open WeChat on the
 unlocked desktop resumed the saved account. The user dismissed a popup
-during the test. Unattended startup and locked operation remain unverified.
+during the test. The half-hourly job raises the window and clicks the button itself, which needs an unlocked screen.
 
 The sidebar exposed ten populated controls and fifteen virtual placeholders
 in the final sample. Nine context menus offered Mark as unread. I dismissed
