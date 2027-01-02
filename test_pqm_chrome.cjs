@@ -103,6 +103,7 @@ test('two local records at one clock minute cannot identify the visible message'
 });
 
 function fixture() {
+  global.inboxChats=()=>[];
   const tabs = [{id:1,windowId:1}];
   const session = {}, local = {};
   let id = 1;
@@ -229,6 +230,23 @@ test('a chat that stays read is counted',{timeout:30000},async ()=>{
   await sync(api);
   assert.equal(finish.leftRead,1);
   assert.equal(finish.captures['2'].messages.length,2);
+});
+
+test('chats the host asks for are read and returned with the inbox rows',{timeout:30000},async ()=>{
+  const {api}=fixture();
+  const chats=[{path:'/t/5',lines:['New','hi']},{path:'/t/6',lines:['Old','x']}];
+  global.inboxChats=()=>chats;
+  global.openChat=path=>({state:'Opened',path,unread:false});
+  global.renderedThread=()=>({state:'Captured',messages:[{text:'hi'}]});
+  let finish;
+  api.runtime={sendNativeMessage:async (_,msg)=>{
+    if (msg.kind==='plan') return {jobs:[],chats:msg.chats,open:[{path:'/t/5',need:1}]};
+    finish=msg;
+    return {recent:0,added:1,pending:0};
+  }};
+  await sync(api);
+  assert.deepEqual(finish.chats,chats);
+  assert.deepEqual(finish.found,[{path:'/t/5',state:'Captured',messages:[{text:'hi'}]}]);
 });
 
 test('reclaims interrupted job and keeps concurrent jobs separate',async ()=>{

@@ -47,7 +47,7 @@ select m.at, m.computer, m.app, case when m.from_me then 'sent' else 'received' 
  case when m.chat_id is not null then jsonb_build_array(m.app,m.account_id,m.chat_id) end as conversation_id,
  case when m.person_id is not null then jsonb_build_array(m.app,m.account_id,m.person_id) end as sender_id,
  case when n.contact_id is not null then jsonb_build_array(n.computer,n.contact_id) end as contact_id,
- n.name as contact,case when m.app='facebook' then author.name else m.person end as sender,
+ n.name as contact,case when m.app='facebook' then coalesce(author.name,m.person) else m.person end as sender,
  case when m.app='facebook' and peer.user_id is not null then peer.name else m.chat end as conversation,m.chars,null::float8 as seconds,
  null::jsonb as page_id,null::text as site,m.recorded_at,
  null::text as provider,null::boolean as answered,null::text as call_party,

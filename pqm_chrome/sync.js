@@ -54,7 +54,7 @@ async function snapshotIndex() {
 function inboxChats() {
   const chats=new Map();
   for (const a of document.querySelectorAll('a[href*="/t/"]')) {
-    if (a.closest('[aria-hidden=true]') || !a.checkVisibility()) continue;
+    if (!/^\/(?:e2ee\/)?t\/\d+\/?$/.test(a.pathname) || a.closest('[aria-hidden=true]') || !a.checkVisibility()) continue;
     chats.set(a.pathname.replace(/\/$/,''),a.innerText.split('\n').map(t=>t.trim()).filter(Boolean));
   }
   return [...chats].map(([path,lines])=>({path,lines}));

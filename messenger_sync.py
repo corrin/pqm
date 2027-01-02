@@ -29,15 +29,22 @@ def digest(text):
     return hashlib.sha256(' '.join(text.split()).encode()).hexdigest()
 
 
-def event(state, chat, mid, ms, mine, text):
+def event(state, chat, mid, ms, mine, text, author=None):
     require(isinstance(mid,str) and mid.isdigit() and len(mid)<=32, 'InvalidMessageId')
     require(type(ms) is int and ms >= START_MS, 'InvalidTime')
+    info = state['chats'][chat]
+    return row(state,chat,info,mid,ms,None if mine else author or info['peer'],text)
+
+
+def row(state, chat, info, mid, ms, author, text):
+    """An enrolled chat ID is the other person's account ID. One found in the inbox is not."""
     owner = state['owner']
-    peer = state['chats'][chat]['peer']
     return dict(app='facebook',account_id=owner,chat_id=chat,message_id=mid,
-                at=datetime.fromtimestamp(ms/1000,UTC).isoformat(),from_me=mine,
-                is_group=False,chat=peer,person_id=owner if mine else chat,
-                person=state['name'] if mine else peer,chars=len(text),**wording(text))
+                at=datetime.fromtimestamp(ms/1000,UTC).isoformat(),from_me=author is None,
+                is_group=bool(info.get('group')),chat=info['peer'],
+                person_id=owner if author is None else None if 'path' in info else chat,
+                person=state['name'] if author is None else author if info.get('group') else info['peer'],
+                chars=len(text),**wording(text))
 
 
 def prepare(path, references, owner):

@@ -53,7 +53,7 @@ async function collect(api,tabId,signal,audit=false) {
   await ready(api,tabId);
   const snapshot=await run(snapshotIndex);
   if (snapshot.error) throw Error(snapshot.error);
-  const plan=await api.runtime.sendNativeMessage(host,{kind:'plan',snapshot,audit});
+  const plan=await api.runtime.sendNativeMessage(host,{kind:'plan',snapshot,audit,chats:await run(inboxChats)});
   if (plan.failed) return plan;
   const captures={};
   let leftRead=0, atHome=true;
@@ -94,13 +94,9 @@ async function collect(api,tabId,signal,audit=false) {
   }
   for (const job of plan.jobs) captures[job.chat]=await read(job.peer,job.need);
   const found=[];
-  if (plan.unknown) {
-    await goHome();
-    for (const chat of (await run(inboxChats)).filter(c=>!plan.peers.some(p=>c.lines.includes(p))).slice(0,12))
-      found.push({...chat,...await read(chat.path,plan.unknown)});
-  }
+  for (const {path,need} of plan.open||[]) found.push({path,...await read(path,need)});
   signal.throwIfAborted();
-  return api.runtime.sendNativeMessage(host,{kind:'finish',snapshot,captures,found,audit,leftRead});
+  return api.runtime.sendNativeMessage(host,{kind:'finish',snapshot,captures,chats:plan.chats,found,audit,leftRead});
 }
 
 async function sync(api) {
