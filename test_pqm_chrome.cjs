@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {withWindow, sync} = require('./pqm_chrome/worker.js');
-const {selectReadChat,renderedThread}=require('./pqm_chrome/sync.js');
+const {openChat,markUnread,renderedThread}=require('./pqm_chrome/sync.js');
 const {visibleMessages,earlierMessages} = require('./pqm_chrome/content.js');
 
 test('visible check targets only the selected site and refuses multiple tabs',async ()=>{
@@ -123,19 +123,45 @@ function fixture() {
       remove:async key=>delete session[key]},local:{set:async v=>Object.assign(local,v)}},
     idle:{queryState:async ()=>'locked'},
     action:{setTitle:async ()=>{},setBadgeText:async ()=>{}},
-    scripting:{executeScript:async ({func})=>[{result:await func()}]}
+    scripting:{executeScript:async ({func,args})=>[{result:await func(...args)}]}
   };
   return {api,tabs,session,local};
 }
 
-test('unread or ambiguous conversations are never opened',async ()=>{
+// A chat row whose menu offers the opposite of its current read state.
+function inbox(unread) {
+  let menuOpen=false;
+  const state={unread,opened:0};
+  const row={innerText:'Friend\nhello',querySelectorAll:()=>[]};
+  const menu={click:()=>{menuOpen=!menuOpen;}};
+  row.querySelector=()=>menu;
+  const link={origin:'https://www.messenger.com',pathname:'/e2ee/t/123/',innerText:row.innerText,isConnected:true,
+    closest:q=>q==='[role=row]'?row:null,checkVisibility:()=>true,contains:()=>false,
+    click:()=>{state.opened++;state.unread=false;}};
+  const links=[link];
   global.location=new URL('https://www.messenger.com/');
-  const link={origin:location.origin,pathname:'/e2ee/t/123/',innerText:'Friend\nUnread',
-    closest:()=>null,checkVisibility:()=>true,querySelectorAll:()=>[],click:()=>assert.fail()};
-  global.document={querySelectorAll:()=>[link]};
-  assert.equal((await selectReadChat('Friend')).state,'Unread');
-  global.document.querySelectorAll=()=>[link,{...link,pathname:'/t/234/'}];
-  assert.equal((await selectReadChat('Friend')).state,'UnknownPeer');
+  global.document={querySelectorAll:q=>q!=='[role=menuitem]' ? links : !menuOpen ? [] :
+    [{innerText:state.unread?'Mark as read':'Mark as unread',click:()=>{state.unread=!state.unread;menuOpen=false;}}]};
+  return {state,links,link};
+}
+
+test('an unread chat is opened and marked unread again',async ()=>{
+  const {state}=inbox(true);
+  assert.deepEqual(await openChat('Friend'),{state:'Opened',path:'/e2ee/t/123',unread:true});
+  assert.deepEqual(state,{unread:false,opened:1});
+  assert.equal((await markUnread('/e2ee/t/123')).state,'MarkedUnread');
+  assert.equal(state.unread,true);
+  assert.equal((await markUnread('/e2ee/t/123')).state,'MarkedUnread');
+  assert.equal(state.unread,true);
+  assert.equal((await markUnread('/t/9')).state,'MenuUnavailable');
+});
+
+test('a read chat is reported as read and an ambiguous one stays closed',async ()=>{
+  const {state,links,link}=inbox(false);
+  assert.equal((await openChat('Friend')).unread,false);
+  links.push({...link,pathname:'/t/234/'});
+  assert.equal((await openChat('Friend')).state,'UnknownPeer');
+  assert.equal(state.opened,1);
 });
 
 test('message capture refuses redirected pages and requires labelled text',()=>{
@@ -173,23 +199,36 @@ test('a windowless start records the report before closing the last tab',async (
   assert.equal(tabs.length,0);
 });
 
-test('an unread chat reaches the native host as pending without opening it',async ()=>{
-  const {api,tabs,local}=fixture();
+test('unread is restored from the inbox page even when reading fails',{timeout:30000},async ()=>{
+  const {api,local}=fixture();
+  const steps=[];
+  const update=api.tabs.update;
+  api.tabs.update=async (id,props)=>{steps.push(props.url);return update(id,props);};
   global.snapshotIndex=()=>({groups:[[['7',1000]]],account:'1'});
-  global.selectReadChat=()=>({state:'Unread'});
-  const calls=[];
-  api.runtime={sendNativeMessage:async (host,msg)=>{
-    assert.equal(host,'nz.pqm.messenger');
-    calls.push(msg.kind);
+  global.openChat=()=>({state:'Opened',path:'/t/2',unread:true});
+  global.renderedThread=()=>undefined;
+  global.markUnread=path=>{steps.push(path);return {state:'MarkedUnread'};};
+  api.runtime={sendNativeMessage:async (_,msg)=>msg.kind==='plan' ? {jobs:[{chat:'2',peer:'Friend',need:2}]} :
+    {error:msg.reason}};
+  await sync(api);
+  assert.deepEqual(steps.slice(-2),['https://www.messenger.com/','/t/2']);
+  assert.equal(local.locked.state,'BrowserFailure');
+});
+
+test('a chat that stays read is counted',{timeout:30000},async ()=>{
+  const {api}=fixture();
+  global.openChat=()=>({state:'Opened',path:'/t/2',unread:true});
+  global.renderedThread=()=>({state:'Captured',messages:[{text:'a'},{text:'b'}]});
+  global.markUnread=()=>({state:'StillRead'});
+  let finish;
+  api.runtime={sendNativeMessage:async (_,msg)=>{
     if (msg.kind==='plan') return {jobs:[{chat:'2',peer:'Friend',need:2}]};
-    assert.deepEqual(msg.captures,{'2':{state:'Unread'}});
-    return {recent:1,added:0,pending:1,error:'Unread'};
+    finish=msg;
+    return {recent:1,added:1,pending:0};
   }};
   await sync(api);
-  assert.deepEqual(calls,['plan','finish']);
-  assert.equal(local.locked.state,'Unread');
-  assert.equal(local.locked.pending,1);
-  assert.equal(tabs.length,1);
+  assert.equal(finish.leftRead,1);
+  assert.equal(finish.captures['2'].messages.length,2);
 });
 
 test('reclaims interrupted job and keeps concurrent jobs separate',async ()=>{

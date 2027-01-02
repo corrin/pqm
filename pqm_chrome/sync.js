@@ -51,7 +51,7 @@ async function snapshotIndex() {
   } finally {db?.close();}
 }
 
-async function selectReadChat(peer) {
+async function openChat(peer) {
   if (location.origin!=='https://www.messenger.com' || location.pathname!=='/') return {state:'WrongPage'};
   const candidates=[...document.querySelectorAll('a[href*="/t/"]')].filter(a=>
     a.origin===location.origin && /^\/(?:e2ee\/)?t\/\d+\/?$/.test(a.pathname) &&
@@ -59,30 +59,44 @@ async function selectReadChat(peer) {
     a.innerText.split('\n').some(line=>line.trim()===peer));
   if (new Set(candidates.map(n=>n.pathname)).size!==1) return {state:'UnknownPeer'};
   const link=candidates[0];
-  const status=()=>{
-    const row=link.closest('[role=row]') || link;
-    const labels=[row.innerText,...[...row.querySelectorAll('[aria-label],[alt]')].map(n=>n.ariaLabel||n.alt)];
-    if (labels.some(t=>/\bunread\b/i.test(t))) return 'Unread';
-    if (labels.some(t=>/^Seen\b/i.test(t)) && /(^|\n)You:/.test(link.innerText)) return 'Read';
-    return 'Unknown';
-  };
-  let state=status();
-  if (state==='Unknown') {
-    const row=link.closest('[role=row]');
-    const menu=row?.querySelector('[role=button][aria-haspopup=menu][aria-label*="option" i]');
-    if (!menu || link.contains(menu)) return {state:'ReadStateUnavailable'};
-    menu.click();
-    await new Promise(resolve=>setTimeout(resolve,650));
-    const actions=[...document.querySelectorAll('[role=menuitem]')].map(n=>n.innerText.trim().toLowerCase());
-    menu.click();
-    if (actions.includes('mark as read')) return {state:'Unread'};
-    if (!actions.includes('mark as unread')) return {state:'ReadStateUnavailable'};
+  const row=link.closest('[role=row]') || link;
+  const labels=[row.innerText,...[...row.querySelectorAll('[aria-label],[alt]')].map(n=>n.ariaLabel||n.alt)];
+  let unread=labels.some(t=>/\bunread\b/i.test(t));
+  if (!unread && !(labels.some(t=>/^Seen\b/i.test(t)) && /(^|\n)You:/.test(link.innerText))) {
+    const menu=row.querySelector('[role=button][aria-haspopup=menu][aria-label*="option" i]');
+    if (menu && !link.contains(menu)) {
+      menu.click();
+      await new Promise(resolve=>setTimeout(resolve,650));
+      unread=[...document.querySelectorAll('[role=menuitem]')]
+        .some(n=>n.innerText.trim().toLowerCase()==='mark as read');
+      menu.click();
+    }
   }
-  if (!link.isConnected || status()==='Unread' || !link.innerText.split('\n').some(t=>t.trim()===peer))
-    return {state:'Unread'};
+  if (!link.isConnected || !link.innerText.split('\n').some(t=>t.trim()===peer)) return {state:'ListChanged'};
   const path=link.pathname.replace(/\/$/,'');
   link.click();
-  return {state:'Opened',path};
+  return {state:'Opened',path,unread};
+}
+
+// Runs on the inbox page. With the chat still open, Messenger would mark it read again.
+async function markUnread(path) {
+  if (location.origin!=='https://www.messenger.com' || location.pathname!=='/') return {state:'WrongPage'};
+  const link=[...document.querySelectorAll('a[href*="/t/"]')].find(a=>
+    a.pathname.replace(/\/$/,'')===path && !a.closest('[aria-hidden=true]') && a.checkVisibility());
+  const menu=link?.closest('[role=row]')?.querySelector('[role=button][aria-haspopup=menu][aria-label*="option" i]');
+  if (!menu || link.contains(menu)) return {state:'MenuUnavailable'};
+  const item=async name=>{
+    menu.click();
+    await new Promise(resolve=>setTimeout(resolve,650));
+    return [...document.querySelectorAll('[role=menuitem]')].find(n=>n.innerText.trim().toLowerCase()===name);
+  };
+  const action=await item('mark as unread');
+  if (action) action.click();
+  else menu.click();
+  await new Promise(resolve=>setTimeout(resolve,650));
+  const marked=Boolean(await item('mark as read'));
+  menu.click();
+  return {state:marked?'MarkedUnread':'StillRead'};
 }
 
 function renderedThread(path) {
@@ -99,4 +113,4 @@ function renderedThread(path) {
   return {state:'Captured',messages};
 }
 
-if (typeof module!=='undefined') module.exports={snapshotIndex,selectReadChat,renderedThread};
+if (typeof module!=='undefined') module.exports={snapshotIndex,openChat,markUnread,renderedThread};

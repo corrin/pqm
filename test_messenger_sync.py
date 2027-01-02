@@ -68,11 +68,11 @@ class Enrollment(unittest.TestCase):
             self.assertEqual(process(state,request,now,None)['added'],0)
             deliver.assert_called_once()
 
-    def test_unread_remains_pending_beyond_window(self):
+    def test_unopened_chat_remains_pending_beyond_window(self):
         state,snap,now,visible=self.live()
         with patch('messenger_native.save_private'),patch('messenger_native.deliver') as send:
-            req=dict(snapshot=snap,kind='finish',captures={'2':dict(state='Unread')})
-            self.assertEqual(process(state,req,now,None)['error'],'Unread')
+            req=dict(snapshot=snap,kind='finish',captures={'2':dict(state='UnknownPeer')})
+            self.assertEqual(process(state,req,now,None)['error'],'ChatUnavailable')
             send.assert_not_called()
         state['through']=now+WINDOW*2
         work,_,_=plan(state,snap,now+WINDOW*2)

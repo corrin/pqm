@@ -243,8 +243,10 @@ run `python facebook_feed.py` once before enrolment.
    `messenger-sync.json` holds enrolment, message IDs, timestamps, text hashes
    and pending work. Keep this file across upgrades.
 
-The reader opens its own popup and closes its tab on completion. It only
-selects chats with a positive read indication. Unread chats wait until read.
+The reader opens its own popup and closes its tab on completion. It opens
+an enrolled chat to read new messages, then marks it unread again if it was
+unread. The sender may still see it as seen. `left_read` in
+`messenger-status.json` counts chats it could not mark unread again.
 New chats without matching history, groups and ambiguous sequences require
 review. See [coverage and checks](facebook_spike.md).
 

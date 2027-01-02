@@ -127,7 +127,7 @@ def process(state, request, now, client):
     for job in work:
         capture = captures.get(job['chat'],{})
         if capture.get('state')!='Captured':
-            reasons.add('Unread' if capture.get('state')=='Unread' else 'ChatUnavailable')
+            reasons.add('ChatUnavailable')
             continue
         aligned = align(state,job,capture['messages'])
         if not aligned:
@@ -144,6 +144,7 @@ def process(state, request, now, client):
     state['through'] = now
     save_private(STATE,state)
     return dict(recent=recent,verified=matched,added=added,pending=len(state['pending']),
+                left_read=request.get('leftRead',0),
                 error=','.join(sorted(reasons)) or None)
 
 
