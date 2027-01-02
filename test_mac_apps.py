@@ -39,6 +39,16 @@ class MacApps(unittest.TestCase):
             mac_apps.keep_open()
         self.assertEqual(self.calls,[["open","-g","-a","BlueBubbles"]])
 
+    def test_chrome_waits_for_the_keychain(self):
+        self.open.update(("BlueBubbles","WeChat"))
+        with patch.object(mac_apps,"on_screen",return_value=True), patch.object(mac_apps,"report_locked") as report, \
+                patch.object(mac_apps,"keychain_open",side_effect=(False,True)):
+            mac_apps.keep_open()
+            self.assertEqual(self.calls,[])
+            report.assert_called_once()
+            mac_apps.keep_open()
+        self.assertEqual(self.calls,[["open","-g","-a","Google Chrome"]])
+
     def test_opens_nothing_while_another_user_is_on_screen(self):
         with patch.object(mac_apps,"on_screen",return_value=False):
             mac_apps.keep_open()

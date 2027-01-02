@@ -81,6 +81,7 @@ with bounds as (
   when 'UnverifiedSequence' then 'Messenger message order unverified'
   when 'ChatUnavailable' then 'Messenger chat unavailable'
   when 'NoLiveFeed' then 'live reader inactive'
+  when 'KeychainLocked' then 'Chrome is closed because the Mac Keychain is locked'
   when 'ChatsUnreadable' then 'some chats could not be read'
   when 'SignInRequired' then 'sign-in required'
   when 'SignIn' then 'sign-in required'
