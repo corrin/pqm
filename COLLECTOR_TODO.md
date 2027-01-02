@@ -27,7 +27,7 @@ The goal is that new activity from every source arrives by itself, hourly or fas
 
 ### Build what is missing
 
-- [ ] 5. **Gmail.** Both mailboxes are collected once a day. Move them to hourly. The second may need its own sign-in.
+- [ ] 5. **Gmail.** Both mailboxes are collected once a day by a ChatGPT task, which PQM cannot run on demand. Move them to hourly. The second may need its own sign-in.
 - [ ] 6. **WeChat messages.** The collector resumes the saved account but reads no messages. Build the reader from the [Mac spike](wechat_spike.md) and compare it with the phone. Stable message IDs and senders are unresolved. Check timestamps, direction and recovery after downtime before enabling ingestion.
 - [ ] 7. **Discord.** Nothing live collects it. Build an hourly reader through the signed-in Chrome and prove it with a phone message. Automated reading risks an account ban, which the account owner must accept first. The importer reads a one-off data package. Keep the gap red until the reader works.
 - [ ] 8. **Signal.** The [reader](collector_setup.md#signal) connects at intervals. Keep it connected, save messages on the Mac as they arrive and upload them at the shared times.
