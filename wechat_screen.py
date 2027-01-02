@@ -1,4 +1,5 @@
 """Drive the WeChat window for wechat_reader. Needs Accessibility permission and an unlocked screen."""
+import re
 import time
 
 import Quartz
@@ -123,6 +124,7 @@ class Screen:
         usual, item = self.menu(chat,"Mark as Read","Mark as Unread")
         unread = item is not None and attr(item,"AXTitle")=="Mark as Read"
         self.dismiss(usual)
+        self.close(chat)
         self.click(self.row(chat))
         time.sleep(1)
         if not self.wait(lambda: self.tagged("chat_message_list") is not None and self.heading(chat),5):
@@ -130,14 +132,21 @@ class Screen:
         self.scroll("chat_message_list",20,-400)
         return unread
 
+    def close(self, chat):
+        """Clicking the open chat's row closes it. WeChat marks messages in an open chat as read when they arrive."""
+        if self.tagged("chat_message_list") is not None and self.heading(chat):
+            self.click(self.row(chat))
+            if not self.wait(lambda: self.tagged("chat_message_list") is None,5):
+                raise WrongChat
+
     def heading(self, chat):
-        """Whether the chat's name is shown outside the two lists."""
-        name = chat.split("\n")[0]
+        """Whether the chat's name is shown outside the two lists. A group's has its member count after it."""
+        name = re.compile(re.escape(" ".join(chat.split()))+r"( ?[((]\d+[))])?")
         todo = self.windows()
         for node in todo:
             if attr(node,"AXIdentifier") in LISTS:
                 continue
-            if any(str(attr(node,key) or "").startswith(name) for key in ("AXTitle","AXValue")):
+            if any(name.fullmatch(" ".join(str(attr(node,key) or "").split())) for key in ("AXTitle","AXValue")):
                 return True
             todo.extend(attr(node,"AXChildren") or ())
         return False

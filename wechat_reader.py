@@ -179,6 +179,7 @@ def sync(screen, store, seconds=600):
             try:
                 found, complete = read_chat(screen,chat,since,set(old.get("seen",[])),deadline)
             finally:
+                screen.close(chat)
                 if unread:
                     screen.mark_unread(chat)
             others = {m["name"] for m in found if not m["mine"]}
