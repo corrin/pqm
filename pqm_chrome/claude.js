@@ -66,7 +66,11 @@ async function claudePage(step,arg) {
     } else throw Error('ClaudeProtocol');
     return {ok:true};
   } catch (e) {
-    return {error:/^Claude[A-Za-z]{1,40}$/.test(e.message)?e.message:'ClaudePageFailed'};
+    const dialog=[...document.querySelectorAll('[role=dialog]')].at(-1);
+    const controls=Object.keys(roles).filter(r=>r!=='button')
+      .flatMap(r=>[...document.querySelectorAll(roles[r])].map(n=>r+' '+name(n)));
+    return {error:/^Claude[A-Za-z]{1,40}$/.test(e.message)?e.message:'ClaudePageFailed',
+      detail:[location.hash,...controls,dialog?.innerText||''].join(' | ').slice(0,1500)};
   }
 }
 

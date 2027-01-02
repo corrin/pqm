@@ -222,7 +222,8 @@ class ExportTest(unittest.TestCase):
 
             def ask(job):
                 jobs.append(job)
-                self.assertEqual(marker.exists(),job["step"]!="range")
+                if job["step"]!="download":
+                    self.assertEqual(marker.exists(),job["step"]!="range")
                 if job["step"]=="code":
                     messages.append(mail(LINK,export.READY,sender))
                 return dict(ok=True,path=str(download),code=challenge)
@@ -234,13 +235,13 @@ class ExportTest(unittest.TestCase):
             self.assertEqual(jobs,[{"step":"range","from":DAY,"to":(day+timedelta(days=1)).isoformat()},
                                    dict(step="export"),dict(step="code",code="12345678"),
                                    dict(step="download",link=LINK)])
-            self.assertEqual(json.loads(marker.read_text())["account"],"acct")
+            self.assertFalse(marker.exists())
             self.assertEqual(export.read_chats(archive)[0]["uuid"],"chat")
             self.assertFalse(download.exists())
             challenge = False
             jobs.clear()
             messages[:] = [mail(LINK,export.READY,sender)]
-            marker.unlink()
+            marker.unlink(missing_ok=True)
             archive.unlink()
             download.write_bytes(archive_bytes())
             with patch.object(export,"mailbox",return_value=nullcontext(inbox(messages))):

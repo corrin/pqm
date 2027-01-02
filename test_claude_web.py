@@ -1,5 +1,6 @@
 import unittest
 import os
+import time
 from datetime import date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -121,7 +122,7 @@ class ClaudeReview(unittest.TestCase):
                 export.fetch(date(2026,12,29),cfg,pending,archive,browser)
             self.assertFalse(pending.exists())
             pending.touch()
-            os.utime(pending,(0,0))
+            os.utime(pending,(time.time()-web.REQUEST_SECONDS-1,)*2)
             def link(*args):
                 self.assertFalse(pending.exists())
                 raise export.ExportError("ClaudeExportPending")
@@ -151,6 +152,13 @@ class ClaudeReview(unittest.TestCase):
             self.assertEqual(web.due_day(late),"2026-12-25")
             (Path(d)/"claude-send-2026-12-25").touch()
             self.assertIsNone(web.due_day(late))
+            (folder/"2026-12-29.done").unlink()
+            pending = folder/"2026-12-27.pending"
+            pending.touch()
+            os.utime(pending,(late.timestamp()-60,)*2)
+            self.assertEqual(web.due_day(late),"2026-12-27")
+            os.utime(pending,(late.timestamp()-web.REQUEST_SECONDS,)*2)
+            self.assertEqual(web.due_day(late),"2026-12-29")
 
     def test_auckland_window(self):
         for utc, day in [('2026-12-22T16:11Z',None),('2026-12-22T16:12Z','2026-12-22'),
