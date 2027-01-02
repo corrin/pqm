@@ -46,6 +46,17 @@ def report_locked():
     locked_reported = time.monotonic()
 
 
+def fire_chrome_timers():
+    """Make each extension's hourly timer fire in 30 seconds. Chrome itself is never opened here."""
+    import chatgpt_native
+    import messenger_native
+    import strava_native
+    if not running("Google Chrome"):
+        return
+    for origin in (messenger_native.origin(),chatgpt_native.ORIGIN,strava_native.ORIGIN):
+        subprocess.run(["open","-g","-a","Google Chrome",origin+"run.html"], check=True, timeout=30)
+
+
 def keep_open():
     if not on_screen():
         return

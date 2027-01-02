@@ -3,6 +3,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -86,6 +87,7 @@ def serve():
         def stop(*args):
             raise SystemExit(0)
         previous = signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGUSR1, lambda *args: run_now.set())
         try:
             supervise(jobs(),children)
         finally:
@@ -101,12 +103,23 @@ def serve():
                     proc.wait()
 
 
+# SIGUSR1 runs every source at once through its scheduled path, so a check never waits for the hour.
+run_now = threading.Event()
+
+
 def supervise(enabled,children):
     last = {}
     retry = {}
     apps_due = 0
     unlocked = None
     while True:
+        asked = run_now.is_set()
+        if asked:
+            run_now.clear()
+            last.clear()
+            retry.clear()
+            apps_due = 0
+            print(datetime.now(UTC).isoformat(),"run now",flush=True)
         if MAC:
             awake = keep_display_awake(children.pop("awake",None))
             if awake:
@@ -121,6 +134,11 @@ def supervise(enabled,children):
                     mac_apps.keep_open()
                 except Exception as exc:
                     print("apps", type(exc).__name__, flush=True)
+            if asked:
+                try:
+                    mac_apps.fire_chrome_timers()
+                except Exception as exc:
+                    print("chrome timers", type(exc).__name__, flush=True)
         now = datetime.now(UTC)
         for name in enabled:
             proc = children.get(name)

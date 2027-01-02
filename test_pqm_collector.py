@@ -13,6 +13,42 @@ import pqm_collector as service
 from pqm_runtime import private_text, save_private
 
 
+class RunNow(unittest.TestCase):
+    def test_signal_repeats_finished_jobs_within_the_same_hour(self):
+        started = []
+        class Child:
+            returncode = 0
+            def __init__(self, command, **kw): started.append(command[-1])
+            def poll(self): return 0
+        naps = iter([None,service.run_now.set,None])
+        def nap(_):
+            step = next(naps,StopIteration)
+            if step is StopIteration: raise KeyboardInterrupt
+            if step: step()
+        with tempfile.TemporaryDirectory() as folder, patch.object(service,"ROOT",Path(folder)), \
+                patch.object(service,"MAC",True), patch.object(service,"keep_display_awake",return_value=None), \
+                patch.object(service,"window",return_value=1), patch.object(service.subprocess,"Popen",Child), \
+                patch.object(service.time,"sleep",nap), patch.object(service.mac_apps,"keychain_open",return_value=True), \
+                patch.object(service.mac_apps,"keep_open") as apps, \
+                patch.object(service.mac_apps,"fire_chrome_timers") as timers:
+            with self.assertRaises(KeyboardInterrupt):
+                service.supervise(("activity","imports","collector"),{})
+        self.assertEqual(started,["activity","imports","collector"]*2)
+        self.assertEqual(apps.call_count,2)
+        timers.assert_called_once_with()
+
+    def test_chrome_timers_use_each_extension_and_never_open_chrome(self):
+        import mac_apps
+        with patch.object(mac_apps,"running",return_value=False), patch.object(mac_apps.subprocess,"run") as run:
+            mac_apps.fire_chrome_timers()
+            run.assert_not_called()
+        with patch.object(mac_apps,"running",return_value=True), patch.object(mac_apps.subprocess,"run") as run:
+            mac_apps.fire_chrome_timers()
+        pages = [call.args[0][-1] for call in run.call_args_list]
+        self.assertEqual(len(set(pages)),3)
+        self.assertTrue(all(p.startswith("chrome-extension://") and p.endswith("/run.html") for p in pages))
+
+
 class CollectorRuntime(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

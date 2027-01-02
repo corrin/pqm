@@ -36,6 +36,19 @@ including timeouts. Quitting Chrome stops the extension workers.
 The PQM Collector extension uses the background permission to keep the
 Chrome profile available for alarms after the last window closes.
 
+## Run any schedule now
+
+Every schedule can be run on demand through the code its timer uses. Check the result in `collector.integration_status`: each source's `checked_at` must be later than the request.
+
+| Schedule | Run it now |
+|---|---|
+| Everything on the Mac | `launchctl kill SIGUSR1 gui/$(id -u)/local.pqm.collector`. Within 15 seconds it checks the apps and starts activity, imports and collector. Chrome's own timers for Messenger, Claude, ChatGPT and Strava then fire 30 seconds later. `service.log` shows `run now`. |
+| Windows collector | `Start-ScheduledTask "PQM collector"` |
+| Midnight restart | `sudo launchctl kickstart system/local.nightly-restart`. It restarts the Mac only if `~/.pqm-activity/restart-nightly` exists. |
+| Claude cloud tasks | Run the task through the scheduled-task tool or its page on claude.ai |
+
+A new schedule needs its row here before it is merged.
+
 ## Running with nobody at the Mac
 
 The Mac signs in by itself after a restart, which also opens the login Keychain if its password matches the Mac's. `mac_unattended.sh` turns off the screen lock, installs a midnight restart and stops the Keychain locking itself. Run `prepare` and, after the restart it does, `finish`. Both work over SSH. The restart stays inactive until `~/.pqm-activity/restart-nightly` exists. Anyone at the Mac can use its accounts once this is done.
