@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import time
 
-ALWAYS = ("BlueBubbles", "Google Chrome")
+ALWAYS = ("BlueBubbles", "Google Chrome", "WeChat")
 # WhatsApp does not report when it has finished syncing.
 SYNC_SECONDS = 90
 
