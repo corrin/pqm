@@ -13,6 +13,22 @@ import pqm_collector as service
 from pqm_runtime import private_text, save_private
 
 
+class FailureLog(unittest.TestCase):
+    def test_says_where_without_the_message(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from pqm_runtime import log_failure
+        def reader(): raise PermissionError("private words")
+        out = StringIO()
+        with redirect_stderr(out):
+            try:
+                reader()
+            except PermissionError as exc:
+                self.assertEqual(log_failure("apple",exc),"PermissionError")
+        self.assertRegex(out.getvalue(),r" apple PermissionError test_pqm_collector.py:\d+ < test_pqm_collector.py:\d+\n$")
+        self.assertNotIn("private",out.getvalue())
+
+
 class RunNow(unittest.TestCase):
     def test_signal_repeats_finished_jobs_within_the_same_hour(self):
         started = []

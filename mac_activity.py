@@ -16,7 +16,7 @@ import typedstream
 import signal_cli
 from activity import DATA, collect
 from collector import HOST, START
-from pqm_runtime import config as collector_config
+from pqm_runtime import config as collector_config, log_failure
 from source_text import wording
 
 LIB = Path.home() / "Library"
@@ -110,6 +110,7 @@ def main():
                 frame = traceback.extract_tb(error.__traceback__)[-1]
                 print(label, type(error).__name__, Path(frame.filename).name, frame.lineno,
                       getattr(getattr(error,"response",None),"status_code",""))
+                log_failure(label,error)
                 failed = True
     raise SystemExit(int(failed))
 
@@ -121,7 +122,7 @@ def run():
         try:
             main()
         except Exception as exc:
-            print(type(exc).__name__)
+            log_failure('activity',exc)
             raise SystemExit(1)
 
 

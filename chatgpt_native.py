@@ -15,7 +15,7 @@ import httpx
 from urllib.parse import urlsplit
 from collector import (ROOT, START, Writer, check_owner, chrome_root, conversation,
                        micros, neon_row, read, snapshot)
-from pqm_runtime import save_private
+from pqm_runtime import chrome_log, log_failure, save_private
 from source_text import wording, reply_wording
 
 ORIGIN = 'chrome-extension://llfkljhhoidainkcagfljfjcghefhmjm/'
@@ -226,7 +226,7 @@ def serve(sync):
             try:
                 response=sync.handle(json.loads(sys.stdin.buffer.read(size)))
             except Exception as exc:
-                reason=type(exc).__name__
+                reason=log_failure(sync.source,exc)
                 response=dict(ok=False,reason=reason)
             data=json.dumps(response).encode()
             sys.stdout.buffer.write(struct.pack('=I',len(data))+data)
@@ -245,6 +245,7 @@ def main():
         return
     if sys.argv[1:]!=[ORIGIN]:
         raise SystemExit(1)
+    chrome_log()
     with httpx.Client(timeout=60,trust_env=False) as client:
         serve(Sync(Writer(client)))
 

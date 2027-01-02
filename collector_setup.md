@@ -49,6 +49,17 @@ Every schedule can be run on demand through the code its timer uses. Check the r
 
 A new schedule needs its row here before it is merged.
 
+## Where failures are logged
+
+Each line has the time, the source, the error type, any HTTP status and the source lines, innermost first. On the Mac the files are in `~/.pqm-activity`.
+
+| Log | Covers |
+|---|---|
+| `service.log` | The supervisor, app checks and each job's exit code |
+| `imports.log`, `collector.log`, `runs.log` | WhatsApp and WeChat, then Chrome history and Home Assistant, then texts, calls and Signal |
+| `activity.log` | Contacts and reporting after texts and calls |
+| `chrome.log` | Messenger, Claude, ChatGPT and Strava |
+
 ## Running with nobody at the Mac
 
 The Mac signs in by itself after a restart, which also opens the login Keychain if its password matches the Mac's. `mac_unattended.sh` turns off the screen lock, installs a midnight restart and stops the Keychain locking itself. Run `prepare` and, after the restart it does, `finish`. Both work over SSH. The restart stays inactive until `~/.pqm-activity/restart-nightly` exists. Anyone at the Mac can use its accounts once this is done.

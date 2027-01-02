@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from pqm_profile import PROFILE
-from pqm_runtime import private_text
+from pqm_runtime import log_failure, private_text
 from collector import MAC, ROOT, START, read
 
 
@@ -112,9 +112,10 @@ def collect(writer, sensors, end, run):
         try:
             ha = Recorder(c)
         except Exception as exc:
+            error = log_failure('home assistant',exc)
             for sensor in sensors:
                 run(writer.send,sensor['id'],'Home Assistant','scan',
-                    [start.isoformat(),end.isoformat(),0,type(exc).__name__])
+                    [start.isoformat(),end.isoformat(),0,error])
             raise
         for sensor in sensors:
             def one():
@@ -124,7 +125,7 @@ def collect(writer, sensors, end, run):
                     name = entry['entity_id']
                 except Exception as exc:
                     writer.send(sensor['id'],'Home Assistant','scan',
-                                [start.isoformat(),end.isoformat(),0,type(exc).__name__])
+                                [start.isoformat(),end.isoformat(),0,log_failure(sensor['id'],exc)])
                     raise
                 rows = changes(ha.rows(name,start,end),sensor['metric'],sensor['threshold'],end)
                 writer.scan(entry['id'], name, 'ha', rows, start, end)

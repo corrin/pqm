@@ -15,7 +15,7 @@ import httpx
 from activity import send
 from source_text import wording
 from collector import APPLE, MAC, ROOT, START, Writer
-from pqm_runtime import config
+from pqm_runtime import config, log_failure
 
 WHATSAPP = Path.home()/"Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite"
 
@@ -132,7 +132,7 @@ def main():
                 count = ingest(client,cfg,source(path,start,end))
             except Exception as exc:
                 failed = True
-                error = type(exc).__name__
+                error = log_failure(key,exc)
             print(now.isoformat(),key,count,error or "ok",flush=True)
             try:
                 writer.send(key,label,"scan",[start.isoformat(),end.isoformat(),count,error])
@@ -141,7 +141,7 @@ def main():
                     tmp.write_text(stamp)
                     tmp.replace(checkpoint)
             except Exception as exc:
-                print(key,type(exc).__name__,flush=True)
+                log_failure(key,exc)
                 failed = True
     return int(failed)
 

@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import mac_apps
 from collector import MAC, ROOT, machine_id, read
-from pqm_runtime import private_dir
+from pqm_runtime import log_failure, private_dir
 
 
 NZ = ZoneInfo("Pacific/Auckland")
@@ -71,7 +71,7 @@ def keep_display_awake(proc):
         if not ac and proc:
             proc.terminate()
     except (OSError, subprocess.SubprocessError) as exc:
-        print('display sleep', type(exc).__name__, flush=True)
+        log_failure('display sleep',exc)
     return proc
 
 
@@ -133,12 +133,12 @@ def supervise(enabled,children):
                         print(datetime.now(UTC).isoformat(),"keychain","open" if state else "locked",flush=True)
                     mac_apps.keep_open()
                 except Exception as exc:
-                    print("apps", type(exc).__name__, flush=True)
+                    log_failure("apps",exc)
             if asked:
                 try:
                     mac_apps.fire_chrome_timers()
                 except Exception as exc:
-                    print("chrome timers", type(exc).__name__, flush=True)
+                    log_failure("chrome timers",exc)
         now = datetime.now(UTC)
         for name in enabled:
             proc = children.get(name)
@@ -218,7 +218,7 @@ def main():
                 try:
                     count = mac_contacts.upload(client,config())
                 except Exception as exc:
-                    Writer(client).send("contacts","Contacts","scan",[None,at,0,type(exc).__name__])
+                    Writer(client).send("contacts","Contacts","scan",[None,at,0,log_failure("contacts",exc)])
                     raise
                 Writer(client).send("contacts","Contacts","scan",[None,at,count,None])
     elif name == "foreground":
@@ -237,7 +237,7 @@ def main():
         try:
             error = wechat.check()
         except Exception as exc:
-            error = type(exc).__name__
+            error = log_failure("wechat",exc)
         with httpx.Client(timeout=30,trust_env=False) as client:
             Writer(client).send("wechat","WeChat","scan",[None,datetime.now(UTC).isoformat(),None,error])
         return result or int(bool(error))
