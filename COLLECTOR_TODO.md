@@ -35,7 +35,7 @@ The goal is that new activity from every source arrives by itself, hourly or fas
 ### Prove it unattended
 
 - [ ] 9. **WhatsApp.** Checks succeed but have found no messages. Prove it with a phone message.
-- [ ] 10. **Restart.** On 2 January the Mac signed in and opened the Keychain by itself. Repeat with nobody touching it. If every source returns, create `~/.pqm-activity/restart-nightly` to enable the midnight restart.
+- [ ] 10. **Restart.** On 2 January the Mac restarted with nobody touching it. It signed in, opened the Keychain and reopened the apps, and every source reported within two minutes with its earlier result. The midnight restart is on. Confirm the first one, which uses `shutdown` instead of a normal restart.
 - [ ] 11. **Network cut.** Disconnect for an hour. Every source must catch up with no gaps or repeats.
 - [ ] 12. **One week.** Every source stays green. Then finish the setup guide.
 - [ ] 13. **Claude Code and Codex.** Confirm capture in Windows and WSL on the main PC, then add the other computers.
