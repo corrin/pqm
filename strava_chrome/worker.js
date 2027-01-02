@@ -43,6 +43,7 @@ async function sync(enrol) {
     const athlete = String(currentAthlete.id);
     const check = await chrome.runtime.sendNativeMessage(host, {kind:"check", athlete, enrol});
     if (!check.ok) throw Error("WrongAccount");
+    await chrome.storage.session.set({signedIn:true});
     const rows = [];
     let count = 0;
     for (let page = 1; ; page++) {
@@ -68,7 +69,13 @@ async function sync(enrol) {
     const reason = ["SignIn","WrongAccount","InvalidData","Incomplete"].includes(e.message) ?
       e.message : "RequestFailed";
     result = {ok:false, reason};
-    await chrome.runtime.sendNativeMessage(host, {kind:"error", reason, until, stack:e.stack}).catch(() => {});
+    let stack = e.stack;
+    if (reason === "SignIn") {
+      // Chrome empties session storage when it restarts. This separates a login lost in a restart from one Strava ended.
+      const {signedIn} = await chrome.storage.session.get("signedIn");
+      stack = (signedIn ? "EndedWhileChromeOpen" : "SignedOutSinceChromeStart") + "\n" + stack;
+    }
+    await chrome.runtime.sendNativeMessage(host, {kind:"error", reason, until, stack}).catch(() => {});
   }
   await chrome.action.setBadgeText({text:result.ok ? "OK" : "!"});
   await chrome.action.setTitle({title:result.ok ? "PQM synced " + result.count + " activities" :
