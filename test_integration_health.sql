@@ -37,6 +37,8 @@ begin
  update health set error='ChatsUnreadable' where source='claude-web';
  if not exists(select from integration_status where source='claude-web' and status='partial') then raise exception 'Unreadable record hidden'; end if;
  update health set error=null where source='claude-web';
+ update chat_review_attempts set attempted_at=attempted_at-interval '1 hour' where provider='claude';
+ if (select checked_at from integration_status where source='claude-web') is distinct from (select until_at from health where source='claude-web') then raise exception 'Last store shown as last check'; end if;
  if not exists(select from integration_status where source='chatgpt' and status='failed') then
    raise exception 'Latest review was rejected';
  end if;
