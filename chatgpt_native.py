@@ -100,7 +100,8 @@ class Sync:
     site = 'chatgpt.com'
     source = 'chatgpt-web'
     label = 'ChatGPT in Chrome'
-    recheck = timedelta(hours=48)
+    # A chat's update time can trail its newest message.
+    recheck = timedelta(hours=2)
 
     def __init__(self,writer,root=ROOT):
         self.writer = writer
@@ -171,21 +172,25 @@ class Sync:
                 self.report('preview')
                 self.done=True
                 return
-            for day,items in sorted(self.days.items()):
-                items.sort(key=lambda i:(i['sent_at'],i['message_id']))
-                receipt = neon_row(self.writer.client,self.writer.key,
-                    'select collector.chat_batch($1,$2::date,$3::jsonb) as n',
-                    [self.provider,day,json.dumps(items,allow_nan=False)])
-                if int(receipt['n'])!=len(items):
-                    raise RuntimeError('IncompleteReceipt')
         if not self.preview:
+            if self.started:
+                # Chats read before a failure are kept, so the next run carries on from there.
+                self.upload()
             self.writer.send(self.source,self.label,'scan',
                              [START.isoformat(),self.end.isoformat(),self.count if not error else 0,
                               error or ('ChatsUnreadable' if self.skipped else None)])
-        if not error:
-            save_private(self.path,self.state)
         self.report(error or 'uploaded')
         self.done=True
+
+    def upload(self):
+        for day,items in sorted(self.days.items()):
+            items.sort(key=lambda i:(i['sent_at'],i['message_id']))
+            receipt = neon_row(self.writer.client,self.writer.key,
+                'select collector.chat_batch($1,$2::date,$3::jsonb) as n',
+                [self.provider,day,json.dumps(items,allow_nan=False)])
+            if int(receipt['n'])!=len(items):
+                raise RuntimeError('IncompleteReceipt')
+        save_private(self.path,self.state)
 
     def handle(self,msg):
         kind=msg['kind']

@@ -27,7 +27,9 @@ def log_failure(source, exc):
     """Log where a failure happened and return its type. The message is left out: it can hold private text."""
     trail = " < ".join(f"{Path(f.filename).name}:{f.lineno}" for f in reversed(traceback.extract_tb(exc.__traceback__)))
     status = getattr(getattr(exc,"response",None),"status_code",None)
-    print(datetime.now(UTC).isoformat(),source,type(exc).__name__,*([f"HTTP {status}"] if status else []),trail,
+    code = getattr(exc,"code",None)
+    print(datetime.now(UTC).isoformat(),source,type(exc).__name__,*([f"HTTP {status}"] if status else []),
+          *([code] if isinstance(code,str) and re.fullmatch("[A-Z_]{1,60}",code) else []),trail,
           file=sys.stderr,flush=True)
     return type(exc).__name__
 

@@ -71,11 +71,26 @@ class NativeChatGPT(unittest.TestCase):
         self.assertTrue(s.path.exists())
         self.assertNotIn('Check it',s.path.read_text())
         self.assertRaises(PermissionError,self.sync().start,'other',self.items)
-        self.assertEqual(len(self.sync().start('account',self.items)),2)
+        self.assertEqual(self.sync().start('account',self.items),[])
         later=self.sync()
         later.end=datetime(2027,1,4,tzinfo=timezone.utc)
         self.items[0]['updated']+=1000
         self.assertEqual(later.start('account',self.items),['first'])
+
+    def test_failed_run_keeps_the_chats_it_read(self):
+        s=self.sync()
+        s.start('account',self.items)
+        s.accept(sample())
+        with patch('chatgpt_native.neon_row',return_value={'n':2}) as sql:
+            s.handle(dict(kind='error',reason='HTTP429'))
+        sql.assert_called_once()
+        self.assertEqual(self.writer.send.call_args.args[3][2:],[0,'HTTP429'])
+        self.assertEqual(json.loads(s.status.read_text())['state'],'HTTP429')
+        self.assertEqual(self.sync().start('account',self.items),['second'])
+        unstarted=self.sync()
+        with patch('chatgpt_native.neon_row') as sql:
+            unstarted.finish('SignIn')
+            sql.assert_not_called()
 
     def test_preview_no_database_writes(self):
         (self.root/'chatgpt-preview').touch()
