@@ -38,7 +38,7 @@ The goal is that new activity from every source arrives by itself, hourly or fas
 - [ ] 10. **Restart.** On 2 January the Mac restarted with nobody touching it. It signed in, opened the Keychain and reopened the apps, and every source reported within two minutes with its earlier result. The midnight restart is on. Trigger it and confirm the same, because it uses `shutdown` instead of a normal restart. Its trigger needs the Mac password, so first add one that works over SSH.
 - [ ] 11. **Network cut.** Disconnect, trigger every source so each one fails, reconnect and trigger them again. Every source must catch up with no gaps or repeats.
 - [ ] 12. **Repeated runs.** Trigger every source and the restart several times in a row. Every source stays green with no gaps or repeats. Then finish the setup guide.
-- [ ] 13. **Claude Code and Codex.** Confirm capture in Windows and WSL on the main PC, then add the other computers.
+- [ ] 13. **Claude Code and Codex.** On 2 January every message in the Windows and WSL logs since 15 December was in Neon, after an hourly check of the logs recovered five that the hooks had missed. Add the other computers.
 
 ### Smaller open checks
 
