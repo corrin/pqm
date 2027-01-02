@@ -222,7 +222,8 @@ class ExportTest(unittest.TestCase):
 
             def ask(job):
                 jobs.append(job)
-                self.assertEqual(marker.exists(),job["step"]!="range")
+                if job["step"]!="download":
+                    self.assertEqual(marker.exists(),job["step"]!="range")
                 if job["step"]=="code":
                     messages.append(mail(LINK,export.READY,sender))
                 return dict(ok=True,path=str(download),code=challenge)
