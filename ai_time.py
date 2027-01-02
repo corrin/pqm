@@ -1,5 +1,5 @@
 """Read the messages the user typed from the logs Codex (~/.codex/sessions) and Claude Code (~/.claude/projects)
-keep on a computer. Used once per machine, by `chatlog.py install`, for what happened before the hooks."""
+keep on a computer. `chatlog.py` uses it for what happened before the hooks and for what they missed."""
 from __future__ import annotations
 
 import io
@@ -12,6 +12,20 @@ from pathlib import Path
 
 def when(s: str) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def last_entry(p: Path) -> datetime:
+    """When a log last gained an entry. Windows can show a day-old modified date on a log Codex still has open, so
+    this reads the end of the file. A compressed log is finished, and its own date is right."""
+    if p.suffix != ".zst":
+        with open(p, "rb") as f:
+            f.seek(max(0, p.stat().st_size - 1_000_000))
+            found = re.findall(rb'[{,]\s*"timestamp":\s*"([^"\\]+)"', f.read())
+        if found:
+            return max(when(s.decode()) for s in found)
+        if p.stat().st_size > 1_000_000:
+            return datetime.now(timezone.utc)  # one huge last entry: read the file to find out
+    return datetime.fromtimestamp(p.stat().st_mtime, timezone.utc)
 
 
 def lines(p: Path):
@@ -115,7 +129,7 @@ def collect(roots, since: datetime):
         for tool, sub, read in (("codex", ".codex/sessions", codex), ("claude-code", ".claude/projects", claude_code)):
             for p in (h / sub).rglob("*.jsonl*"):
                 try:
-                    if datetime.fromtimestamp(p.stat().st_mtime, timezone.utc) >= since:
+                    if last_entry(p) >= since:
                         yield from ((t, tool, s, f, x) for t, s, f, x in read(p) if t >= since)
                 except OSError as e:
                     print(f"skipped {p}: {e}", file=sys.stderr)
