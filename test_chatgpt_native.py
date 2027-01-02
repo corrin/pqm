@@ -89,3 +89,26 @@ class NativeChatGPT(unittest.TestCase):
         self.writer.send.assert_not_called()
         self.assertFalse(s.path.exists())
         self.assertEqual(json.loads(s.status.read_text())['turns'],2)
+
+    def test_claude_rechecks_briefly_and_keeps_exact_times(self):
+        from claude_native import ClaudeSync
+        s=ClaudeSync(self.writer,self.root)
+        s.end=END
+        at='2026-12-29T11:30:00.123456+00:00'
+        s.start('account',self.items)
+        s.accept(dict(id='first',title='',messages=[dict(role='user',at=at,text='Hello',id='u1')]))
+        s.skip('second','HTTP500')
+        with patch('chatgpt_native.neon_row',return_value={'n':1}) as sql:
+            s.finish()
+        provider,day,items=sql.call_args.args[3]
+        self.assertEqual((provider,day),('claude','2026-12-30'))
+        self.assertEqual([json.loads(items)[0][k] for k in ('sent_at','topic')],[at,'Claude'])
+        self.assertEqual(self.writer.send.call_args.args[0],'claude-web')
+        self.assertEqual(self.writer.send.call_args.args[3][2:],[1,'ChatsUnreadable'])
+        # Read chats older than the recheck window stay closed. The unread one is tried again.
+        later=ClaudeSync(self.writer,self.root)
+        later.end=END
+        self.assertEqual(later.start('account',self.items),['second'])
+        from chatgpt_native import stamp
+        self.assertRaises(ValueError,stamp,'2026-12-29T11:30:00')
+

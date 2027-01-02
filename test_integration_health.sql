@@ -34,7 +34,7 @@ begin
  if exists(select from integration_failures) then raise exception 'Withheld text or a quiet day failed: %',collector.integration_line(); end if;
  insert into chat_reviews(day,provider,coverage,scope,items) select day,'chatgpt','complete','test','[]' from mail_checks;
  insert into chat_review_attempts(day,provider,coverage,item_count,outcome) select day,'chatgpt','complete',0,'retained' from mail_checks;
- update health set error='ClaudePartial' where source='claude-web';
+ update health set error='ChatsUnreadable' where source='claude-web';
  if not exists(select from integration_status where source='claude-web' and status='partial') then raise exception 'Unreadable record hidden'; end if;
  update health set error=null where source='claude-web';
  if not exists(select from integration_status where source='chatgpt' and status='failed') then

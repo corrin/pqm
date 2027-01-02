@@ -33,13 +33,12 @@ class CollectorRuntime(unittest.TestCase):
             self.assertEqual(service.jobs(),("collector",))
             (self.root/"discord.zip").touch()
             self.assertEqual(service.jobs(),("imports","collector"))
-            for name in ("activity","display","claude","unknown"):
+            for name in ("activity","display","unknown"):
                 save_private(self.root/"collector.json",dict(jobs=[name]))
                 with self.assertRaises(ValueError):
                     service.jobs()
-            (self.root/"claude-export.json").touch()
-            save_private(self.root/"collector.json",dict(jobs=["claude","imports"]))
-            self.assertEqual(service.jobs(),("imports","claude"))
+            save_private(self.root/"collector.json",dict(jobs=["imports","collector"]))
+            self.assertEqual(service.jobs(),("imports","collector"))
 
     def test_no_secondary_browser_or_keychain(self):
         root = Path(self.script).parent
@@ -51,7 +50,7 @@ class CollectorRuntime(unittest.TestCase):
                               "launch_persistent_context","SecItemCopyMatching","browser.cookies(",
                               "--remote-debugging","use-mock-keychain","password-store=basic"):
                 self.assertNotIn(forbidden,text,msg=f"{source.name}: {forbidden}")
-        for flag in ("--facebook-login","--strava-login","--claude-export-login","--authorize"):
+        for flag in ("--facebook-login","--strava-login","--authorize"):
             with patch.object(service,"ROOT",self.root),patch.object(sys,"argv",["collector",flag]):
                 with self.assertRaises(SystemExit):
                     service.main()

@@ -1,5 +1,4 @@
 """Chrome native host for the enrolled Messenger.com account."""
-from contextlib import redirect_stdout
 from datetime import UTC, datetime
 from hashlib import sha256
 import json
@@ -242,11 +241,9 @@ def main():
         raise SystemExit(1)
     request = receive()
     if request.get('kind')=='claude':
-        from claude_chrome import run
-        # Chrome owns stdout. Anything printed there would corrupt the protocol.
-        with (ROOT/'claude.log').open('a') as log, redirect_stdout(log):
-            run(lambda job: reply(job) or receive())
-        reply(dict(step='done'))
+        import claude_native
+        reply(dict(ok=True))
+        claude_native.main()
         return
     reply(handle(request))
 

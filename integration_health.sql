@@ -28,7 +28,7 @@ with bounds as (
  ('facebook','Facebook Messenger',90), ('wechat','WeChat',60),
  ('discord','Discord export',1440), ('codex','Codex',1440),
  ('chatgpt','ChatGPT',90),
- ('claude-code','Claude Code',1440), ('claude-web','Claude Web',1500),
+ ('claude-code','Claude Code',1440), ('claude-web','Claude Web',90),
  ('strava','Strava',1500), ('foreground','Foreground',1440),
  ('chrome','Chrome',90), ('home','Home Assistant',90)
 ), current_scans as (
@@ -52,7 +52,7 @@ with bounds as (
 ), scans as (
  select t.source,t.label,t.until_at checked_at,
  case
-  when t.error in ('ClaudePartial','ClaudeReviewRetained') then 'partial'
+  when t.error='ChatsUnreadable' then 'partial'
   when t.error is not null then 'failed'
   when t.until_at is null or t.last_success is null then 'missing'
   when t.last_success > now()+interval '5 minutes' then 'failed'
@@ -81,11 +81,7 @@ with bounds as (
   when 'UnverifiedSequence' then 'Messenger message order unverified'
   when 'ChatUnavailable' then 'Messenger chat unavailable'
   when 'NoLiveFeed' then 'live reader inactive'
-  when 'ClaudePartial' then 'some Claude records were unreadable'
-  when 'ClaudeReviewRetained' then 'prior review retained'
-  when 'ClaudeExportPending' then 'export pending'
-  when 'ClaudeSignInRequired' then 'sign-in required'
-  when 'SignInRequired' then 'sign-in required'
+  when 'ChatsUnreadable' then 'some chats could not be read'
   when 'SignIn' then 'sign-in required'
   when 'WrongAccount' then 'account mismatch'
   else case when t.error is not null then
