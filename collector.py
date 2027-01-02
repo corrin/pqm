@@ -346,7 +346,7 @@ def main():
             run(collect, w, prefs['home'], end, run)
         if prefs.get('gmail'):
             import gmail
-            run(gmail.collect, w, prefs['google_contacts']['account'], end)
+            run(gmail.collect, w, prefs['gmail'], end)
         root = chrome_root()
         for profile, owner in prefs.get('profiles',{}).items():
             run(register_chrome, w, root/profile/'History', owner, monitor)

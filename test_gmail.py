@@ -1,8 +1,10 @@
 import json
 import tempfile
 import unittest
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
@@ -16,9 +18,8 @@ class Gmail(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        state = patch.object(gmail,"STATE",Path(folder.name)/"private"/"gmail-sync.json")
-        state.start()
-        self.addCleanup(state.stop)
+        self.root = Path(folder.name)/"private"
+        self.enterContext(patch.object(gmail,"ROOT",self.root))
         self.box = {"a":["INBOX"],"b":["SENT"],"c":["INBOX"]}
         self.sub, self.queries, self.reads, self.fail = "7", [], [], None
 
@@ -42,7 +43,7 @@ class Gmail(unittest.TestCase):
     def sync(self, end=END):
         stored = []
         with httpx.Client(transport=httpx.MockTransport(self.answer)) as client:
-            result = gmail.sync(client,end,stored.extend)
+            result = gmail.sync(client,end,self.root/"gmail-sync.json",stored.extend)
         return result, stored
 
     def test_reads_each_message_once_and_goes_back_after_an_outage(self):
@@ -73,9 +74,26 @@ class Gmail(unittest.TestCase):
     def test_failure_is_reported(self):
         sent = []
         writer = type("W",(),dict(send=lambda self,*a: sent.append(a)))()
-        with patch.object(gmail,"connect",side_effect=PermissionError), self.assertRaises(PermissionError):
-            gmail.collect(writer,"me@x.nz",END)
+        with patch.object(gmail,"connect",side_effect=PermissionError), patch.object(gmail,"log_failure",return_value="PermissionError"), \
+                self.assertRaises(RuntimeError):
+            gmail.collect(writer,["me@x.nz"],END)
         self.assertEqual(sent[0][3][3],"PermissionError")
+
+    def test_one_failed_mailbox_does_not_stop_the_other_or_look_healthy(self):
+        sent, used = [], []
+        writer = type("W",(),dict(send=lambda self,*a: sent.append(a)))()
+        @contextmanager
+        def connect(account, mail_only):
+            used.append((account,mail_only))
+            if not mail_only:
+                raise PermissionError
+            yield SimpleNamespace(client=None)
+        with patch.object(gmail,"connect",connect), patch.object(gmail,"log_failure",return_value="PermissionError"), \
+                patch.object(gmail,"sync",return_value=(END,4)) as sync, self.assertRaises(RuntimeError):
+            gmail.collect(writer,["me@x.nz","two@x.nz"],END)
+        self.assertEqual(used,[("me@x.nz",False),("two@x.nz",True)])
+        self.assertEqual(sync.call_args.args[2].name,"gmail-sync-two@x.nz.json")
+        self.assertEqual((len(sent),sent[0][3][2:]),(1,[4,"PermissionError"]))
 
 
 if __name__ == "__main__":

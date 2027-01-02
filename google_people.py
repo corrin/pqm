@@ -12,6 +12,10 @@ SCOPE = 'https://www.googleapis.com/auth/contacts'
 PROJECT_NUMBER = '309024271174'
 SCOPES = [SCOPE, 'https://www.googleapis.com/auth/gmail.readonly',
           'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/userinfo.email', 'openid']
+# An extra mailbox grants no access to its contacts or calendar.
+MAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly',
+               'https://www.googleapis.com/auth/userinfo.email', 'openid']
+MAIL_PROFILE = 'https://gmail.googleapis.com/gmail/v1/users/me/profile'
 FIELDS = 'metadata,names,nicknames,phoneNumbers,emailAddresses,urls,imClients'
 BASE = 'https://people.googleapis.com/v1/'
 
@@ -72,17 +76,18 @@ def renew(creds):
 
 
 @contextmanager
-def connect(account, authorize=False):
+def connect(account, authorize=False, mail_only=False):
     from google.oauth2.credentials import Credentials
 
-    token = ROOT/'google-token.json'
+    scopes = MAIL_SCOPES if mail_only else SCOPES
+    token = ROOT/(f'google-token-{account}.json' if mail_only else 'google-token.json')
     previous = None
     if authorize:
         from google_enrollment import authorize as enroll
-        creds = enroll(account)
+        creds = enroll(account,scopes)
     else:
         if not token.exists():
-            raise GoogleEnrollmentRequired('Enroll PQM Collector with Google before enabling contact sync')
+            raise GoogleEnrollmentRequired(f'{token.name} is missing. Enroll this account with Google first')
         previous = private_text(token)
         creds = Credentials.from_authorized_user_info(json.loads(previous))
     if not creds.client_id.startswith(PROJECT_NUMBER+'-'):
@@ -96,12 +101,14 @@ def connect(account, authorize=False):
             raise GoogleEnrollmentRequired(
                 f'Google issued a time-limited refresh grant ending {expires_at}. '
                 'Check the Underway publishing status before enrolling again.')
-    if not creds.has_scopes(SCOPES) or (creds.granted_scopes and not set(SCOPES) <= set(creds.granted_scopes)):
-        raise PermissionError('GoogleContactsScopeRequired')
+    if not creds.has_scopes(scopes) or (creds.granted_scopes and not set(scopes) <= set(creds.granted_scopes)):
+        raise PermissionError('GoogleScopeRequired')
     with httpx.Client(headers={'Authorization': 'Bearer '+creds.token}, trust_env=False, timeout=30) as client:
         verify_account(client, account)
         people = People(client)
-        if authorize:
+        if authorize and mail_only:
+            client.get(MAIL_PROFILE).raise_for_status()
+        elif authorize:
             people.list_cards()
         if refreshed and (authorize or private_text(token) == previous):
             saved = json.loads(creds.to_json())
