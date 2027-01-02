@@ -143,8 +143,8 @@ and message ID across parts. It accepts direct Claude download or export
 paths and JSON manifests with such links. Unknown hosts, missing account
 IDs, unsupported formats and empty results cannot certify an idle day.
 The collector excludes scheduled tasks identified by Claude's injected
-context and PQM's own review prompts. An automation-only export reports
-`ClaudeAutomationOnly` with zero personal turns and partial coverage.
+context and PQM's own review prompts. An automation-only export is a
+successful check with zero personal turns.
 
 Each user turn carries its native chat and message IDs and sent time.
 When present, project_uuid supplies the provider's project ID. One direct
@@ -169,7 +169,8 @@ until 05:55, then hourly until midnight. Any of the last seven days without a
 receipt is retried the same way, newest first.
 Do not run overlapping exports from the same mailbox.
 
-The scheduled job reports `ClaudePartial` even after a successful upload.
+The scheduled job reports `ClaudePartial` when a record of the day could not
+be read, including a message with no text. `claude.log` has the counts.
 An existing partial review can gain timestamps and reply evidence when
 the same chat and original wording match one-to-one. Its revision, order
 and classifications stay intact. A mismatch reports `ClaudeReviewRetained`.

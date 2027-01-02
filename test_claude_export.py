@@ -56,7 +56,7 @@ def inbox(messages, requests=None):
 
 
 class ExportTest(unittest.TestCase):
-    def test_automation_only_is_not_a_verified_empty_day(self):
+    def test_automation_only_day_passes_with_no_turns(self):
         with TemporaryDirectory() as d, patch.object(export,"neon_row") as upload, \
                 patch.object(claude_web,"ROOT",Path(d)), patch.object(claude_web,"Writer") as writer:
             root = Path(d)
@@ -70,8 +70,8 @@ class ExportTest(unittest.TestCase):
             with ZipFile(folder/(DAY+".zip"),"w") as archive:
                 archive.writestr("conversations.json",json.dumps(chats))
             for _ in range(2):
-                self.assertEqual(claude_web.collect(DAY),1)
-                self.assertEqual(writer.return_value.send.call_args.args[-1][-2:],[0,"ClaudeAutomationOnly"])
+                self.assertEqual(claude_web.collect(DAY),0)
+                self.assertEqual(writer.return_value.send.call_args.args[-1][-2:],[0,None])
             upload.assert_not_called()
 
     def test_gmail_check_reads_no_messages(self):
@@ -109,7 +109,7 @@ class ExportTest(unittest.TestCase):
             browser.download.side_effect = lambda url,p: p.write_bytes(archive_bytes("reply"))
             upload.return_value = dict(n=2)
             result = export.deliver(root,DAY,dict(CFG,automation_permitted=True),Mock(),browser)
-            self.assertEqual(result,2)
+            self.assertEqual(result,(2,0))
             browser.download.assert_called_once_with(LINK+"3",files[2][0])
             browser.request.assert_not_called()
             self.assertEqual(len(json.loads(upload.call_args.args[-1][1])),2)
@@ -201,8 +201,12 @@ class ExportTest(unittest.TestCase):
             self.assertEqual(claude_web.collect(DAY),1)
             self.assertTrue(path.exists())
             for _ in range(2):
-                self.assertEqual(claude_web.collect(DAY),1)
-                self.assertEqual(writer.return_value.send.call_args.args[-1][-2:],[1,"ClaudePartial"])
+                self.assertEqual(claude_web.collect(DAY),0)
+                self.assertEqual(writer.return_value.send.call_args.args[-1][-2:],[1,None])
+            done = path.with_suffix(".done")
+            done.write_text(json.dumps(dict(json.loads(done.read_text()),issues=2)))
+            self.assertEqual(claude_web.collect(DAY),1)
+            self.assertEqual(writer.return_value.send.call_args.args[-1][-2:],[1,"ClaudePartial"])
             self.assertFalse(path.exists())
             self.assertEqual(upload.call_count,2)
             prompt.assert_not_called()

@@ -44,7 +44,10 @@ class ClaudeExportProbe(unittest.TestCase):
         chat["chat_messages"].append(dict(reply,uuid="regenerated"))
         summary,items = review_items([chat],date(2026,12,28),"acct")
         self.assertNotIn("reply_body",items[0])
-        self.assertEqual(summary["archive_issues"],1)
+        self.assertEqual((summary["archive_issues"],summary["missing_replies"]),(0,1))
+        chat["chat_messages"].append(dict(user,uuid="picture",text="",content=[]))
+        summary,items = review_items([chat],date(2026,12,28),"acct")
+        self.assertEqual((summary["archive_issues"],summary["textless_turns"],len(items)),(1,1,1))
 
     def test_enrolled_account_order_and_redaction(self):
         at = "2026-12-28T02:00:00Z"
@@ -59,7 +62,7 @@ class ClaudeExportProbe(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 review_items(chats, day, account)
         summary, items = review_items(chats, day, "acct")
-        self.assertEqual(summary["archive_issues"], 2)
+        self.assertEqual(summary["archive_issues"], 1)
         self.assertEqual([i["message_id"] for i in items], ["a","b"])
         self.assertEqual(items[0]["body"], "one\ntwo")
         self.assertEqual(items[0]["basis"], "excerpt")

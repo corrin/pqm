@@ -11,6 +11,7 @@ declare
   matches integer;
   n integer;
   changed boolean;
+  cov text;
 begin
   if d is null or batch is null or jsonb_array_length(batch)=0 or
      exists (select from jsonb_array_elements(batch) i
@@ -21,7 +22,7 @@ begin
   end if;
   perform public.validate_chat_items(d,batch);
   insert into public.chat_reviews(day,provider,coverage,scope,items)
-    values(d,'chatgpt','partial','Chrome account sync. Human review pending.','[]')
+    values(d,'chatgpt','complete','Chrome account sync.','[]')
     on conflict do nothing;
   select * into strict prior from public.chat_reviews where day=d and provider='chatgpt' for update;
   merged := prior.items;
@@ -52,9 +53,11 @@ begin
   end loop;
   perform public.validate_chat_items(d,merged);
   n := jsonb_array_length(merged);
-  changed := prior.items is distinct from merged;
+  cov := case when exists (select from jsonb_array_elements(merged) i where i->>'basis'<>'conversation')
+    then 'partial' else 'complete' end;
+  changed := (prior.items,prior.coverage) is distinct from (merged,cov);
   if changed then
-    update public.chat_reviews set items=merged,coverage='partial',
+    update public.chat_reviews set items=merged,coverage=cov,
       reviewed_at=case when n=jsonb_array_length(prior.items) then prior.reviewed_at end
       where provider='chatgpt' and day=d;
     insert into public.review_proposals(day,provider,revision,position,ref)
@@ -62,7 +65,7 @@ begin
       from generate_series(jsonb_array_length(prior.items)+1,n) k;
   end if;
   insert into public.chat_review_attempts(day,provider,coverage,item_count,outcome)
-    values(d,'chatgpt',case when changed then 'partial' else prior.coverage end,n,
+    values(d,'chatgpt',cov,n,
            case when changed then 'stored' else 'replay' end);
   return jsonb_array_length(batch);
 end $$;

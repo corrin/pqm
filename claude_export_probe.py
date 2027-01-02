@@ -103,6 +103,7 @@ def review_items(chats, day, account):
     if not account:
         raise PermissionError("Missing Claude account")
     summary, turns = scan_day(chats, day, account=account)
+    summary.update(textless_turns=0, missing_replies=0)
     replies = {}
     projects = {}
     for chat in chats:
@@ -130,11 +131,11 @@ def review_items(chats, day, account):
                 text = "\n".join(parts)
         if not isinstance(text, str) or not text.strip() or len(text) > 1000000:
             summary["archive_issues"] += 1
+            summary["textless_turns"] += 1
             continue
         checked = wording(text)
         if "withheld" in checked:
             checked = {"withheld": "possible_credential"}
-            summary["archive_issues"] += 1
         item = dict(topic=title[:240] or "Claude", source_id=thread, message_id=mid,
                     sent_at=at.isoformat(), basis="excerpt" if message.get("truncated")
                     else "conversation", **checked)
@@ -145,7 +146,7 @@ def review_items(chats, day, account):
             try:
                 item.update(assistant_result(candidates, at))
             except (TypeError, ValueError, KeyError):
-                summary["archive_issues"] += 1
+                summary["missing_replies"] += 1
         items.append(item)
     return summary, items
 

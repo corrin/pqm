@@ -54,8 +54,8 @@ def collect(day, browser=None, report=True):
         writer = Writer(client)
         try:
             if export.is_file():
-                count = deliver(ROOT, day, read(export), writer, browser)
-                error = "ClaudePartial" if count else "ClaudeAutomationOnly"
+                count, issues = deliver(ROOT, day, read(export), writer, browser)
+                error = "ClaudePartial" if issues else None
             else:
                 if not marker.exists():
                     run(day, windows=windows)

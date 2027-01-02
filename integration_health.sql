@@ -52,7 +52,7 @@ with bounds as (
 ), scans as (
  select t.source,t.label,t.until_at checked_at,
  case
-  when t.error in ('ClaudePartial','ClaudeReviewRetained','ClaudeAutomationOnly') then 'partial'
+  when t.error in ('ClaudePartial','ClaudeReviewRetained') then 'partial'
   when t.error is not null then 'failed'
   when t.until_at is null or t.last_success is null then 'missing'
   when t.last_success > now()+interval '5 minutes' then 'failed'
@@ -81,8 +81,7 @@ with bounds as (
   when 'UnverifiedSequence' then 'Messenger message order unverified'
   when 'ChatUnavailable' then 'Messenger chat unavailable'
   when 'NoLiveFeed' then 'live reader inactive'
-  when 'ClaudePartial' then 'partial conversation coverage'
-  when 'ClaudeAutomationOnly' then 'only automated prompts found, coverage unverified'
+  when 'ClaudePartial' then 'some Claude records were unreadable'
   when 'ClaudeReviewRetained' then 'prior review retained'
   when 'ClaudeExportPending' then 'export pending'
   when 'ClaudeSignInRequired' then 'sign-in required'
@@ -99,16 +98,14 @@ with bounds as (
  end reason
  from targets t cross join period p
 ), reviews as (
+ -- The scan reports whether the account was read. A day without messages has no review.
  select v.source,v.label,a.attempted_at,
- case when a.attempted_at is null then 'missing'
-      when a.outcome not in ('stored','replay') or r.day is null then 'failed'
-      when a.coverage is distinct from 'complete' or r.coverage is distinct from 'complete'
-        or exists (select from jsonb_array_elements(r.items) item
-                   where item->>'basis' is distinct from 'conversation' or not (item ? 'body'))
+ case when a.outcome='retained' then 'failed'
+      when exists (select from jsonb_array_elements(r.items) item
+                   where item->>'basis' is distinct from 'conversation' or not (item ?| array['body','withheld']))
       then 'partial' else 'checked' end,
- case when a.attempted_at is null then 'no review received'
-      when a.outcome not in ('stored','replay') or r.day is null then 'latest review not stored'
-      else 'partial conversation coverage' end
+ case when a.outcome='retained' then 'latest review not stored'
+      else 'some messages are excerpts only' end
  from (values ('chatgpt','ChatGPT','chatgpt'),('claude-web','Claude Web','claude')) v(source,label,provider)
  cross join period p left join public.chat_reviews r on r.provider=v.provider and r.day=p.day
  left join lateral (select * from public.chat_review_attempts where provider=v.provider and day=p.day
