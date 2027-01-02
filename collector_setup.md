@@ -60,6 +60,8 @@ Each line has the time, the source, the error type, any HTTP status and the sour
 | `activity.log` | Contacts and reporting after texts and calls |
 | `chrome.log` | Messenger, Claude, ChatGPT and Strava |
 
+On Windows `collector.log` and `foreground.log` are in `~/.chatlog-data`. Claude Code and Codex hooks write failures to `errors.log` there.
+
 ## Running with nobody at the Mac
 
 The Mac signs in by itself after a restart, which also opens the login Keychain if its password matches the Mac's. `mac_unattended.sh` turns off the screen lock, installs a midnight restart and stops the Keychain locking itself. Run `prepare` and, after the restart it does, `finish`. Both work over SSH. The restart stays inactive until `~/.pqm-activity/restart-nightly` exists. Anyone at the Mac can use its accounts once this is done.

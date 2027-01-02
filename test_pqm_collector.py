@@ -40,6 +40,19 @@ class FailureLog(unittest.TestCase):
         self.assertRegex(out.getvalue(),r" chatgpt-web TypeError TypeError worker.js:12 < worker.js:101\n$")
 
 
+    def test_output_without_a_console_reaches_a_log(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder)/"sample.py"
+            script.write_text("import sys\nsys.stdout = sys.stderr = None\nimport pqm_runtime\n"
+                "try: 1/0\nexcept ZeroDivisionError as exc: pqm_runtime.log_failure('chrome',exc)\nraise KeyError('later')\n")
+            data = Path(folder)/"data"
+            env = dict(os.environ,PQM_DATA_DIR=str(data),PYTHONPATH=str(Path(service.__file__).parent))
+            subprocess.run([sys.executable,str(script)],env=env,timeout=20)
+            log = (data/"sample.log").read_text()
+        self.assertIn("chrome ZeroDivisionError sample.py:4",log)
+        self.assertIn("KeyError",log)
+
+
 class RunNow(unittest.TestCase):
     def test_signal_repeats_finished_jobs_within_the_same_hour(self):
         started = []
