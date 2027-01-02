@@ -18,12 +18,13 @@ $$;
 revoke all on function collector.claude_delivery(date,timestamptz) from public;
 grant execute on function collector.claude_delivery(date,timestamptz) to chat_writer;
 
--- Account exports supply user turns. Only the reviewer can assess tasks and certify coverage.
+-- Coverage is complete when every record of the day in the account export was readable.
 create or replace function collector.claude_export(d date, a jsonb, issues integer)
 returns integer language plpgsql security definer set search_path=pg_catalog as $$
 declare
   prior public.chat_reviews;
   note text;
+  cov text := case when issues=0 then 'complete' else 'partial' end;
   stamp timestamptz;
   old_item jsonb;
   incoming jsonb;
@@ -37,9 +38,9 @@ begin
             or t->>'basis' not in ('conversation','excerpt'))
   then raise exception 'Invalid Claude export'; end if;
   perform public.validate_chat_items(d,a);
-  note := 'Claude export. Project and Duet coverage unverified. Tasks pending morning review. Issues ' || issues;
+  note := 'Claude export. Issues ' || issues;
   select * into prior from public.chat_reviews where day=d and provider='claude' for update;
-  if found and prior.coverage='complete' then return null; end if;
+  if found and prior.coverage='complete' and prior.scope not like 'Claude export.%' then return null; end if;
   if prior.items <> '[]' and (prior.reviewed_at is not null or prior.scope not like 'Claude export.%') then
     -- Review evidence IDs contain the revision and position. Only fill missing facts
     -- on a one-to-one match, keeping both stable and preserving human classifications.
@@ -58,14 +59,14 @@ begin
       enriched := enriched || jsonb_build_array(old_item || (incoming - 'topic' - 'basis'));
     end loop;
     perform public.validate_chat_items(d,enriched);
-    update public.chat_reviews set items=enriched
-      where day=d and provider='claude' and items is distinct from enriched;
+    update public.chat_reviews set items=enriched,coverage=cov
+      where day=d and provider='claude' and (items,coverage) is distinct from (enriched,cov);
     insert into public.chat_review_attempts(day,provider,coverage,item_count,outcome)
-      values(d,'claude','partial',jsonb_array_length(a),
+      values(d,'claude',cov,jsonb_array_length(a),
              case when prior.items=enriched then 'replay' else 'stored' end);
     return jsonb_array_length(a);
   end if;
-  stamp := public.submit_chat_review(d,'claude','partial',note,a);
+  stamp := public.submit_chat_review(d,'claude',cov,note,a);
   return (select jsonb_array_length(items) from public.chat_reviews
           where day=d and provider='claude' and submitted_at=stamp and items=a and scope=note);
 end $$;

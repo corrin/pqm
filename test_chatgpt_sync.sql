@@ -20,6 +20,7 @@ begin
       raise exception 'Wrong evidence';
     end if;
     perform collector.chatgpt_batch(d,'[{"topic":"second","source_id":"other","message_id":"another","sent_at":"1900-01-02T03:00:00Z","body":"question","basis":"conversation"}]');
+    if (select coverage from public.chat_reviews where day=d)<>'complete' then raise exception 'Full turns reported partial'; end if;
     if (select count(*) from public.current_proposals where day=d)<>2 then raise exception 'Missing proposal'; end if;
     raise sqlstate 'ZX001';
   exception when sqlstate 'ZX001' then null;

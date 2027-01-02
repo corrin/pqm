@@ -225,6 +225,7 @@ def fetch(day, cfg, pending, archive, browser):
 
 
 def deliver(root, day, cfg, writer, browser=None):
+    """Return the stored turns and the number of records that could not be read."""
     target = date.fromisoformat(day)
     if not isinstance(cfg.get("account_uuid"), str) or not cfg["account_uuid"].strip():
         raise ExportError("ClaudeAccountRequired")
@@ -238,7 +239,7 @@ def deliver(root, day, cfg, writer, browser=None):
         if receipt["account"] != cfg["account_uuid"]:
             raise ExportError("ClaudeRequestMismatch")
         cleanup(archive)
-        return receipt["count"]
+        return receipt["count"], receipt.get("issues",1)
     if not archive.exists() or any(not part.exists() for part,_ in parts(archive)):
         fetch(target, cfg, pending, archive, browser)
     chats = []
@@ -250,11 +251,12 @@ def deliver(root, day, cfg, writer, browser=None):
             raise ExportError("ClaudeInvalidArchive")
         chats.extend(batch)
     summary, items = review_items(chats, target, cfg["account_uuid"])
+    print(day, "export", *(f"{k}={summary[k]}" for k in ("archive_issues","textless_turns","missing_replies")), flush=True)
     if not items:
         if summary["scheduled_turns"] and not summary["candidate_turns"] and not summary["archive_issues"]:
-            save_private(done, dict(account=cfg["account_uuid"], count=0))
+            save_private(done, dict(account=cfg["account_uuid"], count=0, issues=0))
             cleanup(archive)
-            return 0
+            return 0, 0
         raise ExportError("ClaudeNoVerifiedTurns")
     result = neon_row(writer.client, writer.key,
         "select collector.claude_export($1::date,$2::jsonb,$3::integer) as n",
@@ -262,10 +264,11 @@ def deliver(root, day, cfg, writer, browser=None):
     if result["n"] is None or int(result["n"]) != len(items):
         raise ExportError("ClaudeReviewRetained")
     temp = done.with_suffix(".tmp")
-    temp.write_text(json.dumps(dict(account=cfg["account_uuid"], count=len(items))))
+    temp.write_text(json.dumps(dict(account=cfg["account_uuid"], count=len(items),
+                                    issues=summary["archive_issues"])))
     os.replace(temp, done)
     cleanup(archive)
-    return len(items)
+    return len(items), summary["archive_issues"]
 
 
 def cleanup(archive):
