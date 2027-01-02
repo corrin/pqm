@@ -10,7 +10,8 @@ begin
   if not exists (
       select from public.chat_review_attempts where day=d and outcome='replay' and coverage='complete')
   then raise exception 'Missing complete replay'; end if;
-  if collector.claude_export(d,a,1) is distinct from 1 or not exists (
+  if collector.claude_export(d,a,1) is distinct from 1 then raise exception 'Partial export refused'; end if;
+  if not exists (
       select from public.chat_reviews where day=d and provider='claude' and coverage='partial')
   then raise exception 'Unreadable record hidden'; end if;
   if collector.claude_export(d,replace(a::text,'"msg"','"other"')::jsonb,0) is not null
