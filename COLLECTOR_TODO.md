@@ -16,11 +16,11 @@ For every source, compare a known phone event and a known desktop event where su
 
 ## Work in order
 
-The goal is that new activity from every source arrives by itself, hourly or faster, on a Mac nobody touches. A source is done when a known phone message or activity arrives exactly once, it catches up after a restart and a network cut, and it stays green for a week. Never drop a source to turn the list green. This is the only list of open collector work. Tick an item when its check passes.
+The goal is that new activity from every source arrives by itself, hourly or faster, on a Mac nobody touches. A source is done when a known phone message or activity arrives exactly once, it catches up after a restart and a network cut, and it stays green through repeated triggered runs. [Trigger every test](AGENTS.md#test-by-triggering-timers-never-by-waiting). Never drop a source to turn the list green. This is the only list of open collector work. Tick an item when its check passes.
 
 ### Keep what works running
 
-- [ ] 1. **Neon allowance.** The free plan stops the database at 100 CU-hours a month, and each write keeps it awake for five minutes. On 2 January the month's rate would have used it up around 21 January. Jobs on the Mac share two upload times an hour and retry less often. Measure compute for a full day and confirm the month fits.
+- [ ] 1. **Neon allowance.** The free plan stops the database at 100 CU-hours a month, and each write keeps it awake for five minutes. On 2 January the month's rate would have used it up around 21 January. Jobs on the Mac share two upload times an hour and retry less often. Trigger one full set of runs, measure the compute it uses and multiply by the runs in a month.
 - [x] 2. **WeChat About window.** On 2 January the collector closed it and kept the chats open.
 - [ ] 3. **Strava.** Chrome on the Mac is signed out. The account owner signs in once. Then run it on demand, confirm a delivery and confirm the login survives a restart.
 - [ ] 4. **Claude Web.** The [hourly reader](collector_setup.md#claude-account-sync) works, and its Chrome timer started it on 2 January. Confirm a phone-only send, a Project chat, a Duet chat and a changed old chat arrive.
@@ -35,9 +35,9 @@ The goal is that new activity from every source arrives by itself, hourly or fas
 ### Prove it unattended
 
 - [ ] 9. **WhatsApp.** Checks succeed but have found no messages. Prove it with a phone message.
-- [ ] 10. **Restart.** On 2 January the Mac restarted with nobody touching it. It signed in, opened the Keychain and reopened the apps, and every source reported within two minutes with its earlier result. The midnight restart is on. Confirm the first one, which uses `shutdown` instead of a normal restart.
-- [ ] 11. **Network cut.** Disconnect for an hour. Every source must catch up with no gaps or repeats.
-- [ ] 12. **One week.** Every source stays green. Then finish the setup guide.
+- [ ] 10. **Restart.** On 2 January the Mac restarted with nobody touching it. It signed in, opened the Keychain and reopened the apps, and every source reported within two minutes with its earlier result. The midnight restart is on. Trigger it and confirm the same, because it uses `shutdown` instead of a normal restart. Its trigger needs the Mac password, so first add one that works over SSH.
+- [ ] 11. **Network cut.** Disconnect, trigger every source so each one fails, reconnect and trigger them again. Every source must catch up with no gaps or repeats.
+- [ ] 12. **Repeated runs.** Trigger every source and the restart several times in a row. Every source stays green with no gaps or repeats. Then finish the setup guide.
 - [ ] 13. **Claude Code and Codex.** Confirm capture in Windows and WSL on the main PC, then add the other computers.
 
 ### Smaller open checks
