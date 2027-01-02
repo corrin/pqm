@@ -56,6 +56,7 @@ async function collect(api,tabId,signal,audit=false) {
   const plan=await api.runtime.sendNativeMessage(host,{kind:'plan',snapshot,audit});
   if (plan.failed) return plan;
   const captures={};
+  let leftRead=0;
   for (const [index,job] of plan.jobs.entries()) {
     signal.throwIfAborted();
     if (index) {
@@ -63,28 +64,37 @@ async function collect(api,tabId,signal,audit=false) {
       await ready(api,tabId);
       await pause(3000);
     }
-    const selected=await run(selectReadChat,job.peer);
+    const selected=await run(openChat,job.peer);
     if (selected.state!=='Opened') {
       captures[job.chat]=selected;
       continue;
     }
-    await pause(3500);
-    let thread=await run(renderedThread,selected.path);
-    for (let i=0;i<4 && thread.state==='Captured' && thread.messages.length<job.need;i++) {
-      const status=await run(earlierMessages);
-      if (status.state==='ConversationChanged') break;
-      await pause(750);
-      const page=await run(renderedThread,selected.path);
-      if (page.state!=='Captured' || !thread.messages.length) break;
-      const key=JSON.stringify(thread.messages[0]);
-      const pos=page.messages.findIndex(msg=>JSON.stringify(msg)===key);
-      if (pos<=0 || page.messages.filter(msg=>JSON.stringify(msg)===key).length!==1) break;
-      thread.messages.unshift(...page.messages.slice(0,pos));
+    try {
+      await pause(3500);
+      const thread=await run(renderedThread,selected.path);
+      for (let i=0;i<4 && thread.state==='Captured' && thread.messages.length<job.need;i++) {
+        const status=await run(earlierMessages);
+        if (status.state==='ConversationChanged') break;
+        await pause(750);
+        const page=await run(renderedThread,selected.path);
+        if (page.state!=='Captured' || !thread.messages.length) break;
+        const key=JSON.stringify(thread.messages[0]);
+        const pos=page.messages.findIndex(msg=>JSON.stringify(msg)===key);
+        if (pos<=0 || page.messages.filter(msg=>JSON.stringify(msg)===key).length!==1) break;
+        thread.messages.unshift(...page.messages.slice(0,pos));
+      }
+      captures[job.chat]=thread;
+    } finally {
+      if (selected.unread) {
+        await api.tabs.update(tabId,{url:home});
+        await ready(api,tabId);
+        await pause(3000);
+        if ((await run(markUnread,selected.path)).state!=='MarkedUnread') leftRead++;
+      }
     }
-    captures[job.chat]=thread;
   }
   signal.throwIfAborted();
-  return api.runtime.sendNativeMessage(host,{kind:'finish',snapshot,captures,audit});
+  return api.runtime.sendNativeMessage(host,{kind:'finish',snapshot,captures,audit,leftRead});
 }
 
 async function sync(api) {
@@ -98,7 +108,7 @@ async function sync(api) {
     await api.action.setBadgeText({text:result.error?'!':''});
   }
   try {
-    await withWindow(api,'messenger',home,id=>collect(api,id,controller.signal),{timeout:150000,save});
+    await withWindow(api,'messenger',home,id=>collect(api,id,controller.signal),{timeout:300000,save});
   } catch (e) {
     controller.abort();
     const reason=/^[A-Za-z]{1,40}$/.test(e.message)?e.message:'BrowserFailure';
