@@ -24,7 +24,11 @@ Everything must survive a restart and run without anyone at the Mac. A step that
 
 When something fails, the log must already say what failed, where and when. Record each caught exception with `log_failure` in `pqm_runtime.py`. It logs the type, HTTP status and source lines, and leaves out the message because that can hold private text. Never swallow an error or reduce it to a bare failure. Show a source that found nothing differently from one that failed.
 
-Every scheduled job needs a way to run immediately for testing, through the same code and trigger as its schedule. Test with it instead of waiting for the next slot. The routes are in [Run any schedule now](collector_setup.md#run-any-schedule-now).
+## Test by triggering timers, never by waiting
+
+Do all testing by triggering the timer yourself. Never wait an hour, a day or a night for a schedule to fire, and never leave a check for the next scheduled run. This covers restarts, logins that must last, recovery and repeated runs: trigger them back to back.
+
+Every scheduled job needs a trigger that runs the same code as its schedule. The triggers are in [Run any schedule now](collector_setup.md#run-any-schedule-now). If one is missing or cannot be used, build it first.
 
 ## Access
 
