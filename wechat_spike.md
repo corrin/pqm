@@ -9,6 +9,7 @@
 * **Time.** Rows without an identifier are time labels such as `19:41`, `Tuesday 19:03` or `2026-12-24 18:29`. A message gets the time of the label above it, so it can be a few minutes early. Milliseconds keep the order.
 * **Sender and direction.** The sender's picture is 36 points in from the row's edge and 28 below its top. Yours is on the right and everyone else's on the left. Clicking it opens a card whose `head_view_` button holds the display name. Checked on 17 messages in seven chats.
 * **Never double-click a picture.** WeChat sends that person a "pat".
+* **Closing.** Clicking the open chat's row closes it. The reader closes each chat, because WeChat marks messages in an open chat as read when they arrive.
 * **Identity.** WeChat gives no message ID. The chat, time label, text and position among identical texts under that label make one.
 * **Unread.** The chat's right-click menu offers Mark as Read only while it is unread.
 * **Limits.** Renaming a chat makes it look new. Display names are not verified contacts. Pictures and files appear only as WeChat describes them.

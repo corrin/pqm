@@ -19,18 +19,25 @@ class Screen:
     """A chat window four rows high. Older rows load above when the top is reached."""
     def __init__(self, chats, unread=(), load=100):
         self.data, self.unread, self.load = chats, set(unread), load
-        self.clicks, self.marked = [], []
+        self.clicks, self.marked, self.showing = [], [], None
 
     def chats(self, stop):
         return [(name,title) for name,(title,_) in self.data.items()]
 
     def open(self, chat):
+        assert self.showing is None
+        self.showing = chat
         self.rows = self.data[chat][1]
         self.first = max(0,len(self.rows)-self.load)
         self.end = len(self.rows)
         return chat in self.unread
 
+    def close(self, chat):
+        assert self.showing == chat
+        self.showing = None
+
     def mark_unread(self, chat):
+        assert self.showing is None
         self.marked.append(chat)
 
     def page(self):
