@@ -45,6 +45,7 @@ Every schedule can be run on demand through the code its timer uses. Check the r
 | Everything on the Mac | `launchctl kill SIGUSR1 gui/$(id -u)/local.pqm.collector`. Within 15 seconds it checks the apps and starts activity, imports and collector. Chrome's own timers for Messenger, Claude, ChatGPT and Strava then fire 30 seconds later. `service.log` shows `run now`. |
 | Windows collector | `Start-ScheduledTask "PQM collector"` |
 | Midnight restart | `sudo launchctl kickstart system/local.nightly-restart`. It restarts the Mac only if `~/.pqm-activity/restart-nightly` exists. |
+| Codex and Claude Code messages the hooks missed | `python ~/.chatlog/chatlog.py catch-up`, in Windows and in WSL |
 | Claude cloud tasks | Run the task through the scheduled-task tool or its page on claude.ai |
 
 A new schedule needs its row here before it is merged.

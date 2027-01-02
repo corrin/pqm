@@ -3,6 +3,7 @@
 
     python chatlog.py install     ask for the key, add the hooks, send what the logs on this machine already hold
     python chatlog.py status      what's set up, what's waiting, and whether Neon answers
+    python chatlog.py catch-up    send messages from the last two days that the hooks missed
     python chatlog.py uninstall   take the hooks out again
     python chatlog.py enable-outcomes    also capture final replies from Stop hooks
     python chatlog.py disable-outcomes   remove the Stop hooks
@@ -15,6 +16,9 @@ The hook appends one line to a file and returns at once. The first line starts a
 waits WAIT seconds and sends everything collected in one go, so Neon isn't woken for every message. If the
 machine is offline the lines stay on disk and go with the next send. A hook must never get in his way: only
 the daily brief prints anything, and any failure goes to ~/.chatlog-data/errors.log.
+
+Codex and Claude Code stop a hook that takes over 10 seconds, which happens on a busy machine, and its message
+is never written down. So once an hour the sender also reads the last two days of logs. Neon skips what it has.
 """
 from __future__ import annotations
 
@@ -194,6 +198,25 @@ def send_later():
     finally:
         LOCK.unlink(missing_ok=True)  # before the flush, so a message sent meanwhile starts its own sender
     flush()
+    done = DATA / "caught-up"
+    if not done.exists() or time.time() - done.stat().st_mtime > 3600:
+        catch_up()
+        done.touch()
+
+
+def catch_up() -> int:
+    now = datetime.now(timezone.utc)
+    since = max(now - timedelta(days=2), datetime.fromisoformat(config()["installed"]))
+    # The hook's own copy of a newer message may still be waiting to go.
+    if added := send(logged(since, now - timedelta(minutes=10))):
+        note(f"{added} messages the hooks missed were recovered from the logs\n")
+    return added
+
+
+def note(text):
+    log = DATA / "errors.log"
+    old = log.read_text(encoding="utf-8")[-20000:] if log.exists() else ""
+    log.write_text(f"{old}{datetime.now():%F %T}\n{text}", encoding="utf-8")
 
 
 # ---------------------------------------------------------------- set-up
@@ -277,13 +300,16 @@ def computer_name() -> str:
     return name + "-wsl" if "microsoft" in platform.release().lower() else name
 
 
-def backfill(before: datetime) -> int:
+def logged(since: datetime, before: datetime) -> list[dict]:
     from ai_time import collect
     include_text = config().get("prompt_text", True)
-    rows = [{"tool": tool, "session": s, "folder": folder, "at": t.isoformat(), "origin": "log", "chars": len(text),
+    return [{"tool": tool, "session": s, "folder": folder, "at": t.isoformat(), "origin": "log", "chars": len(text),
              **(wording(text) if include_text else {})}
-            for t, tool, s, folder, text in collect([HOME], datetime.fromisoformat("2026-12-15T00:00:00+13:00")) if t < before]
-    return send(rows)
+            for t, tool, s, folder, text in collect([HOME], since) if t < before]
+
+
+def backfill(before: datetime) -> int:
+    return send(logged(datetime.fromisoformat("2026-12-15T00:00:00+13:00"), before))
 
 
 def reply_history(before):
@@ -367,13 +393,12 @@ def main():
             hook(sys.argv[2]) if cmd == "hook" else send_later()
         except Exception:
             try:
-                log = DATA / "errors.log"
-                old = log.read_text(encoding="utf-8")[-20000:] if log.exists() else ""
-                log.write_text(f"{old}{datetime.now():%F %T}\n{traceback.format_exc()}", encoding="utf-8")
+                note(traceback.format_exc())
             except OSError:
                 pass
         return
     commands = {"install": install, "status": status, "uninstall": uninstall,
+                "catch-up": lambda: print(f"{catch_up()} missed messages added."),
                 "preview-outcomes": backfill_outcomes, "backfill-outcomes": lambda: backfill_outcomes(True),
                 "enable-outcomes": lambda: set_outcomes(True), "disable-outcomes": lambda: set_outcomes(False),
                 "enable-brief": lambda: set_brief(True), "disable-brief": lambda: set_brief(False)}
