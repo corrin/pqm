@@ -1,9 +1,9 @@
 # Can PQM recover a day of Claude web activity?
 
-Use an account export to measure what the morning review misses. For unattended
-collection, first establish whether the relevant workspace has Enterprise
-Compliance access. I found no documented personal equivalent that delivers
-all saved messages by 06:00. Keep the Claude Web checklist item open.
+Collection is to move to an hourly reader in the signed-in Chrome, as ChatGPT
+has. [Extracts are not a collection method](AGENTS.md#collect-forward-not-from-extracts).
+The export below runs until that reader replaces it. Anthropic documents no
+personal API for saved chats.
 
 ## Why the receipt can be partial
 
