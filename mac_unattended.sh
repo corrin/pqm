@@ -48,8 +48,10 @@ finish)
   fi
   # A remote login has its own locked view of the Keychain. The desktop session has the open one.
   job=local.keychain-stay-open
-  out=$(mktemp)
-  plist=$(mktemp)
+  work=$(mktemp -d)
+  out=$work/out
+  # launchctl refuses a file without this extension.
+  plist=$work/$job.plist
   plutil -create xml1 "$plist"
   plutil -insert Label -string "$job" "$plist"
   plutil -insert RunAtLoad -bool true "$plist"
@@ -60,7 +62,7 @@ finish)
   launchctl bootout "gui/$(id -u)/$job" 2>/dev/null || true
   cat "$out"
   grep -q "no-timeout" "$out" && ! grep -q "lock-on-sleep" "$out"
-  rm "$out" "$plist"
+  rm -r "$work"
   ;;
 *)
   sed -n '2,5s/^# //p' "$0"; exit 2
