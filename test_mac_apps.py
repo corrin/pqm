@@ -33,7 +33,7 @@ class MacApps(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def test_opens_only_closed_apps(self):
-        self.open.add("Google Chrome")
+        self.open.update(("Google Chrome","WeChat"))
         with patch.object(mac_apps,"on_screen",return_value=True):
             mac_apps.keep_open()
             mac_apps.keep_open()
