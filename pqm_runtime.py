@@ -78,3 +78,9 @@ def save_private(path, value):
             temp.replace(path)
         finally:
             temp.unlink(missing_ok=True)
+
+
+if sys.stderr is None:
+    # pythonw has no console, so Windows would discard all output, tracebacks included.
+    private_dir(ROOT)
+    sys.stdout = sys.stderr = (ROOT/(Path(sys.argv[0]).stem+".log")).open("a",encoding="utf8",buffering=1)
