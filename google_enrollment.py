@@ -12,12 +12,12 @@ from urllib.parse import parse_qs, urlsplit
 from dotenv import dotenv_values
 from google_auth_oauthlib.flow import Flow
 
-from google_people import PROJECT_NUMBER, SCOPES
+from google_people import PROJECT_NUMBER
 
 CALLBACK = 'https://underway-lakeland.ngrok.io/api/oauth/google/callback'
 
 
-def web_flow(path):
+def web_flow(path, scopes):
     env = dotenv_values(path, interpolate=False)
     client_id = env['GOOGLE_CLIENT_ID']
     if (not client_id.startswith(PROJECT_NUMBER+'-') or not client_id.endswith('.apps.googleusercontent.com')
@@ -26,7 +26,7 @@ def web_flow(path):
     config = dict(client_id=client_id, client_secret=env['GOOGLE_CLIENT_SECRET'],
                   auth_uri='https://accounts.google.com/o/oauth2/auth',
                   token_uri='https://oauth2.googleapis.com/token')
-    return Flow.from_client_config({'web':config}, SCOPES, redirect_uri=CALLBACK,
+    return Flow.from_client_config({'web':config}, scopes, redirect_uri=CALLBACK,
                                    autogenerate_code_verifier=True)
 
 
@@ -88,12 +88,12 @@ def chrome():
     return webbrowser.BackgroundBrowser('google-chrome')
 
 
-def authorize(account):
+def authorize(account, scopes):
     import json
     import queue
     import threading
 
-    flow = web_flow(os.environ['UNDERWAY_ENV'])
+    flow = web_flow(os.environ['UNDERWAY_ENV'],scopes)
     url,state = flow.authorization_url(access_type='offline',prompt='consent',login_hint=account,
                                        state=secrets.token_urlsafe(32))
     with HTTPServer(('127.0.0.1',0),Callback) as server:

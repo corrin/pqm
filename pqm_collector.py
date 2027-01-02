@@ -190,6 +190,9 @@ def main():
     if args in (['--contacts-authorize'], ['--contacts-preview'], ['--contacts-sync']):
         from mac_contacts import google_contacts
         return google_contacts(args[0])
+    if len(args)==2 and args[0]=='--gmail-authorize':
+        import gmail
+        return gmail.authorize(args[1])
     if not MAC and args and args[0] in ("--permissions","--send","--backfill","--only"):
         raise SystemExit("This source requires macOS")
     if not args or args==["--serve"]:

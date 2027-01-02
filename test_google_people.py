@@ -104,6 +104,27 @@ class GooglePeople(unittest.TestCase):
             renew.assert_called_once()
             consent.assert_not_called()
 
+    def test_an_extra_mailbox_has_its_own_grant_and_only_mail_access(self):
+        from google.oauth2.credentials import Credentials
+        primary = self.root/'google-token.json'
+        save_private(primary,dict(refresh_token='existing'))
+        original = primary.read_bytes()
+        creds = Credentials('candidate',client_id=gp.PROJECT_NUMBER+'-test',refresh_token='extra',scopes=gp.MAIL_SCOPES)
+        seen = []
+        def api(request):
+            seen.append(request.url.path)
+            return httpx.Response(200,json=dict(email='extra@example.com',email_verified=True))
+        real = httpx.Client
+        with patch('google_enrollment.authorize',return_value=creds) as enroll, patch.object(gp,'renew',return_value=None), \
+             patch.object(gp.httpx,'Client',side_effect=lambda **k: real(transport=httpx.MockTransport(api))):
+            with gp.connect('extra@example.com',authorize=True,mail_only=True):
+                pass
+        enroll.assert_called_once_with('extra@example.com',gp.MAIL_SCOPES)
+        self.assertEqual(seen,['/v1/userinfo','/gmail/v1/users/me/profile'])
+        self.assertEqual(primary.read_bytes(),original)
+        saved = json.loads((self.root/'google-token-extra@example.com.json').read_text())
+        self.assertEqual(saved['refresh_token'],'extra')
+
     def test_missing_grant_does_not_prompt(self):
         with patch('google_auth_oauthlib.flow.Flow.authorization_url') as consent:
             with self.assertRaises(gp.GoogleEnrollmentRequired):
@@ -149,7 +170,7 @@ class GooglePeople(unittest.TestCase):
         settings = ('GOOGLE_CLIENT_ID='+gp.PROJECT_NUMBER+'-test.apps.googleusercontent.com\n'
                     'GOOGLE_CLIENT_SECRET=test\nGOOGLE_REDIRECT_URI='+CALLBACK)
         env.write_text(settings)
-        flow = web_flow(env)
+        flow = web_flow(env,gp.SCOPES)
         url, state = flow.authorization_url(access_type='offline')
         params = parse_qs(urlsplit(url).query)
         self.assertEqual(params['redirect_uri'], [CALLBACK])
@@ -159,7 +180,7 @@ class GooglePeople(unittest.TestCase):
         for invalid in (settings.replace(gp.PROJECT_NUMBER,'123'),settings+'/unexpected'):
             env.write_text(invalid)
             with self.assertRaisesRegex(ValueError,'UnderwayClientMismatch'):
-                web_flow(env)
+                web_flow(env,gp.SCOPES)
 
     def test_chrome_does_not_block_callback_on_cold_start(self):
         import google_enrollment as enrollment

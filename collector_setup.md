@@ -221,9 +221,9 @@ Messages or Calls handle. WeChat and Signal require verified identifiers.
 
 ## Gmail
 
-Set `"gmail": true` in private `collector.json` once [Google Contacts](#google-contacts) is enrolled. The same grant includes read-only Gmail. The hourly collector job lists mail since its last run plus 48 hours, then reads the headers and snippet of messages it hasn't stored. Drafts, spam and trash are left out. The first run reads everything since 15 December, which takes about six minutes. Progress is in `gmail-sync.json`. Delete that file to read everything again. Stored messages are never duplicated.
+Set `"gmail"` in private `collector.json` to a list of addresses. The first uses the [Google Contacts](#google-contacts) grant, which includes read-only Gmail. The hourly collector job lists mail since its last run plus 48 hours, then reads the headers and snippet of messages it hasn't stored. Drafts, spam and trash are left out. The first run reads everything since 15 December, which takes about six minutes. Progress is in `gmail-sync.json`, or `gmail-sync-ADDRESS.json` for an extra mailbox. Delete that file to read everything again. Stored messages are never duplicated.
 
-One Google account is supported. Another mailbox still needs the daily task in `mail_collection.md`.
+Each further address needs its own grant, limited to reading mail. Prepare the enrollment computer as for Google Contacts, run `python pqm_collector.py --gmail-authorize ADDRESS`, then move `google-token-ADDRESS.json` to the monitor in the same way. A mailbox not on the list needs the daily task in `mail_collection.md`. If any mailbox fails, Gmail shows as failed and the others still sync.
 
 ## Signal
 

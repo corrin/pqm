@@ -1,4 +1,4 @@
-"""Collect new Gmail message headers and snippets through the enrolled Google account."""
+"""Collect new Gmail message headers and snippets from each enrolled Google account."""
 import html
 import json
 from datetime import UTC, datetime, timedelta
@@ -7,10 +7,9 @@ from email.utils import getaddresses
 from collector import START
 from google_people import connect
 from mail_import import upload
-from pqm_runtime import ROOT, private_text, save_private
+from pqm_runtime import ROOT, log_failure, private_text, save_private
 
 API = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
-STATE = ROOT/"gmail-sync.json"
 # Late arrivals and messages moved out of spam still appear when this much is listed again.
 OVERLAP = timedelta(hours=48)
 
@@ -49,9 +48,9 @@ def message(client, account, key):
                 snippet=html.unescape(item.get("snippet","")))
 
 
-def sync(client, end, store=upload):
+def sync(client, end, path, store=upload):
     account = account_id(client)
-    state = json.loads(private_text(STATE)) if STATE.exists() else dict(account=account,through=None,seen=[])
+    state = json.loads(private_text(path)) if path.exists() else dict(account=account,through=None,seen=[])
     if state["account"] != account:
         raise PermissionError("WrongAccount")
     start = max(START,datetime.fromisoformat(state["through"])-OVERLAP) if state["through"] else START
@@ -59,18 +58,30 @@ def sync(client, end, store=upload):
     seen = set(state["seen"])
     rows = [message(client,account,key) for key in found if key not in seen]
     store(rows)
-    save_private(STATE,dict(account=account,through=end.isoformat(),seen=found))
+    save_private(path,dict(account=account,through=end.isoformat(),seen=found))
     return start, len(rows)
 
 
-def collect(writer, account, end):
-    error, start, count = None, START, 0
-    try:
-        with connect(account) as people:
-            start, count = sync(people.client,end)
-    except Exception as exc:
-        error = type(exc).__name__
-        raise
-    finally:
-        print("Gmail",count,error or "ok",flush=True)
-        writer.send("gmail","Gmail","scan",[start.isoformat(),end.isoformat(),count,error])
+def collect(writer, accounts, end):
+    """The first account uses the Google Contacts grant. One report covers them all, so one failure shows as Gmail failing."""
+    starts, total, errors = [], 0, []
+    for number, account in enumerate(accounts,1):
+        extra = number > 1
+        path = ROOT/(f"gmail-sync-{account}.json" if extra else "gmail-sync.json")
+        try:
+            with connect(account,mail_only=extra) as people:
+                start, count = sync(people.client,end,path)
+            starts.append(start)
+            total += count
+            print("Gmail mailbox",number,count,"ok",flush=True)
+        except Exception as exc:
+            errors.append(log_failure(f"gmail mailbox {number}",exc))
+    writer.send("gmail","Gmail","scan",[min(starts,default=START).isoformat(),end.isoformat(),total,errors[0] if errors else None])
+    if errors:
+        raise RuntimeError("Gmail mailbox failed")
+
+
+def authorize(account):
+    """Ask Google in Chrome for read-only mail access to one extra mailbox."""
+    with connect(account,authorize=True,mail_only=True):
+        print("Saved",flush=True)
