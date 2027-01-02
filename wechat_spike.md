@@ -1,5 +1,18 @@
 # Personal WeChat on the Office MacBook
 
+## Reader design, 2 January 2027
+
+PQM can build a live reader from these checks, which ran over SSH on the unlocked Mac:
+
+* **Changed chats.** Each `session_list` row's `AXTitle` holds the chat name, latest message and its time. After scrolling the list to the top, a changed row means a changed chat. No chat needs opening to find out. A message from that evening had arrived by itself.
+* **Text and time.** Each `chat_bubble_item_view` in `chat_message_list` holds one whole message in `AXTitle`. Rows without an identifier are time separators, so a message between two of them has only an approximate minute. The separate Chat History window gives the exact minute.
+* **Sender.** Click 36 points in from the left edge and 28 points below the top of a message. The profile card's `head_view_` button holds the sender's display name. Escape closes the card. It named the sender of three out of three incoming messages. The same click on the right side opened nothing.
+* **Direction, unproven.** An outgoing message should open the card from the right side instead. Test it with a message sent from the phone. `messages.sent_received` requires a direction, so store nothing until this passes.
+* **Identity.** Use the chat, minute, text and its position among identical messages in that minute. WeChat gives no message ID.
+* **Screen.** Apps hide their windows while the screen is locked. PQM keeps it unlocked.
+
+Screen capture would also show direction, but PQM has no permission for it. The sections below are earlier findings. Where they call the sender unreadable or the picture click unsuitable for a scheduled job, this section replaces them.
+
 ## 31 December 2026, WeChat 4.2.1
 
 **Decision** — Keep the scheduled check diagnostic. Do not infer an empty
