@@ -24,7 +24,7 @@ Everything must survive a restart and run without anyone at the Mac. A step that
 
 PQM Collector and every child process run as the user and access the user's own data through their normal accounts, profiles and logins. This applies to every integration, including Codex, Claude, Messenger and Strava. Never create or use isolated accounts, browser profiles, copied sessions or fallback logins. Open ordinary windows as needed and close the windows you create.
 
-Use the user's ordinary Chrome windows for browser access. Do not use Keychain for PQM Collector or its children.
+Use the user's ordinary Chrome windows for browser access. PQM Collector and its children never read from or write to Keychain. They may ask macOS whether it is unlocked, because Chrome must not start while it is locked.
 
 PQM and Underway share Google Cloud project `underway-489907`. Use that project for Contacts, Gmail and Calendar. Verify its project number against the enrolled client before making changes. Never provision a project per collector or per integration.
 
