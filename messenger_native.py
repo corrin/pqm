@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from collector import ROOT, Writer, chrome_root
+from messenger_inbox import choose, discover
 from messenger_sync import STATE, START_MS, deliver, digest, event, require
 from pqm_runtime import private_text, save_private
 
@@ -96,20 +97,21 @@ def align(state, job, visible):
     if len(visible)<len(segment) or len(set(ms for _,ms in segment))!=len(segment):
         return []
     peer = job['peer']
+    group = state['chats'][job['chat']].get('group')
     events = []
     for (mid,ms),item in zip(segment,visible[-len(segment):],strict=True):
         stamp = datetime.fromtimestamp(ms/1000,NZ).strftime('%H:%M')
         author,text = item['author'],item['text']
         mine = author=='You'
         if (item['clock']!=stamp or not text.strip() or
-                not (mine or author in (peer,peer.split()[0]))):
+                not (mine or group or author in (peer,peer.split()[0]))):
             return []
         if mid in known:
             chat,_,direction,signature = known[mid]
             if chat!=job['chat'] or direction!=mine or signature!=digest(text):
                 return []
         else:
-            events.append(event(state,job['chat'],mid,ms,mine,text))
+            events.append(event(state,job['chat'],mid,ms,mine,text,None if mine else author))
     if len(events)!=len(job['missing']):
         return []
     return events
@@ -118,12 +120,16 @@ def align(state, job, visible):
 def process(state, request, now, client):
     work, recent, matched = plan(state,request['snapshot'],now)
     if request['kind']=='plan':
-        return dict(jobs=[dict(chat=j['chat'],peer=j['peer'],need=len(j['entries'])-first_anchor(j))
+        return dict(open=choose(state,request['snapshot'],request.get('chats',[]),now),chats=request.get('chats',[]),
+                    jobs=[dict(chat=j['chat'],peer=state['chats'][j['chat']].get('path') or j['peer'],need=len(j['entries'])-first_anchor(j))
                           for j in work])
     require(request['kind']=='finish','Protocol')
     captures = request['captures']
     rows = []
     reasons = set()
+    rows.extend(discover(state,request,now))
+    if any(c.get('state')!='Captured' for c in request.get('found') or ()):
+        reasons.add('ChatUnavailable')
     for job in work:
         capture = captures.get(job['chat'],{})
         if capture.get('state')!='Captured':
@@ -136,6 +142,8 @@ def process(state, request, now, client):
     added = deliver(client,state,rows) if rows else 0
     for row in rows:
         mid = row['message_id']
+        if mid not in state['pending']:
+            continue
         stamp = state['pending'].pop(mid)
         state['known'][mid] = [row['chat_id'],stamp,row['from_me'],
                                digest(row['body']) if row.get('body') else None]

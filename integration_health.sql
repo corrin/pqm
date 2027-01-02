@@ -156,7 +156,7 @@ select day,source,label,checked_at,stored,
   when source in ('codex','claude-code') then 'hook check only, prompt completeness unverified'
   when source='whatsapp' then 'desktop database checked, phone sync unverified'
   when source='discord' then 'sent-message archive only'
-  when source='facebook' then 'Messenger web index checked, enrolled direct chats only'
+  when source='facebook' then 'Messenger inbox checked'
   when stored=0 then 'check completed, no records in scope'
   else 'check completed' end) detail
 from results;

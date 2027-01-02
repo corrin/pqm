@@ -51,12 +51,24 @@ async function snapshotIndex() {
   } finally {db?.close();}
 }
 
-async function openChat(peer) {
+function inboxChats() {
+  const chats=new Map();
+  for (const a of document.querySelectorAll('a[href*="/t/"]')) {
+    if (!/^\/(?:e2ee\/)?t\/\d+\/?$/.test(a.pathname) || a.closest('[aria-hidden=true]') || !a.checkVisibility()) continue;
+    chats.set(a.pathname.replace(/\/$/,''),a.innerText.split('\n').map(t=>t.trim()).filter(Boolean));
+  }
+  return [...chats].map(([path,lines])=>({path,lines}));
+}
+
+// The target is an enrolled name, or the path of a chat listed by inboxChats.
+async function openChat(target) {
   if (location.origin!=='https://www.messenger.com' || location.pathname!=='/') return {state:'WrongPage'};
+  const named=a=>target.startsWith('/') ? a.pathname.replace(/\/$/,'')===target :
+    a.innerText.split('\n').some(line=>line.trim()===target);
   const candidates=[...document.querySelectorAll('a[href*="/t/"]')].filter(a=>
     a.origin===location.origin && /^\/(?:e2ee\/)?t\/\d+\/?$/.test(a.pathname) &&
     !a.closest('[aria-hidden=true]') && a.checkVisibility({visibilityProperty:true,opacityProperty:true}) &&
-    a.innerText.split('\n').some(line=>line.trim()===peer));
+    named(a));
   if (new Set(candidates.map(n=>n.pathname)).size!==1) return {state:'UnknownPeer'};
   const link=candidates[0];
   const row=link.closest('[role=row]') || link;
@@ -72,7 +84,7 @@ async function openChat(peer) {
       menu.click();
     }
   }
-  if (!link.isConnected || !link.innerText.split('\n').some(t=>t.trim()===peer)) return {state:'ListChanged'};
+  if (!link.isConnected || !named(link)) return {state:'ListChanged'};
   const path=link.pathname.replace(/\/$/,'');
   link.click();
   return {state:'Opened',path,unread};
@@ -105,12 +117,12 @@ function renderedThread(path) {
   const messages=[];
   for (const n of document.querySelectorAll('[aria-label]')) {
     const label=n.getAttribute('aria-label');
-    const match=label.match(/\bmessage sent\b[^\n]*?\b(\d{1,2}:\d{2})\s+by\s+([^:\n]+):\s+([\s\S]+)/i);
+    const match=label.match(/\bmessage sent\b([^\n]*?)\b(\d{1,2}:\d{2})\s+by\s+([^:\n]+):\s+([\s\S]+)/i);
     if (!match || n.closest('[aria-hidden=true]') || !n.checkVisibility({visibilityProperty:true})) continue;
-    const [,clock,author,text]=match;
-    messages.push({clock:clock.padStart(5,'0'),author:author.trim(),text:text.trim()});
+    const [,day,clock,author,text]=match;
+    messages.push({day:day.trim(),clock:clock.padStart(5,'0'),author:author.trim(),text:text.trim()});
   }
   return {state:'Captured',messages};
 }
 
-if (typeof module!=='undefined') module.exports={snapshotIndex,openChat,markUnread,renderedThread};
+if (typeof module!=='undefined') module.exports={snapshotIndex,inboxChats,openChat,markUnread,renderedThread};

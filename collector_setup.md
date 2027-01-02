@@ -244,11 +244,12 @@ run `python facebook_feed.py` once before enrolment.
    and pending work. Keep this file across upgrades.
 
 The reader opens its own popup and closes its tab on completion. It opens
-an enrolled chat to read new messages, then marks it unread again if it was
+a chat to read new messages, then marks it unread again if it was
 unread. The sender may still see it as seen. `left_read` in
 `messenger-status.json` counts chats it could not mark unread again.
-New chats without matching history, groups and ambiguous sequences require
-review. See [coverage and checks](facebook_spike.md).
+It adds new chats and groups itself. An encrypted chat is added only when its
+message times match one indexed thread and no other. Ambiguous sequences
+require review. See [coverage and checks](facebook_spike.md).
 
 ## Morning report
 
