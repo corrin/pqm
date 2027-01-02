@@ -28,7 +28,7 @@ with bounds as (
  ('facebook','Facebook Messenger',90), ('wechat','WeChat',60),
  ('discord','Discord export',1440), ('codex','Codex',1440),
  ('chatgpt','ChatGPT',90),
- ('claude-code','Claude Code',1440), ('claude-web','Claude Web',90),
+ ('claude-code','Claude Code',1440), ('claude-web','Claude Web',90), ('gmail','Gmail',90),
  ('strava','Strava',1500), ('foreground','Foreground',1440),
  ('chrome','Chrome',90), ('home','Home Assistant',90)
 ), current_scans as (
@@ -112,6 +112,7 @@ with bounds as (
  select * from scans
  union all select * from reviews
  union all
+ -- A mailbox without a live reader has a daily receipt instead.
  select 'gmail','Gmail',m.checked_at,
  case when m.day is null then 'missing' when m.accounts < (select count(distinct account) from activity.email)
  then 'partial' else 'checked' end,

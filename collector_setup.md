@@ -219,6 +219,12 @@ for counts within that window. A failed write leaves the checkpoint in
 place. A Google contact resource ID identifies each uniquely matched
 Messages or Calls handle. WeChat and Signal require verified identifiers.
 
+## Gmail
+
+Set `"gmail": true` in private `collector.json` once [Google Contacts](#google-contacts) is enrolled. The same grant includes read-only Gmail. The hourly collector job lists mail since its last run plus 48 hours, then reads the headers and snippet of messages it hasn't stored. Drafts, spam and trash are left out. The first run reads everything since 15 December, which takes about six minutes. Progress is in `gmail-sync.json`. Delete that file to read everything again. Stored messages are never duplicated.
+
+One Google account is supported. Another mailbox still needs the daily task in `mail_collection.md`.
+
 ## Signal
 
 The Mac activity job receives messages with [signal-cli](https://github.com/AsamK/signal-cli),
