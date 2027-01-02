@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 import os
 from pathlib import Path
 import subprocess
+import time
 
 ALWAYS = ("BlueBubbles", "Google Chrome", "WeChat", "WhatsApp")
 CHROME_SOURCES = {"chatgpt-web":"ChatGPT in Chrome", "claude-web":"Claude in Chrome", "facebook":"Messenger"}
@@ -27,7 +28,14 @@ def keychain_open():
     return not security.SecKeychainGetStatus(None,ctypes.byref(status)) and bool(status.value & 1)
 
 
+locked_reported = None
+
+
 def report_locked():
+    """Hourly, because every report wakes the database."""
+    global locked_reported
+    if locked_reported and time.monotonic()-locked_reported < 3600:
+        return
     import httpx
     from collector import Writer
     now = datetime.now(UTC).isoformat()
@@ -35,6 +43,7 @@ def report_locked():
         writer = Writer(client)
         for source,label in CHROME_SOURCES.items():
             writer.send(source,label,"scan",[None,now,None,"KeychainLocked"])
+    locked_reported = time.monotonic()
 
 
 def keep_open():

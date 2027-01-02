@@ -47,14 +47,16 @@ def child_command(name):
 
 
 def window(name, now):
-    minutes, offset = {"activity":(10,5),"imports":(30,5),"collector":(60,25)}[name]
+    # Neon's free plan allows about 400 awake hours a month and stays awake five minutes after each
+    # write. Jobs share their minutes so that an hour needs two wakes.
+    minutes, offset = {"activity":(30,5),"imports":(30,5),"collector":(60,5)}[name]
     return int((now.timestamp()/60-offset)//minutes)
 
 
 def retry_delay(name, now):
-    if name == "imports":
-        return 300 if now.astimezone(NZ).hour == 5 else None
-    return 300
+    if now.astimezone(NZ).hour == 5 or name in ("display","foreground"):
+        return 300
+    return 1800 if name == "collector" else None
 
 
 def keep_display_awake(proc):
@@ -100,7 +102,6 @@ def serve():
 
 
 def supervise(enabled,children):
-    from activity_watch import due, snapshot
     last = {}
     retry = {}
     apps_due = 0
@@ -146,8 +147,6 @@ def supervise(enabled,children):
                 if last.get(name)==slot:
                     continue
                 last[name] = slot
-                if name=="activity" and not due(snapshot(),now) and name not in retry:
-                    continue
             retry.pop(name,None)
             with (ROOT/(name+".log")).open("ab") as log:
                 child = subprocess.Popen(command,stdout=log,stderr=log,cwd=ROOT)

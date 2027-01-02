@@ -1,7 +1,7 @@
 """Publish source checkpoints and failures from PQM Collector."""
 import json
 import os
-from datetime import datetime, UTC, timedelta
+from datetime import datetime, UTC
 
 import httpx
 
@@ -40,17 +40,6 @@ def snapshot():
         lines = f.read().decode(errors="replace").splitlines()
     state = ROOT/"activity-state.json"
     return attempts(read(state) if state.exists() else {}, lines)
-
-
-def due(results, now):
-    morning = now.astimezone().hour == 5 and 10 <= now.astimezone().minute < 45
-    for src in SOURCES:
-        if src not in results:
-            return True
-        at, error = results[src]
-        if now-at >= timedelta(minutes=9 if error else 20 if morning else 60):
-            return True
-    return False
 
 
 def report():

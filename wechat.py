@@ -109,6 +109,18 @@ def resume():
         time.sleep(15)
 
 
+def close_extras():
+    """WeChat can open its About window by itself. Only the window with the chats is needed."""
+    for running in NSRunningApplication.runningApplicationsWithBundleIdentifier_(BUNDLE):
+        app = AXUIElementCreateApplication(running.processIdentifier())
+        windows = attr(app,"AXWindows") or ()
+        extras = [w for w in windows if find(w,lambda n: attr(n,"AXIdentifier") in LISTS) is None]
+        if len(extras) < len(windows):
+            for window in extras:
+                AXUIElementPerformAction(attr(window,"AXCloseButton"),"AXPress")
+                print("wechat closed an extra window", flush=True)
+
+
 def publish(data):
     tmp = ROOT/"wechat.tmp"
     tmp.write_text(json.dumps(dict(data,checked=time.time())))
@@ -126,6 +138,8 @@ def check(prompt=False):
     if signed_out(info):
         resume()
         info = inspect()
+    if "session_list" in info.get("lists",()):
+        close_extras()
     publish(info)
     if info["state"] != "Inspected":
         return info["state"]
