@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PQM Collector",
   "description": "Sync Messenger messages and Claude exports with PQM using the signed-in Chrome session.",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "permissions": ["alarms", "background", "downloads", "idle", "scripting", "storage", "nativeMessaging"],
   "host_permissions": ["https://www.facebook.com/*", "https://www.messenger.com/*", "https://claude.ai/*"],
   "background": {"service_worker": "worker.js"},

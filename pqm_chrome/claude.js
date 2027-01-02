@@ -19,6 +19,7 @@ async function claudePage(step,arg) {
     return hits.length===1 ? hits[0] : null;
   };
   const wait=async (fn,ms=25000)=>{
+    missing='ControlUnavailable';
     for (const end=Date.now()+ms; Date.now()<end; await pause(300)) {
       if (location.origin!=='https://claude.ai') throw Error('ClaudeWrongPage');
       if (location.pathname.startsWith('/login')) throw Error('ClaudeSignInRequired');
@@ -37,12 +38,17 @@ async function claudePage(step,arg) {
         const target=Number(date.split('-')[i]), label=unit+', '+bound;
         await wait(()=>find('spin',label));
         for (let tries=0; shown(find('spin',label))!==target; tries++) {
-          if (tries>70) throw Error('ClaudeDateMismatch');
-          const field=find('spin',label), before=shown(field);
+          if (tries>40) throw Error('ClaudeDateMismatch');
+          const field=await wait(()=>find('spin',label)), before=shown(field);
+          // Day and month wrap around, so 2 reaches 31 in two presses.
+          const span=Number(field.getAttribute('aria-valuemax')) || 31;
+          const ahead=(target-before+span)%span;
+          const up=unit==='year' ? before<target : ahead<=span/2;
           field.focus();
-          field.dispatchEvent(new KeyboardEvent('keydown',{key:before<target?'ArrowUp':'ArrowDown',
+          field.dispatchEvent(new KeyboardEvent('keydown',{key:up?'ArrowUp':'ArrowDown',
             bubbles:true,cancelable:true}));
-          await wait(()=>shown(find('spin',label))!==before,3000);
+          // A busy page can miss a press. The next pass reads the value again.
+          for (const end=Date.now()+3000; Date.now()<end && shown(find('spin',label))===before;) await pause(100);
         }
       }
       for (const [bound,date] of bounds) for (const [i,unit] of units.entries())

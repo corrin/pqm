@@ -73,16 +73,21 @@ test('page steps stop at a sign-in page or another site',async()=>{
   assert.equal((await claudePage('export')).error,'ClaudeWrongPage');
 });
 
-test('date segments are found by the name of the segment and its field',async()=>{
+test('date segments take the short way round and survive a missed press',async()=>{
   const node=(attrs,textContent='')=>({textContent,disabled:false,labels:[],focus(){},click(){},
     getAttribute:k=>attrs[k]??null,setAttribute:(k,v)=>{attrs[k]=v;}});
-  const ids={}, spins=[];
+  const ids={}, spins=[], max={year:9999,month:12,day:31};
+  let presses=0;
   for (const bound of ['From','To']) {
     ids[bound]=node({},bound);
-    for (const [unit,value] of [['year',2026],['month',12],['day',30]]) {
+    for (const [unit,value] of [['year',2026],['month',12],['day',2]]) {
       const id=bound+unit;
-      const n=node({'aria-label':unit+', ','aria-labelledby':id+' '+bound,'aria-valuenow':String(value)},String(value));
-      n.dispatchEvent=e=>n.setAttribute('aria-valuenow',String(Number(n.getAttribute('aria-valuenow'))+(e.key==='ArrowUp'?1:-1)));
+      const n=node({'aria-label':unit+', ','aria-labelledby':id+' '+bound,'aria-valuenow':String(value),'aria-valuemax':String(max[unit])},String(value));
+      n.dispatchEvent=e=>{
+        if (++presses===2) return;
+        const next=Number(n.getAttribute('aria-valuenow'))+(e.key==='ArrowUp'?1:-1);
+        n.setAttribute('aria-valuenow',String((next-1+max[unit])%max[unit]+1));
+      };
       ids[id]=n; spins.push(n);
     }
   }
@@ -90,8 +95,9 @@ test('date segments are found by the name of the segment and its field',async()=
   global.location=new URL('https://claude.ai/new');
   global.document={getElementById:id=>ids[id]||null,querySelectorAll:q=>
     q.includes('spinbutton') ? spins : q.includes('radio') ? [node({'aria-label':'Custom'})] : [node({},'Export')]};
-  assert.deepEqual(await claudePage('range',{from:'2027-01-01',to:'2027-01-02'}),{ok:true});
-  assert.deepEqual(spins.map(n=>Number(n.getAttribute('aria-valuenow'))),[2027,1,1,2027,1,2]);
+  assert.deepEqual(await claudePage('range',{from:'2027-01-30',to:'2027-01-31'}),{ok:true});
+  assert.deepEqual(spins.map(n=>Number(n.getAttribute('aria-valuenow'))),[2027,1,30,2027,1,31]);
+  assert.equal(presses,10);
 });
 
 test('a refused download reports the server status',async()=>{
