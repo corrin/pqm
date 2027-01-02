@@ -11,6 +11,13 @@ from pqm_runtime import log_failure, private_text
 from collector import MAC, ROOT, START, read
 
 
+class RecorderError(Exception):
+    """A failure Home Assistant's MCP server reported. `code` is its own error name, such as ENTITY_NOT_FOUND."""
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
 class Recorder:
     def __init__(self, client):
         self.client = client
@@ -35,6 +42,9 @@ class Recorder:
 
     def tool(self, name, **args):
         result = self.call('tools/call', dict(name=name, arguments=args))
+        if result.get('isError'):
+            text = result['content'][0]['text']
+            raise RecorderError(json.loads(text)['error']['code'] if text.startswith('{') else 'UNNAMED')
         return json.loads(result['content'][0]['text'])
 
     def rows(self, entity, start, end):

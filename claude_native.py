@@ -1,6 +1,4 @@
 """Claude side of PQM's Chrome native host. The extension reads the account; this stores new turns."""
-from datetime import timedelta
-
 import httpx
 
 from chatgpt_native import Sync, serve
@@ -13,8 +11,6 @@ class ClaudeSync(Sync):
     site = 'claude.ai'
     source = 'claude-web'
     label = 'Claude in Chrome'
-    # A chat's update time can trail its newest message.
-    recheck = timedelta(hours=2)
 
 
 def main():

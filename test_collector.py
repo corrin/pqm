@@ -1,7 +1,9 @@
+import io
 import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -10,8 +12,9 @@ from zipfile import ZipFile
 import httpx
 from urllib.parse import urlsplit
 from collector import conversation, START, Writer, micros, visits
-from recorder import Recorder, collect, changes
+from recorder import Recorder, RecorderError, collect, changes
 from collector import spans
+from pqm_runtime import log_failure
 from strava_feed import workout
 from workouts import workouts
 
@@ -227,6 +230,21 @@ class Collection(unittest.TestCase):
             collect(writer,[{"id":"a"},{"id":"b"}],START,lambda fn,*args:fn(*args))
         self.assertEqual([(c.args[0],c.args[3][-1]) for c in writer.send.call_args_list],
                          [("a","ConnectionError"),("b","ConnectionError")])
+
+    def test_recorder_reports_the_servers_error(self):
+        ha = object.__new__(Recorder)
+        failure = dict(success=False,error=dict(code='ENTITY_NOT_FOUND',message='private'))
+        ha.call = Mock(return_value=dict(isError=True,content=[dict(text=json.dumps(failure))]))
+        out = io.StringIO()
+        with self.assertRaises(RecorderError) as caught, redirect_stderr(out):
+            try:
+                ha.tool('ha_get_entity')
+            except RecorderError as exc:
+                log_failure('ha',exc)
+                raise
+        self.assertEqual(caught.exception.code,'ENTITY_NOT_FOUND')
+        self.assertIn('RecorderError ENTITY_NOT_FOUND recorder.py',out.getvalue())
+        self.assertNotIn('private',out.getvalue())
 
     def test_recorder_pages(self):
         ha = object.__new__(Recorder)
