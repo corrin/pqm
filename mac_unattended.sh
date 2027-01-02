@@ -1,0 +1,51 @@
+#!/bin/bash
+# Set up a collection Mac to run with nobody at it. Run each step in Terminal on the Mac itself.
+#   ./mac_unattended.sh prepare   screen lock off, nightly restart installed but inactive, then restart
+#   ./mac_unattended.sh finish    after that restart: stop the login Keychain locking itself
+# The nightly restart acts only while ~/.pqm-activity/restart-nightly exists.
+set -euo pipefail
+data=$HOME/.pqm-activity
+keychain=$HOME/Library/Keychains/login.keychain-db
+label=local.nightly-restart
+
+case "${1:-}" in
+prepare)
+  rm -f "$data/restart-nightly"
+  echo "Enter the Mac password to turn off the screen lock."
+  sysadminctl -screenLock off -password -
+  plist=$(mktemp)
+  cat > "$plist" <<XML
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>$label</string>
+<key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string>
+<string>[ ! -f "$data/restart-nightly" ] || /sbin/shutdown -r now</string></array>
+<key>StartCalendarInterval</key><dict><key>Hour</key><integer>0</integer><key>Minute</key><integer>0</integer></dict>
+</dict></plist>
+XML
+  plutil -lint "$plist"
+  echo "Enter it again to install the nightly restart."
+  sudo install -o root -g wheel -m 644 "$plist" "/Library/LaunchDaemons/$label.plist"
+  rm "$plist"
+  sudo launchctl bootout "system/$label" 2>/dev/null || true
+  sudo launchctl bootstrap system "/Library/LaunchDaemons/$label.plist"
+  # Chrome must close while it can still save its sign-ins.
+  launchctl bootout "gui/$(id -u)/local.pqm.collector" || true
+  osascript -e 'quit app "Google Chrome"'
+  for _ in {1..30}; do pgrep -xq "Google Chrome" || break; sleep 1; done
+  if pgrep -xq "Google Chrome"; then echo "Chrome is still open. Nothing was restarted."; exit 1; fi
+  echo "Restarting."
+  sudo shutdown -r now
+  ;;
+finish)
+  if ! grep -q "keychain open" <(grep " keychain " "$data/service.log" | tail -1); then
+    echo "PQM reports the Keychain is still locked. Nothing was changed."; exit 1
+  fi
+  security set-keychain-settings "$keychain"
+  security show-keychain-info "$keychain"
+  ;;
+*)
+  sed -n '2,5s/^# //p' "$0"; exit 2
+  ;;
+esac
