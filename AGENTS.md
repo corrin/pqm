@@ -16,8 +16,6 @@ This repo syncs new activity into PQM as it happens, for years. Every source run
 
 An extract is an account export, a data package or an archive that is requested and downloaded. Loading one once to fill in history is fine. Never use extracts for ongoing collection.
 
-Claude still depends on a daily account export. Replace it with an hourly reader of changed conversations, built like ChatGPT's, then delete the export code.
-
 ## Design for a Mac nobody touches
 
 Everything must survive a restart and run without anyone at the Mac. A step that needs a click, a password or an approval each time is a design fault. The one exception is signing in again when a service ends its session. A prompt on the Mac is a fault to trace to its cause, never something to ask the user to answer.

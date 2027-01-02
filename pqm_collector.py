@@ -14,7 +14,7 @@ from pqm_runtime import private_dir
 
 
 NZ = ZoneInfo("Pacific/Auckland")
-JOBS = ("display","foreground","activity","imports","collector","claude")
+JOBS = ("display","foreground","activity","imports","collector")
 MAC_ONLY = {"display","activity"}
 
 
@@ -28,16 +28,12 @@ def jobs():
             return tuple(job for job in available if
                          (job != "display" or getattr(sys,"frozen",False) or (ROOT/"pqm-display").exists()))
         selected = ["collector"]
-        for name, marker in (("claude","claude-export.json"),
-                             ("imports","discord.zip"),):
-            if (ROOT/marker).is_file():
-                selected.append(name)
+        if (ROOT/"discord.zip").is_file():
+            selected.append("imports")
     if not isinstance(selected,list) or not selected or any(name not in JOBS for name in selected):
         raise ValueError("Expected a nonempty list of known collector jobs")
     if not MAC and MAC_ONLY.intersection(selected):
         raise ValueError("Display and Apple activity require macOS")
-    if not MAC and "claude" in selected and not (ROOT/"claude-export.json").is_file():
-        raise ValueError("Claude requires claude-export.json on this platform")
     return tuple(name for name in available if name in selected)
 
 
@@ -56,8 +52,6 @@ def window(name, now):
 
 
 def retry_delay(name, now):
-    if name == "claude":
-        return 300 if now.astimezone(NZ).hour == 5 else 900
     if name == "imports":
         return 300 if now.astimezone(NZ).hour == 5 else None
     return 300
@@ -106,7 +100,6 @@ def serve():
 
 
 def supervise(enabled,children):
-    from claude_web import due_day
     from activity_watch import due, snapshot
     last = {}
     retry = {}
@@ -126,7 +119,7 @@ def supervise(enabled,children):
         for name in enabled:
             proc = children.get(name)
             if proc and proc.poll() is None:
-                if name in ("activity","imports","collector","claude") and time.monotonic()-proc.started > 900:
+                if name in ("activity","imports","collector") and time.monotonic()-proc.started > 900:
                     proc.kill()
                 continue
             if proc:
@@ -144,9 +137,7 @@ def supervise(enabled,children):
                     continue
             command = child_command(name)
             if name not in ("display","foreground"):
-                slot = due_day(now) if name=="claude" else window(name,now)
-                if slot is None:
-                    continue
+                slot = window(name,now)
                 if last.get(name)==slot:
                     continue
                 last[name] = slot
@@ -167,27 +158,8 @@ def main():
     if args in (['--contacts-authorize'], ['--contacts-preview'], ['--contacts-sync']):
         from mac_contacts import google_contacts
         return google_contacts(args[0])
-    if not MAC and args and args[0] in ("--draft-check","--permissions","--send","--backfill","--only"):
+    if not MAC and args and args[0] in ("--permissions","--send","--backfill","--only"):
         raise SystemExit("This source requires macOS")
-    if not MAC and args[:1] == ["--claude-review"] and not (ROOT/"claude-export.json").is_file():
-        raise SystemExit("Claude requires claude-export.json on this platform")
-    if len(args)==2 and args[0]=='--claude-gmail-check':
-        from claude_export import gmail_check
-        return gmail_check(args[1])
-    if args == ['--draft-check']:
-        from claude_web import run
-        return run(datetime.now(UTC).date().isoformat(), check_only=True)
-    if len(args)==2 and args[0]=='--claude-review':
-        from datetime import date
-        day = date.fromisoformat(args[1]).isoformat()
-        if MAC and (ROOT/"claude-export.json").is_file():
-            folder = ROOT/"claude-exports"
-            private_dir(folder)
-            (folder/(day+".requested")).touch()
-            print("Chrome will collect",day,"within five minutes")
-            return 0
-        from claude_web import collect
-        return collect(day)
     if not args or args==["--serve"]:
         return serve()
     if args[0].startswith("chrome-extension://"):
@@ -208,15 +180,6 @@ def main():
     sys.argv = [sys.argv[0]]
     if not MAC and name in MAC_ONLY:
         raise SystemExit("This source requires macOS")
-    if not MAC and name=="claude" and not (ROOT/"claude-export.json").is_file():
-        raise SystemExit("Claude requires claude-export.json on this platform")
-    if name == "claude":
-        from claude_web import collect, due_day
-        day = due_day(datetime.now(UTC))
-        # On the Mac the Chrome extension runs the export, so it works with the screen locked.
-        if not day or (MAC and (ROOT/"claude-export.json").is_file()):
-            return 0
-        return collect(day)
     if name == "activity":
         import mac_activity
         from activity_watch import report

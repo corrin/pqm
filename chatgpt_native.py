@@ -21,7 +21,6 @@ from source_text import wording, reply_wording
 ORIGIN = 'chrome-extension://llfkljhhoidainkcagfljfjcghefhmjm/'
 HOST = 'nz.pqm.chatgpt'
 NZ = ZoneInfo('Pacific/Auckland')
-SOURCE = 'chatgpt-web'
 ID = re.compile(r'[A-Za-z0-9_-]{1,128}')
 
 
@@ -39,23 +38,28 @@ def install():
         path=str(entry),type='stdio',allowed_origins=[ORIGIN])))
 
 
-def known_chats():
+def known_chats(provider, site):
     path = chrome_root()/'Default'/'History'
     check_owner(path,read(ROOT/'collector.json')['profiles']['Default'])
     rows = snapshot(path, """select distinct u.url from visits v join urls u on u.id=v.url
                     where v.visit_time>=? and v.originator_cache_guid!=''
-                    and u.url like 'https://chatgpt.com/%'""",(micros(START),))
-    return {c[1] for url, in rows if (c:=conversation(urlsplit(url))) and c[0]=='chatgpt'}
+                    and u.url like ?""",(micros(START),f'https://{site}/%'))
+    return {c[1] for url, in rows if (c:=conversation(urlsplit(url))) and c[0]==provider}
 
 
 def stamp(value):
+    if isinstance(value,str):
+        at = datetime.fromisoformat(value)
+        if at.tzinfo is None:
+            raise ValueError('Timestamp')
+        return at
     if not isinstance(value,(int,float)) or isinstance(value,bool):
         raise ValueError('Timestamp')
     return datetime.fromtimestamp(value,UTC)
 
 
-def turns(chat, project, end):
-    title = wording(chat.get('title')).get('body','').strip()[:240] or 'ChatGPT'
+def turns(chat, project, end, default='ChatGPT'):
+    title = wording(chat.get('title')).get('body','').strip()[:240] or default
     active = None
     seen = set()
     result = []
@@ -91,14 +95,22 @@ def turns(chat, project, end):
 
 
 class Sync:
+    provider = 'chatgpt'
+    title = 'ChatGPT'
+    site = 'chatgpt.com'
+    source = 'chatgpt-web'
+    label = 'ChatGPT in Chrome'
+    recheck = timedelta(hours=48)
+
     def __init__(self,writer,root=ROOT):
         self.writer = writer
-        self.path = root/'chatgpt-sync.json'
-        self.status = root/'chatgpt-status.json'
-        self.preview = (root/'chatgpt-preview').exists()
+        self.path = root/(self.provider+'-sync.json')
+        self.status = root/(self.provider+'-status.json')
+        self.preview = (root/(self.provider+'-preview')).exists()
         self.end = datetime.now(UTC)
         self.pending = {}
         self.count = 0
+        self.skipped = {}
         self.started = False
         self.done = False
         self.days = defaultdict(list)
@@ -111,12 +123,12 @@ class Sync:
         items = {c['id']:c for c in chats}
         if state and owner!=state['owner']:
             raise PermissionError('WrongAccount')
-        if not state and len(known_chats().intersection(items))<2:
+        if not state and len(known_chats(self.provider,self.site).intersection(items))<2:
             raise PermissionError('AccountUnverified')
         self.state = dict(owner=owner, versions=state.get('versions',{}))
         self.started = True
         self.total = len(items)
-        recent = (self.end-timedelta(hours=48)).timestamp()*1000
+        recent = (self.end-self.recheck).timestamp()*1000
         for key,c in items.items():
             if not ID.fullmatch(key) or not isinstance(c['updated'],int):
                 raise ValueError('Index')
@@ -131,19 +143,23 @@ class Sync:
     def report(self,state):
         save_private(self.status,dict(at=self.end.isoformat(),state=state,
             listed=getattr(self,'total',0),selected=getattr(self,'changed',0),
-            remaining=len(self.pending),turns=self.count))
+            remaining=len(self.pending),turns=self.count,skipped=self.skipped))
 
     def accept(self,chat):
         meta = self.pending[chat['id']]
         project = meta.get('project') or chat.get('project')
         if project and not ID.fullmatch(project):
             raise ValueError('Project')
-        for day,turn in turns(chat,project,self.end):
+        for day,turn in turns(chat,project,self.end,self.title):
             self.days[day].append(turn)
             self.count+=1
         self.state['versions'][chat['id']]=[meta['updated'],meta['project']]
         del self.pending[chat['id']]
         self.report('reading')
+
+    def skip(self,chat,reason):
+        del self.pending[chat]
+        self.skipped[chat]=reason if re.fullmatch('[A-Za-z0-9]{1,42}',reason) else 'RequestFailed'
 
     def finish(self,error=None):
         if self.done:
@@ -158,13 +174,14 @@ class Sync:
             for day,items in sorted(self.days.items()):
                 items.sort(key=lambda i:(i['sent_at'],i['message_id']))
                 receipt = neon_row(self.writer.client,self.writer.key,
-                    'select collector.chatgpt_batch($1::date,$2::jsonb) as n',
-                    [day,json.dumps(items,allow_nan=False)])
+                    'select collector.chat_batch($1,$2::date,$3::jsonb) as n',
+                    [self.provider,day,json.dumps(items,allow_nan=False)])
                 if int(receipt['n'])!=len(items):
                     raise RuntimeError('IncompleteReceipt')
         if not self.preview:
-            self.writer.send(SOURCE,'ChatGPT in Chrome','scan',
-                             [START.isoformat(),self.end.isoformat(),self.count if not error else 0,error])
+            self.writer.send(self.source,self.label,'scan',
+                             [START.isoformat(),self.end.isoformat(),self.count if not error else 0,
+                              error or ('ChatsUnreadable' if self.skipped else None)])
         if not error:
             save_private(self.path,self.state)
         self.report(error or 'uploaded')
@@ -184,6 +201,8 @@ class Sync:
             return dict(ok=True,todo=self.start(msg['user'],msg['chats']))
         if kind=='chat':
             self.accept(msg['chat'])
+        elif kind=='skip':
+            self.skip(msg['id'],msg['reason'])
         elif kind=='finish':
             self.finish()
         elif kind=='error':
@@ -194,6 +213,31 @@ class Sync:
         return dict(ok=True)
 
 
+def serve(sync):
+    reason='Disconnected'
+    try:
+        while not sync.done:
+            header=sys.stdin.buffer.read(4)
+            if not header:
+                break
+            size,=struct.unpack('=I',header)
+            if size>16_000_000:
+                raise ValueError('MessageSize')
+            try:
+                response=sync.handle(json.loads(sys.stdin.buffer.read(size)))
+            except Exception as exc:
+                reason=type(exc).__name__
+                response=dict(ok=False,reason=reason)
+            data=json.dumps(response).encode()
+            sys.stdout.buffer.write(struct.pack('=I',len(data))+data)
+            sys.stdout.buffer.flush()
+            if not response['ok']:
+                break
+    finally:
+        if not sync.done:
+            sync.finish(reason)
+
+
 def main():
     os.umask(0o077)
     if sys.argv[1:]==['--install']:
@@ -202,29 +246,7 @@ def main():
     if sys.argv[1:]!=[ORIGIN]:
         raise SystemExit(1)
     with httpx.Client(timeout=60,trust_env=False) as client:
-        sync=Sync(Writer(client))
-        reason='Disconnected'
-        try:
-            while not sync.done:
-                header=sys.stdin.buffer.read(4)
-                if not header:
-                    break
-                size,=struct.unpack('=I',header)
-                if size>16_000_000:
-                    raise ValueError('MessageSize')
-                try:
-                    response=sync.handle(json.loads(sys.stdin.buffer.read(size)))
-                except Exception as exc:
-                    reason=type(exc).__name__
-                    response=dict(ok=False,reason=reason)
-                data=json.dumps(response).encode()
-                sys.stdout.buffer.write(struct.pack('=I',len(data))+data)
-                sys.stdout.buffer.flush()
-                if not response['ok']:
-                    break
-        finally:
-            if not sync.done:
-                sync.finish(reason)
+        serve(Sync(Writer(client)))
 
 
 if __name__=='__main__':

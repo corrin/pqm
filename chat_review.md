@@ -4,12 +4,11 @@ Run inside the provider that holds the chats. For a morning run use the previous
 
 ## Deployment
 
-The daily ChatGPT task and the signed Mac collector use the same provider prompt with the Neon connector. Claude history access runs in an ordinary chat on the Mac at 05:12 Pacific/Auckland. Copy only the shared prompt below into each task, replacing both placeholders from its row. Keep schedule edits and one-off test instructions outside the recurring prompt. Committing a change does not update either cloud task. Compare the saved instructions with the expanded prompt after deployment.
+The daily ChatGPT task uses this prompt with the Neon connector. Claude needs no such task because the [collector](collector_setup.md#claude-account-sync) reads every turn. Copy only the shared prompt below into the task, replacing both placeholders. Keep schedule edits and one-off test instructions outside the recurring prompt. Committing a change does not update the cloud task. Compare the saved instructions with the expanded prompt after deployment.
 
 | {{provider}} | {{history}} |
 |---|---|
 | chatgpt | Search my cloud chat history and dated chat index for the day. |
-| claude | Use Claude past-chat search and recent chats. Report inaccessible Project chats in scope. |
 
 Apply `chat_reviews.sql` and `review_context.sql` once and run `test_chat_reviews.sql` to check the handoff. A matching replay preserves the receipt and acknowledgement. A revision requires fresh review.
 

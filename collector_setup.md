@@ -40,7 +40,7 @@ Chrome profile available for alarms after the last window closes.
 
 The Mac runs PQM ChatGPT in the user's normal Chrome. A Chrome alarm runs hourly while Chrome is running. Startup, installation and clicking the extension also start a run. The native host exits when the run ends. No ChatGPT tab or separate listener is required.
 
-1. Apply chatgpt_sync.sql after the chat review and proposal schemas. Apply integration_health.sql for the morning check. Run test_chatgpt_sync.sql as a single statement to verify enrichment, replay and planner input using a self-reverting fixture.
+1. Apply chat_sync.sql after the chat review and proposal schemas. Apply integration_health.sql for the morning check. Run test_chat_sync.sql as a single statement to verify enrichment, replay and planner input using a self-reverting fixture.
 2. Keep chatgpt_native.py and chatgpt_chrome beside the other collector sources. Register the native host with the collector Python environment using `python chatgpt_native.py --install`. The Mac installer also registers it.
 3. Check the signed-in account and enrolled Chrome Default profile. For a counts-only preview create an empty `chatgpt-preview` in the private PQM data directory. Load the chatgpt_chrome folder as an unpacked extension once. Preserve its manifest key so Chrome's native messaging origin stays stable. The first run requires at least two matching chat IDs in the account and synced Chrome history. Remove the preview marker after a successful preview and click PQM ChatGPT to ingest.
 4. Inspect `chatgpt-status.json` for progress and `collector.health` for source `chatgpt-web`. A completed upload means that selected conversations were processed. Verify the day separately. The account hash and acknowledged conversation versions live in `chatgpt-sync.json` under the private data directory. Reload the extension after worker code changes. A wrong-account error requires checking the active account.
@@ -48,6 +48,16 @@ The Mac runs PQM ChatGPT in the user's normal Chrome. A Chrome alarm runs hourly
 Chrome reads the active and archived listings in update order through the collection cutoff and pages through Projects. It passes only the selected branch's visible user and assistant text and metadata to the native host. Session credentials stay in the worker. The first run covers changes since 15 December 2026, then refetches changed chats and a rolling 48 hours of recently updated chats. A failed run leaves the previous checkpoint intact. PQM keeps original timestamps for Auckland days, screens sensitive text and preserves prior evidence on replay. It cannot recover deleted or temporary chats, unselected branches, unsupported non-text messages or inaccessible workspaces. Scheduled messages are filtered where identifiable. A reviewed purpose remains the authority for automation.
 
 The scheduling and inventory design draws on [chatgpt-sync](https://github.com/benthamite/chatgpt-sync). The web interface is undocumented and can change. Check account eligibility and [OpenAI's terms](https://openai.com/policies/terms-of-use/) before deploying. The consumer terms restrict automated extraction.
+
+## Claude account sync
+
+The PQM Collector extension reads Claude with the account signed in to normal Chrome, hourly and whenever Chrome starts. No Claude tab is needed. `claude_native.py` uses the ChatGPT host logic and the same Neon function, so the steps above apply with `claude-preview`, `claude-status.json`, `claude-sync.json` and source `claude-web`.
+
+It lists the chats of every organization and Project, newest first, then reads the ones whose update time changed or is under two hours old. Every branch counts, since an edited message was still sent. Each message is paired with its latest visible reply. Tool output, reasoning, attachments, messages with no text and scheduled tasks are left out. Incognito and deleted chats cannot be read.
+
+One unreadable chat reports `ChatsUnreadable`, is tried again every hour and does not hold back the others. `SignIn` means Chrome is signed out of Claude. `HTTP403` means Claude's own browser check refused the request. Open claude.ai once in that Chrome. Never automate that check.
+
+The design follows [claude-sync](https://github.com/benthamite/claude-sync). Anthropic documents no personal API for saved chats, so these addresses can change. Its [consumer terms](https://www.anthropic.com/legal/consumer-terms) restrict automated access. Keep the hourly interval and the pause between chats.
 
 ## Linux quick start
 
@@ -111,13 +121,11 @@ private directory. Time windows use Pacific/Auckland.
 | collector | Chrome, configured recorder entities, queued foreground samples, Strava archive and optional coding hook checks |
 | imports | Discord archive. macOS also reads linked WhatsApp and checks WeChat. The first run each day opens WhatsApp to sync and quits it again. |
 | foreground | Active application sampling on macOS or an X11 desktop with xprop and a window manager publishing process IDs. Leave disabled on Wayland and headless hosts. |
-| claude | [Account export](claude_web_spike.md#export-mode) from normal Chrome on macOS, or an existing archive. The chat prompt requires macOS. |
 | activity | macOS Messages, calls, Signal and contacts |
 | display | Mac virtual display helper |
 
 When `jobs` is absent the signed Mac build keeps its full schedule.
-Linux starts the collector and includes imports or Claude when the respective
-archive or export config exists. Strava uses your Chrome extension or strava.zip.
+Linux starts the collector and includes imports when the Discord archive exists. Strava uses your Chrome extension or strava.zip.
 Use an explicit list to control enrolment. A host may collect only a subset
 of the sources expected by the whole deployment.
 
