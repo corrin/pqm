@@ -3,7 +3,7 @@ import csv
 import json
 import os
 import sqlite3
-from contextlib import closing, nullcontext
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from io import TextIOWrapper
 from itertools import batched
@@ -12,7 +12,6 @@ from zipfile import ZipFile
 
 import httpx
 
-import mac_apps
 from activity import send
 from source_text import wording
 from collector import APPLE, MAC, ROOT, START, Writer
@@ -130,11 +129,7 @@ def main():
                     stamp = now.isoformat()
                     if checkpoint.exists() and now.astimezone().hour != 5:
                         start = max(START,datetime.fromisoformat(checkpoint.read_text())-timedelta(days=4))
-                # The first import of each day opens WhatsApp to sync.
-                sync = (key=="whatsapp" and not (checkpoint.exists() and
-                        datetime.fromisoformat(checkpoint.read_text()).astimezone().date() == now.astimezone().date()))
-                with mac_apps.whatsapp_synced() if sync else nullcontext():
-                    count = ingest(client,cfg,source(path,start,end))
+                count = ingest(client,cfg,source(path,start,end))
             except Exception as exc:
                 failed = True
                 error = type(exc).__name__
