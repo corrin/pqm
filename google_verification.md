@@ -10,7 +10,7 @@ for the shared project. A successful token refresh establishes access only.
 | --- | --- |
 | `openid`, `userinfo.email` | The collector checks the verified Google email against the enrolled account before it reads or edits contacts. |
 | `contacts` | The collector reads Google Contacts to identify participants in Messages and call history. It creates contacts for qualifying new direct senders and appends confirmed identifiers to an explicitly selected contact. Read-only access cannot perform these writes. Matched handles, names and Google contact IDs are sent to the user's Neon database. |
-| `gmail.readonly` | The daily Claude export job searches for mail from `mail.anthropic.com` and reads the export confirmation code and download link. The Contacts job does not retrieve messages. The mail import code accepts supplied records. |
+| `gmail.readonly` | The collector lists new messages hourly and reads their sender, recipients, subject, time, labels and Gmail snippet. It never reads bodies or attachments and never changes mail. |
 | `calendar.events` | A manual check queried the primary calendar. Demonstrate the actual event editing workflow before claiming a need for write access. |
 
 Review the web application's scope requests in Underway as well. Its
