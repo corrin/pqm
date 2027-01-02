@@ -38,7 +38,7 @@ Chrome profile available for alarms after the last window closes.
 
 ## Running with nobody at the Mac
 
-The Mac signs in by itself after a restart, which also opens the login Keychain if its password matches the Mac's. `mac_unattended.sh` turns off the screen lock, installs a midnight restart and stops the Keychain locking itself. Run `prepare` and, after the restart it does, `finish`, both in Terminal on the Mac. The restart stays inactive until `~/.pqm-activity/restart-nightly` exists. Anyone at the Mac can use its accounts once this is done.
+The Mac signs in by itself after a restart, which also opens the login Keychain if its password matches the Mac's. `mac_unattended.sh` turns off the screen lock, installs a midnight restart and stops the Keychain locking itself. Run `prepare` and, after the restart it does, `finish`. Both work over SSH. The restart stays inactive until `~/.pqm-activity/restart-nightly` exists. Anyone at the Mac can use its accounts once this is done.
 
 PQM logs each change of the Keychain state in `service.log`. While it is locked, PQM leaves Chrome closed and the morning status says so.
 
