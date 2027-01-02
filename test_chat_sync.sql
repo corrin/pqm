@@ -8,7 +8,7 @@ begin
   if exists(select from public.chat_reviews where day=d) then raise exception 'Fixture day occupied'; end if;
   begin
     rev := public.submit_chat_review(d,'chatgpt','partial','legacy',
-         '[{"topic":"prior","basis":"excerpt","body":"test"}]');
+         '[{"topic":"prior","basis":"excerpt","body":"test","source_id":"chat","message_id":"12"}]');
     if collector.chat_batch('chatgpt',d,a)<>1 or collector.chat_batch('chatgpt',d,a)<>1 then
       raise exception 'Receipt failed';
     end if;

@@ -1,5 +1,6 @@
 -- A revision and position identify a review item in saved day sheets.
 -- Enrich exact matches in place and append additional native messages.
+-- Cloud reviews number messages by position, so those records match on wording.
 -- A regenerated reply has a new ID and replaces the earlier one.
 create or replace function collector.chat_batch(p text, d date, batch jsonb)
 returns integer language plpgsql security definer set search_path=pg_catalog as $$
@@ -36,7 +37,7 @@ begin
       select count(*),min(ord) into matches,pos
         from jsonb_array_elements(merged) with ordinality q(v,ord)
         where v->>'body'=incoming->>'body' and not v ? 'sent_at'
-          and (not v ? 'message_id' or v->>'message_id'='0')
+          and (not v ? 'message_id' or v->>'message_id' ~ '^[0-9]+$')
           and (not v ? 'source_id' or v->>'source_id'=incoming->>'source_id');
     end if;
     if matches=1 then
