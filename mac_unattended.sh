@@ -1,5 +1,5 @@
 #!/bin/bash
-# Set up a collection Mac to run with nobody at it. Run each step in Terminal on the Mac itself.
+# Set up a collection Mac to run with nobody at it. Each step also works over SSH.
 #   ./mac_unattended.sh prepare   screen lock off, nightly restart installed but inactive, then restart
 #   ./mac_unattended.sh finish    after that restart: stop the login Keychain locking itself
 # The nightly restart acts only while ~/.pqm-activity/restart-nightly exists.
@@ -46,8 +46,21 @@ finish)
   if ! grep -q "keychain open" <(grep " keychain " "$data/service.log" | tail -1); then
     echo "PQM reports the Keychain is still locked. Nothing was changed."; exit 1
   fi
-  security set-keychain-settings "$keychain"
-  security show-keychain-info "$keychain"
+  # A remote login has its own locked view of the Keychain. The desktop session has the open one.
+  job=local.keychain-stay-open
+  out=$(mktemp)
+  plist=$(mktemp)
+  plutil -create xml1 "$plist"
+  plutil -insert Label -string "$job" "$plist"
+  plutil -insert RunAtLoad -bool true "$plist"
+  plutil -insert StandardErrorPath -string "$out" "$plist"
+  plutil -insert ProgramArguments -json "[\"/bin/sh\",\"-c\",\"security set-keychain-settings '$keychain' && security show-keychain-info '$keychain'\"]" "$plist"
+  launchctl bootstrap "gui/$(id -u)" "$plist"
+  sleep 5
+  launchctl bootout "gui/$(id -u)/$job" 2>/dev/null || true
+  cat "$out"
+  grep -q "no-timeout" "$out" && ! grep -q "lock-on-sleep" "$out"
+  rm "$out" "$plist"
   ;;
 *)
   sed -n '2,5s/^# //p' "$0"; exit 2
