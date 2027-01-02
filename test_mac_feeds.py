@@ -8,7 +8,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from activity_watch import attempts
-from pqm_collector import keep_display_awake, window
+from pqm_collector import keep_display_awake, retry_delay, window
 from collector import START, APPLE
 from facebook_feed import flush
 from local_imports import discord, whatsapp
@@ -85,6 +85,11 @@ class Feeds(unittest.TestCase):
             tick = START+timedelta(hours=5,minutes=minute)
             self.assertNotEqual(window(job,tick-timedelta(seconds=1)),window(job,tick))
             self.assertEqual(window(job,tick),window(job,tick+timedelta(minutes=2)))
+
+    def test_activity_uploads_every_ten_minutes_and_retries_in_five(self):
+        noon = START+timedelta(hours=12,minutes=5)
+        self.assertEqual(6,len({window("activity",noon+timedelta(minutes=m)) for m in range(60)}))
+        self.assertEqual([300,300,None],[retry_delay(job,noon) for job in ("activity","collector","imports")])
 
     def test_display_sleep_follows_ac_and_opt_in(self):
         with patch('pqm_collector.ROOT',self.path.parent), patch('pqm_collector.subprocess.check_output') as power, \

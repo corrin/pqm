@@ -20,7 +20,6 @@ The goal is that new activity from every source arrives by itself, hourly or fas
 
 ### Keep what works running
 
-- [ ] 1. **Neon allowance.** The free plan stops the database at 100 CU-hours a month, and each write keeps it awake for five minutes. On 2 January the month's rate would have used it up around 21 January. Jobs on the Mac share two upload times an hour and retry less often. Trigger one full set of runs, measure the compute it uses and multiply by the runs in a month.
 - [x] 2. **WeChat About window.** On 2 January the collector closed it and kept the chats open.
 - [ ] 3. **Strava.** Its login is a session cookie, and each Chrome restart on the Mac deleted it. With Continue where you left off turned on, Strava's session cookies lasted through a restart on 2 January. The account owner signs in once. Then trigger it, restart and trigger it again, three times in a row. Close Chrome with a terminate signal in one of them, as the midnight restart does.
 - [ ] 4. **Claude Web.** The [hourly reader](collector_setup.md#claude-account-sync) works, and its Chrome timer started it on 2 January. Confirm a phone-only send, a Project chat, a Duet chat and a changed old chat arrive.
@@ -30,7 +29,7 @@ The goal is that new activity from every source arrives by itself, hourly or fas
 - [ ] 5. **Gmail.** The main mailbox is read hourly. On 2 January its message IDs matched the stored ones for five days, and it recovered 110 messages that the daily ChatGPT task had missed on 25 and 27 December. The second mailbox still uses that task, which PQM cannot run on demand. The collector supports a second account. Corrin needs to sign in to it once, then remove the daily receipt from `integration_health.sql` and stop the daily task.
 - [ ] 6. **WeChat messages.** The [reader](wechat_spike.md#reader-design-2-january-2027) runs every half hour. Compare a day with the phone and test recovery after downtime.
 - [ ] 7. **Discord.** Nothing live collects it. Build an hourly reader through the signed-in Chrome and prove it with a phone message. Automated reading risks an account ban, which the account owner must accept first. The importer reads a one-off data package. Keep the gap red until the reader works.
-- [ ] 8. **Signal.** The [reader](collector_setup.md#signal) connects at intervals. Keep it connected, save messages on the Mac as they arrive and upload them at the shared times.
+- [ ] 8. **Signal.** The [reader](collector_setup.md#signal) connects at intervals. Keep it connected, save messages on the Mac as they arrive and upload them straight away.
 
 ### Prove it unattended
 
