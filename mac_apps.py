@@ -1,15 +1,11 @@
 """Open the Mac apps that collection relies on."""
-from contextlib import contextmanager
 import ctypes
 from datetime import UTC, datetime
 import os
 from pathlib import Path
 import subprocess
-import time
 
-ALWAYS = ("BlueBubbles", "Google Chrome", "WeChat")
-# WhatsApp does not report when it has finished syncing.
-SYNC_SECONDS = 90
+ALWAYS = ("BlueBubbles", "Google Chrome", "WeChat", "WhatsApp")
 CHROME_SOURCES = {"chatgpt-web":"ChatGPT in Chrome", "claude-web":"Claude in Chrome", "facebook":"Messenger"}
 
 
@@ -53,19 +49,3 @@ def keep_open():
                 continue
             print("opening", app, flush=True)
             subprocess.run(["open","-g","-a",app], check=True, timeout=30)
-
-
-@contextmanager
-def whatsapp_synced():
-    """Let WhatsApp sync, then quit it if it was closed beforehand."""
-    if running("WhatsApp") or not on_screen():
-        yield
-        return
-    subprocess.run(["open","-g","-j","-a","WhatsApp"], check=True, timeout=30)
-    try:
-        time.sleep(SYNC_SECONDS)
-        yield
-    finally:
-        from AppKit import NSRunningApplication
-        for app in NSRunningApplication.runningApplicationsWithBundleIdentifier_("net.whatsapp.WhatsApp"):
-            app.terminate()

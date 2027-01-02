@@ -119,7 +119,7 @@ private directory. Time windows use Pacific/Auckland.
 | Job | What it runs |
 |---|---|
 | collector | Chrome, configured recorder entities, queued foreground samples, Strava archive and optional coding hook checks |
-| imports | Discord archive. macOS also reads linked WhatsApp and checks WeChat. The first run each day opens WhatsApp to sync and quits it again. |
+| imports | Discord archive. macOS also reads linked WhatsApp and checks WeChat. |
 | foreground | Active application sampling on macOS or an X11 desktop with xprop and a window manager publishing process IDs. Leave disabled on Wayland and headless hosts. |
 | activity | macOS Messages, calls, Signal and contacts |
 | display | Mac virtual display helper |
