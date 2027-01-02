@@ -30,6 +30,10 @@ XML
   rm "$plist"
   sudo launchctl bootout "system/$label" 2>/dev/null || true
   sudo launchctl bootstrap system "/Library/LaunchDaemons/$label.plist"
+  # PQM opens these itself, and Chrome only once the Keychain is open.
+  for app in "Google Chrome" BlueBubbles; do
+    osascript -e "tell application \"System Events\" to delete (every login item whose name is \"$app\")"
+  done
   # Chrome must close while it can still save its sign-ins.
   launchctl bootout "gui/$(id -u)/local.pqm.collector" || true
   osascript -e 'quit app "Google Chrome"'
