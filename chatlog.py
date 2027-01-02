@@ -313,14 +313,14 @@ def backfill(before: datetime) -> int:
 
 
 def reply_history(before):
-    from ai_time import final_replies
+    from ai_time import final_replies, last_entry
     since = before - timedelta(days=14)
     codex = Path(os.environ.get("CODEX_HOME") or HOME / ".codex")
     claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
     for tool, root in (("codex", codex/"sessions"), ("codex", codex/"archived_sessions"),
                        ("claude-code", claude/"projects")):
         for path in root.rglob("*.jsonl*"):
-            if "subagents" in path.parts or path.stat().st_mtime < since.timestamp():
+            if "subagents" in path.parts or last_entry(path) < since:
                 continue
             for at, session, key, text in final_replies(path, tool):
                 if since <= at < before:

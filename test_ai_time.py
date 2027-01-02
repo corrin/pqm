@@ -1,11 +1,12 @@
 """Run: python3 -m unittest test_ai_time"""
 import json
+import os
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ai_time import claude_code, codex, final_replies
+from ai_time import claude_code, codex, collect, final_replies
 
 T0 = datetime(2026, 12, 20, 9, 0, tzinfo=timezone.utc)
 at = lambda m: T0 + timedelta(minutes=m)
@@ -50,6 +51,20 @@ class ReaderTest(unittest.TestCase):
             self.assertEqual(list(recover([group],home,"host"))[0]["body"],"first")
             group["events"].append([at(1).timestamp()+0.1,5,"cli"])
             self.assertEqual(list(recover([group],home,"host")),[])
+
+    def test_a_stale_modified_date_hides_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".claude/projects/p/s.jsonl"
+            path.parent.mkdir(parents=True)
+            def found(*extra):
+                path.write_text("\n".join(json.dumps(r) for r in [
+                    dict(type="user", timestamp=iso(1), message=dict(content="old")),
+                    dict(type="user", timestamp=iso(60), message=dict(content="new")), *extra]))
+                os.utime(path, (at(2).timestamp(),) * 2)
+                return [row[4] for row in collect([Path(tmp)], at(30))]
+            self.assertEqual(found(), ["new"])
+            self.assertEqual(found(dict(type="attachment", timestamp=iso(61), data="x" * 1_100_000)), ["new"])
+            self.assertEqual(list(collect([Path(tmp)], at(90)+timedelta(days=3650))), [])
 
     def test_codex_counts_only_what_he_typed(self):
         said = lambda m, **k: {"timestamp": iso(m), "type": "event_msg", "payload": {"type": "item_completed", "item": {
