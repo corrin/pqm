@@ -4,7 +4,6 @@ import json
 import os
 import fcntl
 import traceback
-from urllib.parse import urlsplit
 import sqlite3
 from contextlib import closing, redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
@@ -15,7 +14,7 @@ import typedstream
 
 import signal_cli
 from activity import DATA, collect
-from collector import HOST, START
+from collector import START, enrolled
 from pqm_runtime import config as collector_config, log_failure
 from source_text import wording
 
@@ -87,10 +86,7 @@ def main():
     lock = (DATA/"collector.lock").open("a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     config = collector_config()
-    target = urlsplit(config["key"])
-    if (target.hostname != HOST
-            or target.username != "chat_writer" or target.path != "/neondb"):
-        raise ValueError("Unexpected destination")
+    enrolled(config["key"])
     path = DATA/"activity-state.json"
     state = json.loads(path.read_text()) if path.exists() else {}
     failed = False

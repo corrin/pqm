@@ -4,20 +4,18 @@ import os
 from datetime import datetime, timedelta
 from itertools import batched
 
-from collector import START, neon_row
+from collector import START, call
 
 from pqm_runtime import ROOT as DATA
 STATE_FILE = "activity-state.json"
 
 
 def send(http, config, feed, rows):
-    labels = {"names": "select activity.label_handles($1,$2::jsonb) as added",
-              "facebook_names": "select activity.label_facebook($1,$2::jsonb) as added"}
-    query = labels.get(feed, "select activity.ingest($1,$2,$3::jsonb) as added")
-    params = [config["computer"], json.dumps(rows)]
-    if feed not in labels:
-        params.insert(1, feed)
-    return int(neon_row(http, config["key"], query, params)["added"])
+    args = dict(machine=config["computer"], batch=rows)
+    function = {"names": "label_handles", "facebook_names": "label_facebook"}.get(feed)
+    if not function:
+        function, args["feed"] = "ingest", feed
+    return int(call(http, config["key"], "activity." + function, args))
 
 
 def collect(http, config, state, label, feed, read, end, upload, days=4, backfill=False):

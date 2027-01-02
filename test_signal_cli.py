@@ -13,6 +13,7 @@ import httpx
 
 import activity
 import signal_cli
+from pqm_profile import PROFILE
 from activity_watch import attempts
 
 ME, FRIEND = "me-uuid", "friend-uuid"
@@ -114,7 +115,7 @@ class Job(unittest.TestCase):
         import mac_activity
         client = httpx.Client
         def neon(request):
-            return httpx.Response(status,json={"rows":[{"added":1}]})
+            return httpx.Response(status,json={"rows":[{"r":1}]})
         def receive(command, stdout, **_):
             stdout.write((json.dumps(dict(envelope=incoming(message="private words")))+"\n").encode())
             return subprocess.CompletedProcess(command,0)
@@ -122,7 +123,7 @@ class Job(unittest.TestCase):
             root = Path(folder)
             host = "ep-fixture.example.neon.tech"
             with (patch.object(mac_activity,"DATA",root), patch.object(activity,"DATA",root),
-                  patch.object(mac_activity,"HOST",host),
+                  patch.dict(PROFILE,neon_host=host),
                   patch.object(mac_activity,"collector_config",
                                return_value=dict(computer="x",key=f"postgres://chat_writer@{host}/neondb")),
                   patch.object(mac_activity.httpx,"Client",
@@ -147,7 +148,7 @@ class Job(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             host = "ep-fixture.example.neon.tech"
-            with (patch.object(mac_activity,"DATA",root), patch.object(mac_activity,"HOST",host),
+            with (patch.object(mac_activity,"DATA",root), patch.dict(PROFILE,neon_host=host),
                   patch.object(mac_activity,"collector_config",
                                return_value=dict(computer="x",key=f"postgres://chat_writer@{host}/neondb")),
                   patch.object(signal_cli.shutil,"which",lambda *_,**__: None),

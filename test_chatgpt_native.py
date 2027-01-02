@@ -63,10 +63,10 @@ class NativeChatGPT(unittest.TestCase):
         self.assertRaises(ValueError,s.finish)
         self.assertFalse(s.path.exists())
         s.accept(dict(id='second',messages=[]))
-        with patch('chatgpt_native.neon_row',return_value={'n':0}):
+        with patch('chatgpt_native.call',return_value=0):
             self.assertRaises(RuntimeError,s.finish)
         self.assertFalse(s.path.exists())
-        with patch('chatgpt_native.neon_row',return_value={'n':2}):
+        with patch('chatgpt_native.call',return_value=2):
             s.finish()
         self.assertTrue(s.path.exists())
         self.assertNotIn('Check it',s.path.read_text())
@@ -81,14 +81,14 @@ class NativeChatGPT(unittest.TestCase):
         s=self.sync()
         s.start('account',self.items)
         s.accept(sample())
-        with patch('chatgpt_native.neon_row',return_value={'n':2}) as sql:
+        with patch('chatgpt_native.call',return_value=2) as sql:
             s.handle(dict(kind='error',reason='HTTP429'))
         sql.assert_called_once()
         self.assertEqual(self.writer.send.call_args.args[3][2:],[0,'HTTP429'])
         self.assertEqual(json.loads(s.status.read_text())['state'],'HTTP429')
         self.assertEqual(self.sync().start('account',self.items),['second'])
         unstarted=self.sync()
-        with patch('chatgpt_native.neon_row') as sql:
+        with patch('chatgpt_native.call') as sql:
             unstarted.finish('SignIn')
             sql.assert_not_called()
 
@@ -98,7 +98,7 @@ class NativeChatGPT(unittest.TestCase):
         s.start('account',self.items)
         s.accept(sample())
         s.accept(dict(id='second',messages=[]))
-        with patch('chatgpt_native.neon_row') as sql:
+        with patch('chatgpt_native.call') as sql:
             s.finish()
             sql.assert_not_called()
         self.writer.send.assert_not_called()
@@ -113,11 +113,11 @@ class NativeChatGPT(unittest.TestCase):
         s.start('account',self.items)
         s.accept(dict(id='first',title='',messages=[dict(role='user',at=at,text='Hello',id='u1')]))
         s.skip('second','HTTP500')
-        with patch('chatgpt_native.neon_row',return_value={'n':1}) as sql:
+        with patch('chatgpt_native.call',return_value=1) as sql:
             s.finish()
-        provider,day,items=sql.call_args.args[3]
+        provider,day,items=sql.call_args.args[3].values()
         self.assertEqual((provider,day),('claude','2026-12-30'))
-        self.assertEqual([json.loads(items)[0][k] for k in ('sent_at','topic')],[at,'Claude'])
+        self.assertEqual([items[0][k] for k in ('sent_at','topic')],[at,'Claude'])
         self.assertEqual(self.writer.send.call_args.args[0],'claude-web')
         self.assertEqual(self.writer.send.call_args.args[3][2:],[1,'ChatsUnreadable'])
         # Read chats older than the recheck window stay closed. The unread one is tried again.

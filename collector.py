@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
+from database import answer, request
 from source_text import wording
 from pqm_profile import PROFILE
 from pqm_runtime import ROOT, config as collector_config, log_failure, save_private
@@ -24,7 +25,6 @@ MAC = sys.platform == 'darwin'
 START = datetime.fromisoformat('2026-12-15T00:00:00+13:00')
 CHROME = datetime(1601, 1, 1, tzinfo=UTC)
 APPLE = datetime(2001, 1, 1, tzinfo=UTC)
-HOST = PROFILE.get("neon_host", "")
 
 
 def read(path):
@@ -39,15 +39,23 @@ def machine_id():
     return path.read_text().strip()
 
 
-def neon_row(client, key, query, params):
-    host = urlsplit(key).hostname
-    if not host or not host.endswith(".neon.tech"):
-        raise ValueError("expected Neon connection")
-    response = client.post("https://api." + host.split(".", 1)[1] + "/sql",
-                           headers={"Neon-Connection-String": key},
-                           json={"query": query, "params": params})
+def enrolled(key):
+    """The key, if it is for this deployment's own database. A wrong config.json must not send private data elsewhere."""
+    url = urlsplit(key)
+    if url.scheme == 'https':
+        known = url.hostname == PROFILE.get('database_host')
+    else:
+        known = (url.hostname, url.username, url.path) == (PROFILE.get('neon_host'), 'chat_writer', '/neondb')
+    if not known:
+        raise ValueError('Unexpected destination')
+    return key
+
+
+def call(client, key, function, args):
+    url, headers, body = request(key, function, args)
+    response = client.post(url, headers=headers, json=body)
     response.raise_for_status()
-    return response.json()["rows"][0]
+    return answer(key, response.content)
 
 
 class Writer:
@@ -56,14 +64,11 @@ class Writer:
         self.client = client
         self.machine = machine_id()
         self.computer = config['computer']
-        self.key = config['key']
-        url = urlsplit(self.key)
-        if (url.hostname, url.username, url.path) != (HOST, 'chat_writer', '/neondb'):
-            raise ValueError('unexpected writer')
+        self.key = enrolled(config['key'])
 
     def send(self, source, label, kind, data):
-        params = [self.machine, self.computer, source, label, kind, json.dumps(data, allow_nan=False)]
-        return neon_row(self.client, self.key, 'select collector.submit($1,$2,$3,$4,$5,$6)', params)['submit']
+        return call(self.client, self.key, 'collector.submit',
+                    dict(m=self.machine, c=self.computer, s=source, l=label, kind=kind, p=data))
 
     def scan(self, source, label, kind, rows, start, end):
         count = 0
@@ -121,9 +126,9 @@ def register_chrome(writer, path, owner, monitor):
     check_owner(path, owner)
     local = local_origins(path.parent)
     clients = devices(path.parent) if monitor else {}
-    neon_row(writer.client, writer.key,
-             'select collector.register_chrome($1,$2,array(select jsonb_array_elements_text($3::jsonb)),$4::jsonb)',
-             [writer.machine,'chrome/'+path.parent.name,json.dumps(local),json.dumps(clients)])
+    # A Postgres array literal is the one form both destinations accept for text[].
+    call(writer.client, writer.key, 'collector.register_chrome',
+         dict(m=writer.machine, s='chrome/'+path.parent.name, local_ids='{'+','.join(local)+'}', devices=clients))
 
 
 def scan_chrome(writer, path, end, owner, monitor):

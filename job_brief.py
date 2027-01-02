@@ -68,7 +68,7 @@ def brief(event):
     marker, c = DATA / "brief-day", config()
     if not c.get("key") or (marker.exists() and marker.read_text() == nz_day()):
         return None
-    r = ask(c["key"], "select ai_chats.job_brief($1) as r", [c["computer"]], timeout=TIMEOUT)
+    r = ask(c["key"], "ai_chats.job_brief", {"p_computer": c["computer"]}, timeout=TIMEOUT)
     if r["status"] == "early":
         return None
     marker.write_text(r["day"])

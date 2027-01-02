@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Record coding prompts and optional final replies in Neon.
+"""Record coding prompts and optional final replies in PQM's database.
 
     python chatlog.py install     ask for the key, add the hooks, send what the logs on this machine already hold
-    python chatlog.py status      what's set up, what's waiting, and whether Neon answers
+    python chatlog.py status      what's set up, what's waiting, and whether the database answers
     python chatlog.py catch-up    send messages from the last two days that the hooks missed
     python chatlog.py uninstall   take the hooks out again
     python chatlog.py enable-outcomes    also capture final replies from Stop hooks
@@ -13,16 +13,17 @@
     python chatlog.py disable-brief      stop showing them
 
 The hook appends one line to a file and returns at once. The first line starts a background process that
-waits WAIT seconds and sends everything collected in one go, so Neon isn't woken for every message. If the
+waits WAIT seconds and sends everything collected in one go, so the database isn't called for every message. If the
 machine is offline the lines stay on disk and go with the next send. A hook must never get in his way: only
 the daily brief prints anything, and any failure goes to ~/.chatlog-data/errors.log.
 
 Codex and Claude Code stop a hook that takes over 10 seconds, which happens on a busy machine, and its message
-is never written down. So once an hour the sender also reads the last two days of logs. Neon skips what it has.
+is never written down. So once an hour the sender also reads the last two days of logs. The database skips what it has.
 """
 from __future__ import annotations
 
 import getpass
+from database import answer, request
 from source_text import reply_wording, wording
 import json
 import os
@@ -35,7 +36,6 @@ import sys
 import time
 import traceback
 import urllib.error
-import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -142,23 +142,22 @@ def start_sender():
         subprocess.Popen(args, creationflags=flags, **quiet)
 
 
-def ask(key: str, query: str, params: list, timeout=60) -> dict:
-    """One query over Neon's SQL-over-HTTP endpoint, so no database driver is needed. It returns one column, r."""
-    host = urllib.parse.urlsplit(key).hostname
-    url = os.environ.get("CHATLOG_URL") or f"https://api.{host.split('.', 1)[1]}/sql"
-    req = urllib.request.Request(url, json.dumps({"query": query, "params": params}).encode(),
-                                 {"Content-Type": "application/json", "Neon-Connection-String": key})
+def ask(key: str, function: str, args: dict, timeout=60) -> dict:
+    url, headers, body = request(key, function, args)
+    req = urllib.request.Request(os.environ.get("CHATLOG_URL") or url, json.dumps(body).encode(),
+                                 {"Content-Type": "application/json", **headers})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            r = json.load(resp)["rows"][0]["r"]
+            r = answer(key, resp.read())
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f"Neon HTTP {e.code}") from None
+        raise RuntimeError(f"Database HTTP {e.code}") from None
     return json.loads(r) if isinstance(r, str) else r
 
 
-def call_neon(key: str, computer: str, rows: list[dict], *, outcomes=False) -> dict:
-    function = "record_outcomes" if outcomes else "record"
-    return ask(key, f"select ai_chats.{function}($1, $2::jsonb) as r", [computer, json.dumps(rows)])
+def record(key: str, computer: str, rows: list[dict], *, outcomes=False) -> dict:
+    if outcomes:
+        return ask(key, "ai_chats.record_outcomes", {"machine": computer, "batch": rows})
+    return ask(key, "ai_chats.record", {"p_computer": computer, "p_rows": rows})
 
 
 def send(rows: list[dict]) -> int:
@@ -168,10 +167,10 @@ def send(rows: list[dict]) -> int:
     for i in range(0, len(rows), BATCH):
         fields = ("tool","session","folder","at","origin","chars","body","withheld")
         batch = [{k:row[k] for k in fields if k in row} for row in rows[i:i+BATCH]]
-        r = call_neon(c["key"], c["computer"], batch)
+        r = record(c["key"], c["computer"], batch)
         added += r["added"]
     for i in range(0, len(replies), 20):
-        added += call_neon(c["key"], c["computer"], replies[i:i+20], outcomes=True)["added"]
+        added += record(c["key"], c["computer"], replies[i:i+20], outcomes=True)["added"]
     return added
 
 
@@ -271,7 +270,7 @@ def set_outcomes(enable):
     if enable:
         if not c.get("installed"):
             sys.exit("Install prompt logging first.")
-        call_neon(c["key"], c["computer"], [], outcomes=True)
+        record(c["key"], c["computer"], [], outcomes=True)
         c.setdefault("outcomes_since", datetime.now(timezone.utc).isoformat())
     else:
         c.pop("outcomes_since", None)
@@ -285,7 +284,6 @@ def set_brief(enable):
     if enable:
         if not c.get("installed"):
             sys.exit("Install prompt logging first.")
-        ask(c["key"], "select has_function_privilege('ai_chats.job_brief(text)', 'execute') as r", [])
     set_hooks(enable, "SessionStart")
 
 
@@ -354,13 +352,13 @@ def install():
     c = config()
     if not c.get("key"):
         c["key"] = (os.environ.get("CHATLOG_KEY") or getpass.getpass("Paste the key (it won't show): ")).strip()
-    if not c["key"].startswith("postgres"):
-        sys.exit("That isn't the key: it starts with postgresql://")
+    if not c["key"].startswith(("postgres", "https://")):
+        sys.exit("That isn't the key: it starts with https:// or postgresql://")
     c.setdefault("computer", computer_name())
-    call_neon(c["key"], c["computer"], [])  # stop here if the key or the network is wrong
+    record(c["key"], c["computer"], [])  # stop here if the key or the network is wrong
     c.setdefault("installed", datetime.now(timezone.utc).isoformat())
     save_config(c)
-    print(f"Neon answers. This machine is {c['computer']!r}.")
+    print(f"The database answers. This machine is {c['computer']!r}.")
     if not hook_files():
         sys.exit("Neither ~/.claude nor ~/.codex exists for this user, so there is nothing to hook.")
     set_hooks(True)
@@ -380,7 +378,7 @@ def status():
             configured = "chatlog.py" in json.dumps(hooks.get(name, []))
             print(f"{tool} {name}: {'configured' if configured else 'absent'}")
     waiting = sum(len(p.read_text(encoding="utf-8").splitlines()) for p in [*DATA.glob("sending-*.jsonl"), *DATA.glob("spool.jsonl")])
-    print(f"{waiting} waiting to be sent, {flush()} added to Neon just now as {c['computer']!r}")
+    print(f"{waiting} waiting to be sent, {flush()} added to the database just now as {c['computer']!r}")
     log = DATA / "errors.log"
     if log.exists():
         print("Last errors:\n" + log.read_text(encoding="utf-8")[-800:])

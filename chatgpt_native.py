@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from urllib.parse import urlsplit
 from collector import (ROOT, START, Writer, check_owner, chrome_root, conversation,
-                       micros, neon_row, read, snapshot)
+                       call, micros, read, snapshot)
 from pqm_runtime import chrome_log, log_chrome_failure, log_failure, save_private
 from source_text import wording, reply_wording
 
@@ -185,10 +185,9 @@ class Sync:
     def upload(self):
         for day,items in sorted(self.days.items()):
             items.sort(key=lambda i:(i['sent_at'],i['message_id']))
-            receipt = neon_row(self.writer.client,self.writer.key,
-                'select collector.chat_batch($1,$2::date,$3::jsonb) as n',
-                [self.provider,day,json.dumps(items,allow_nan=False)])
-            if int(receipt['n'])!=len(items):
+            stored = call(self.writer.client,self.writer.key,'collector.chat_batch',
+                          dict(p=self.provider,d=day,batch=items))
+            if int(stored)!=len(items):
                 raise RuntimeError('IncompleteReceipt')
         save_private(self.path,self.state)
 

@@ -22,6 +22,8 @@ def load(path):
     host = profile.get("neon_host", "")
     if host and not re.fullmatch(r"ep-[a-z0-9-]+(?:\.[a-z0-9-]+)+\.neon\.tech", host):
         raise ValueError("Invalid neon_host in profile.json")
+    if not re.fullmatch(r"(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+)?", profile.get("database_host", "")):
+        raise ValueError("Invalid database_host in profile.json")
     hosts = profile.get("recorder_hosts", [])
     if not isinstance(hosts, list) or not all(isinstance(h, str) and h for h in hosts):
         raise ValueError("recorder_hosts must be a list of hostnames")

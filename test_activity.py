@@ -10,6 +10,7 @@ import httpx
 import activity as a
 import mail_import
 import mac_contacts
+from pqm_profile import PROFILE
 from local_imports import ingest
 from source_text import wording
 from mail_import import email_batch
@@ -25,30 +26,30 @@ class Activity(unittest.TestCase):
             self.assertEqual(str(req.url), "https://api.region.neon.tech/sql")
             self.assertEqual(req.headers["Neon-Connection-String"], config["key"])
             requests.append(json.loads(req.content))
-            return httpx.Response(200, json={"rows": [{"added": "1"}]})
+            return httpx.Response(200, json={"rows": [{"r": "1"}]})
         config = dict(key="postgres://writer@ep-test.region.neon.tech/db", computer="test")
         with httpx.Client(transport=httpx.MockTransport(api)) as client:
             for feed, fn in [("names", "label_handles"), ("facebook_names", "label_facebook")]:
                 self.assertEqual(a.send(client, config, feed, [1]), 1)
-                self.assertEqual(requests.pop(), dict(query=f"select activity.{fn}($1,$2::jsonb) as added",
+                self.assertEqual(requests.pop(), dict(query=f"select activity.{fn}(machine=>$1,batch=>$2) as r",
                                                       params=["test", "[1]"]))
             with self.assertRaises(ValueError):
                 a.send(client, dict(config, key="postgres://writer@example.org/db"), "messages", [])
             self.assertEqual(ingest(client, config, list(range(501))), 501)
-            self.assertEqual([len(json.loads(r["params"][-1])) for r in requests], [500, 1])
+            self.assertEqual([len(json.loads(r["params"][1])) for r in requests], [500, 1])
 
     def test_mail_batches_and_destination(self):
         sizes = []
         def api(req):
             size = len(json.loads(json.loads(req.content)["params"][0]))
             sizes.append(size)
-            return httpx.Response(200, json={"rows": [{"n": str(size)}]})
+            return httpx.Response(200, json={"rows": [{"r": str(size)}]})
         host = "ep-test.region.neon.tech"
         config = dict(key=f"postgres://other@{host}/neondb")
         row = dict(account="a", id="1", thread_id="t", email_ts=START.isoformat(),
                    from_="Jo", to=[], cc=[], sent=False, subject="Hello", snippet=None)
         client = httpx.Client(transport=httpx.MockTransport(api))
-        with (patch.object(mail_import, "HOST", host),
+        with (patch.dict(PROFILE, neon_host=host),
               patch.object(mail_import, "config", return_value=config),
               patch("mail_import.httpx.Client", return_value=client) as factory):
             with self.assertRaises(ValueError):
@@ -80,10 +81,10 @@ class Activity(unittest.TestCase):
     def test_failed_upload_replays_full_window(self):
         starts, calls = [], []
         def api(req):
-            machine, feed, records = json.loads(req.content)["params"]
+            machine, records, feed = json.loads(req.content)["params"]
             self.assertEqual((machine,feed),("test","messages"))
             calls.append(len(json.loads(records)))
-            return httpx.Response(503 if len(calls)==2 else 200,json={"rows":[{"added":0}]})
+            return httpx.Response(503 if len(calls)==2 else 200,json={"rows":[{"r":0}]})
         def read(start,end):
             starts.append(start)
             return iter([dict(at=START.isoformat())]*501)
