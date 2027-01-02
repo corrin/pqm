@@ -57,18 +57,13 @@ with bounds as (
   when t.until_at is null or t.last_success is null then 'missing'
   when t.last_success > now()+interval '5 minutes' then 'failed'
   when t.last_success < p.b or t.last_success < now()-make_interval(mins=>t.minutes) then 'stale'
-  when t.source='wechat' then 'partial'
   when t.source='foreground' and not exists (
     select from collector.status f where f.source='foreground' and f.computer=t.computer
       and f.latest_event >= t.until_at-interval '24 hours') then 'stale'
   else 'checked' end state,
  case t.error
-  when 'WeChatConversationListOnly' then 'conversation list visible, message history inaccessible'
-  when 'WeChatMessageIDsUnavailable' then 'visible messages lack stable IDs'
   when 'NoMessageIdentifiers' then 'visible messages lack stable IDs'
-  when 'WeChatInspectionIncomplete' then 'inspection stopped before history could be verified'
   when 'WeChatMessageViewUnavailable' then 'message view inaccessible'
-  when 'WeChatHistoryUnverified' then 'message view visible, history unverified'
   when 'NoMessageRows' then 'history unreadable, message count unknown'
   when 'WeChatClosed' then 'app closed'
   when 'WeChatWindowHidden' then 'window hidden, the Mac screen may be locked'
@@ -92,7 +87,6 @@ with bounds as (
    when t.until_at is null or t.last_success is null then 'no successful check'
    when t.last_success > now()+interval '5 minutes' then 'invalid check time'
    when t.last_success < p.b or t.last_success < now()-make_interval(mins=>t.minutes) then 'check overdue'
-   when t.source='wechat' then 'history unverified'
    when t.source='foreground' then 'no recent foreground samples' end
  end reason
  from targets t cross join period p
@@ -146,12 +140,13 @@ with bounds as (
 )
 select day,source,label,checked_at,stored,
  case when state='checked' and stored=0 and source in
- ('apple','calls','gmail','strava','whatsapp','chrome','home','chatgpt','claude-web','facebook')
+ ('apple','calls','gmail','strava','whatsapp','chrome','home','chatgpt','claude-web','facebook','wechat')
  then 'checked_empty' else state end status,
  coalesce(reason,case
   when source='contacts' then 'contact lookup completed'
   when source in ('codex','claude-code') then 'hook check only, prompt completeness unverified'
   when source='whatsapp' then 'desktop database checked, phone sync unverified'
+  when source='wechat' then 'desktop window checked, phone sync unverified'
   when source='discord' then 'sent-message archive only'
   when source='facebook' then 'Messenger inbox checked'
   when stored=0 then 'check completed, no records in scope'

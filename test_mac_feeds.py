@@ -38,29 +38,31 @@ class Feeds(unittest.TestCase):
                 root["AXWindows"] = [root]
                 self.assertEqual(wechat.inspect(),{"state":"WeChatWindowHidden"})
 
-    def test_wechat_probe_never_certifies_an_empty_inbox(self):
+    def test_wechat_reads_only_when_its_chats_are_visible(self):
         import sys
         from unittest.mock import MagicMock
         with patch.dict(sys.modules,AppKit=MagicMock(),ApplicationServices=MagicMock()):
             import wechat
             with patch.object(wechat,"AXIsProcessTrustedWithOptions",return_value=True), \
                     patch.object(wechat,"publish"), patch.object(wechat,"close_extras"), \
+                    patch.object(wechat,"read_messages",return_value=None) as read, \
                     patch.object(wechat,"inspect") as inspect:
-                for lists,bubbles,truncated,result in [
-                    ([],0,False,"WeChatMessageViewUnavailable"),
-                    (["session_list"],0,False,"WeChatConversationListOnly"),
-                    (["chat_message_list"],0,False,"WeChatHistoryUnverified"),
-                    (["chat_message_list"],0,True,"WeChatInspectionIncomplete"),
-                    (["chat_message_list"],1,False,"WeChatMessageIDsUnavailable")]:
-                    inspect.return_value = dict(state="Inspected",lists=lists,
-                                                counts=dict(bubble=bubbles),truncated=truncated)
-                    self.assertEqual(wechat.check(),result)
+                inspect.return_value = {"state":"WeChatWindowHidden"}
+                self.assertEqual(wechat.check(),"WeChatWindowHidden")
+                inspect.return_value = dict(state="Inspected",lists=["chat_message_list"],counts={})
+                self.assertEqual(wechat.check(),"WeChatMessageViewUnavailable")
+                read.assert_not_called()
+                inspect.return_value["lists"] = ["chat_message_list","session_list"]
+                self.assertIsNone(wechat.check())
+                read.return_value = "ChatsUnreadable"
+                self.assertEqual(wechat.check(),"ChatsUnreadable")
+                read.return_value = None
                 inspect.return_value = dict(state="Inspected",lists=[],
                                             counts={"login_screen":1},truncated=False)
                 closed = inspect.return_value
                 opened = dict(state="Inspected",lists=["session_list"],counts={},truncated=False)
                 with patch.object(wechat,"resume") as resume:
-                    for after,result in ((closed,"SignInRequired"),(opened,"WeChatConversationListOnly")):
+                    for after,result in ((closed,"SignInRequired"),(opened,None)):
                         inspect.side_effect = [closed,after]
                         self.assertEqual(wechat.check(),result)
                 self.assertEqual(resume.call_count,2)

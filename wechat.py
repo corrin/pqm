@@ -1,4 +1,4 @@
-"""Keep WeChat signed in and inspect its AX structure without reading chat text."""
+"""Keep WeChat signed in, check its window and read new messages from it."""
 import json
 import time
 from collections import Counter, deque
@@ -148,14 +148,19 @@ def check(prompt=False):
     publish(info)
     if info["state"] != "Inspected":
         return info["state"]
-    if info["counts"].get("bubble"):
-        return "WeChatMessageIDsUnavailable"
-    if info["truncated"]:
-        return "WeChatInspectionIncomplete"
     if signed_out(info):
         return "SignInRequired"
-    if "chat_message_list" in info["lists"]:
-        return "WeChatHistoryUnverified"
-    if "session_list" in info["lists"]:
-        return "WeChatConversationListOnly"
-    return "WeChatMessageViewUnavailable"
+    if "session_list" not in info["lists"]:
+        return "WeChatMessageViewUnavailable"
+    return read_messages()
+
+
+def read_messages():
+    import httpx
+    import wechat_reader
+    from local_imports import ingest
+    from pqm_runtime import config
+    from wechat_screen import Screen
+    cfg = config()
+    with httpx.Client(timeout=60,trust_env=False) as client:
+        return wechat_reader.sync(Screen(),lambda rows: ingest(client,cfg,rows))[1]

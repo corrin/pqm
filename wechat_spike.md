@@ -2,16 +2,18 @@
 
 ## Reader design, 2 January 2027
 
-PQM can build a live reader from these checks, which ran over SSH on the unlocked Mac:
+`wechat_reader.py` decides what to read. `wechat_screen.py` drives the window.
 
-* **Changed chats.** Each `session_list` row's `AXTitle` holds the chat name, latest message and its time. After scrolling the list to the top, a changed row means a changed chat. No chat needs opening to find out. A message from that evening had arrived by itself.
-* **Text and time.** Each `chat_bubble_item_view` in `chat_message_list` holds one whole message in `AXTitle`. Rows without an identifier are time separators, so a message between two of them has only an approximate minute. The separate Chat History window gives the exact minute.
-* **Sender.** Click 36 points in from the left edge and 28 points below the top of a message. The profile card's `head_view_` button holds the sender's display name. Escape closes the card. It named the sender of three out of three incoming messages. The same click on the right side opened nothing.
-* **Direction, unproven.** An outgoing message should open the card from the right side instead. Test it with a message sent from the phone. `messages.sent_received` requires a direction, so store nothing until this passes.
-* **Identity.** Use the chat, minute, text and its position among identical messages in that minute. WeChat gives no message ID.
-* **Screen.** Apps hide their windows while the screen is locked. PQM keeps it unlocked.
+* **Changed chats.** Each `session_list` row's `AXTitle` holds the chat name, latest message and its time. A changed row means a changed chat.
+* **Text.** Each `chat_bubble_item_view` in `chat_message_list` holds one whole message in `AXTitle`. Rows out of view are empty placeholders, and older rows load at the top while scrolling.
+* **Time.** Rows without an identifier are time labels such as `19:41`, `Tuesday 19:03` or `2026-12-24 18:29`. A message gets the time of the label above it, so it can be a few minutes early. Milliseconds keep the order.
+* **Sender and direction.** The sender's picture is 36 points in from the row's edge and 28 below its top. Yours is on the right and everyone else's on the left. Clicking it opens a card whose `head_view_` button holds the display name. Checked on 17 messages in seven chats.
+* **Never double-click a picture.** WeChat sends that person a "pat".
+* **Identity.** WeChat gives no message ID. The chat, time label, text and position among identical texts under that label make one.
+* **Unread.** The chat's right-click menu offers Mark as Read only while it is unread.
+* **Limits.** Renaming a chat makes it look new. Display names are not verified contacts. Pictures and files appear only as WeChat describes them.
 
-Screen capture would also show direction, but PQM has no permission for it. The sections below are earlier findings. Where they call the sender unreadable or the picture click unsuitable for a scheduled job, this section replaces them.
+Below are earlier findings. Where they call the sender unreadable or the picture click unsuitable for a scheduled job, this section replaces them.
 
 ## 31 December 2026, WeChat 4.2.1
 
@@ -49,22 +51,12 @@ four visible message bodies including multiline text on 29 December, at
 18:14, 18:15, 19:03 and 19:58. These are samples, not a count of the day.
 No WeChat messages were uploaded. Never infer direction from a missing sender.
 
-With one group and its Chat History window open, run
-`python wechat_history.py` on the Mac to check the visible rows in memory.
-It compares the newest-first history with the oldest-first pane and emits
-counts and the latest minute. The command reads no sender names. An
+An
 interactive test right-clicked the left avatar for each visible group
 message and dismissed the menu without selecting its mention action.
 Scrolling exposed the clipped avatar. Two passes gave the same four labels
 in sequence, representing two distinct display names. Both cards offered
 Add to Contacts and exposed neither a WeChat ID nor a phone number.
-
-The diagnostic accepts two in-memory sender samples for comparison.
-Repeated minute, label and text combinations are counted, not collapsed.
-These fields cannot establish a unique event ID or a contact binding.
-Do not infer the sender from a nickname or assign outgoing direction
-when the menu is missing. The avatar test requires an active unlocked
-window. It is unsuitable for the scheduled job.
 
 Preserve group evidence through ingestion. For busy hobby groups,
 apply the morning review rule for busy groups. Include announcement activity
@@ -116,8 +108,3 @@ on the Mac must never be a prerequisite for daily collection.
    Require a reliable way to distinguish both copies after a restart.
 3. Repeat while locked and across disconnection. Verify exactly one event per
    message in reconstruction and planner inputs before reporting success.
-
-The half-hourly imports job records structural counts in
-`~/.pqm-activity/wechat.json`. Check `collector.integration_status` for
-the failure reason. No message bodies, names or screenshots are retained
-by this probe.

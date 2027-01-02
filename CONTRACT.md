@@ -120,7 +120,7 @@ Build remote_screen.m as ~/.pqm-activity/pqm-display with the macOS frameworks i
 
 ### WeChat
 
-The collector checks WeChat Accessibility structure without reading message text or window titles. A reusable control ID cannot identify a message. Check wechat.json for child and virtual cell counts and collector.health for the reason collection is blocked. The sign-in screen, missing chat pane and [unverified history](wechat_spike.md) are distinct failures.
+The imports job reads messages from the WeChat window. It opens each chat whose list row changed, scrolls back to the last time label it has read and stores the new messages, then marks the chat unread again if it was unread. See [how it works](wechat_spike.md#reader-design-2-january-2027). Progress is in `wechat-sync.json`. Check `wechat.json` for window structure and collector.health for the reason collection is blocked. The sign-in screen, hidden window and missing chat list are distinct failures.
 
 ### Daily timeline
 

@@ -16,9 +16,9 @@ begin
  if not exists(select from integration_status where source='wechat' and status='missing') then
    raise exception 'Missing check must not pass';
  end if;
- insert into health(source,error,until_at,last_success) values ('wechat','WeChatConversationListOnly',now(),now());
+ insert into health(source,error,until_at,last_success) values ('wechat','WeChatMessageViewUnavailable',now(),now());
  if not exists(select from integration_status where source='wechat' and status='failed' and stored=0
-    and detail like '%history inaccessible%') then raise exception 'Unreadable WeChat history'; end if;
+    and detail like '%message view inaccessible%') then raise exception 'Unreadable WeChat history'; end if;
  if not exists(select from integration_status where source='calls' and status='checked_empty' and stored=0) then
    raise exception 'Quiet day';
  end if;
