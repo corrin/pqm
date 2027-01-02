@@ -15,7 +15,7 @@ import httpx
 from urllib.parse import urlsplit
 from collector import (ROOT, START, Writer, check_owner, chrome_root, conversation,
                        micros, neon_row, read, snapshot)
-from pqm_runtime import chrome_log, log_failure, save_private
+from pqm_runtime import chrome_log, log_chrome_failure, log_failure, save_private
 from source_text import wording, reply_wording
 
 ORIGIN = 'chrome-extension://llfkljhhoidainkcagfljfjcghefhmjm/'
@@ -189,6 +189,8 @@ class Sync:
 
     def handle(self,msg):
         kind=msg['kind']
+        if kind in ('error','skip'):
+            log_chrome_failure(self.source,msg)
         if kind=='window':
             if self.path.exists() and sha256(msg['user'].encode()).hexdigest()!=read(self.path)['owner']:
                 raise PermissionError('WrongAccount')

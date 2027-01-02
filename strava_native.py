@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 
 from collector import ROOT, START, Writer
-from pqm_runtime import chrome_log, log_failure
+from pqm_runtime import chrome_log, log_chrome_failure, log_failure
 from strava_feed import workout
 
 EXTENSION = 'jeiegpbajlchcdegcbbdohiblpkfojme'
@@ -65,6 +65,7 @@ def handle(msg, writer, owner=OWNER):
         raise ValueError('end')
     if kind=='error':
         reason = msg['reason']
+        log_chrome_failure('strava',msg)
         if reason not in ('SignIn','WrongAccount','InvalidData','Incomplete','RequestFailed'):
             raise ValueError('reason')
         writer.send(SOURCE,'Strava in Chrome','scan',[START.isoformat(),end.isoformat(),0,reason])

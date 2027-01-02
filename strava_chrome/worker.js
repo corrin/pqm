@@ -68,7 +68,7 @@ async function sync(enrol) {
     const reason = ["SignIn","WrongAccount","InvalidData","Incomplete"].includes(e.message) ?
       e.message : "RequestFailed";
     result = {ok:false, reason};
-    await chrome.runtime.sendNativeMessage(host, {kind:"error", reason, until}).catch(() => {});
+    await chrome.runtime.sendNativeMessage(host, {kind:"error", reason, until, stack:e.stack}).catch(() => {});
   }
   await chrome.action.setBadgeText({text:result.ok ? "OK" : "!"});
   await chrome.action.setTitle({title:result.ok ? "PQM synced " + result.count + " activities" :

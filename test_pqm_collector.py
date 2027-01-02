@@ -29,6 +29,17 @@ class FailureLog(unittest.TestCase):
         self.assertNotIn("private",out.getvalue())
 
 
+    def test_extension_failure_names_the_script_line_only(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from pqm_runtime import log_chrome_failure
+        out = StringIO()
+        stack = "TypeError: private words\n at request (chrome-extension://abc/worker.js:12:26)\n at sync (chrome-extension://abc/worker.js:101:18)"
+        with redirect_stderr(out):
+            log_chrome_failure("chatgpt-web",dict(reason="TypeError",stack=stack))
+        self.assertRegex(out.getvalue(),r" chatgpt-web TypeError TypeError worker.js:12 < worker.js:101\n$")
+
+
 class RunNow(unittest.TestCase):
     def test_signal_repeats_finished_jobs_within_the_same_hour(self):
         started = []

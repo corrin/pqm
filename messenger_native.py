@@ -15,7 +15,7 @@ import httpx
 from collector import ROOT, Writer, chrome_root
 from messenger_inbox import choose, discover
 from messenger_sync import STATE, START_MS, deliver, digest, event, require
-from pqm_runtime import chrome_log, log_failure, private_text, save_private
+from pqm_runtime import chrome_log, log_chrome_failure, log_failure, private_text, save_private
 
 HOST = 'nz.pqm.messenger'
 STATUS = ROOT/'messenger-status.json'
@@ -199,6 +199,7 @@ def handle(request):
     with httpx.Client(timeout=35,trust_env=False) as client:
         try:
             if request.get('kind')=='failure':
+                log_chrome_failure('facebook',request)
                 reason = request.get('reason')
                 require(False,reason if reason in ('SignIn','RestorePrompt','InboxUnavailable',
                     'Timeout','IndexUnavailable','WrongPage') else 'BrowserFailure')

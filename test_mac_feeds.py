@@ -20,9 +20,10 @@ class Feeds(unittest.TestCase):
         from unittest.mock import MagicMock
         with patch.dict(sys.modules,AppKit=MagicMock(),ApplicationServices=MagicMock()):
             import wechat
-            root = {"AXChildren":[
+            root = {"AXWindows":[{"AXChildren":[
                 {"AXIdentifier":"session_list","AXChildren":[{"AXIdentifier":"virtual_cell"}]},
-                {"AXIdentifier":"chat_message_list","AXChildren":[]}]}
+                {"AXIdentifier":"chat_message_list","AXChildren":[]}]}]}
+            root["AXChildren"] = [root]
             with patch.object(wechat,"NSRunningApplication") as apps, \
                     patch.object(wechat,"AXUIElementCreateApplication",return_value=root), \
                     patch.object(wechat,"AXUIElementSetMessagingTimeout"), \
@@ -33,6 +34,7 @@ class Feeds(unittest.TestCase):
                 self.assertEqual(info["counts"]["session_list_virtual_cells"],1)
                 self.assertEqual(info["counts"].get("chat_message_list_children"),0)
                 self.assertNotIn("bubble",info["counts"])
+                self.assertFalse(info["truncated"])
 
     def test_wechat_probe_never_certifies_an_empty_inbox(self):
         import sys
@@ -63,7 +65,7 @@ class Feeds(unittest.TestCase):
             press = {"about":"close-about","chats":"close-chats"}
             values = {"AXWindows":["about","chats"]}
             with patch.object(wechat,"attr",side_effect=lambda n,k: press[n] if k=="AXCloseButton" else values.get(k)), \
-                    patch.object(wechat,"find",side_effect=lambda w,_: w if w=="chats" else None), \
+                    patch.object(wechat,"find",side_effect=lambda w,_: w if w==["chats"] else None), \
                     patch.object(wechat,"AXUIElementPerformAction") as act, \
                     patch.object(wechat.NSRunningApplication,"runningApplicationsWithBundleIdentifier_",return_value=[MagicMock()]):
                 wechat.close_extras()

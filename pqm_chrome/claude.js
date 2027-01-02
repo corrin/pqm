@@ -87,7 +87,7 @@ async function claudeSync(api,get=claudeRequest,gap=1600) {
     return reply;
   };
   const rest=()=>new Promise(resolve=>setTimeout(resolve,gap));
-  const reason=e=>/^[A-Za-z0-9]{1,42}$/.test(e.message) ? e.message : 'RequestFailed';
+  const reason=e=>/^[A-Za-z0-9]{1,42}$/.test(e.message) ? e.message : e.name;
   try {
     await send({kind:'claude'});
     const {uuid:user}=await get('/api/account');
@@ -105,14 +105,14 @@ async function claudeSync(api,get=claudeRequest,gap=1600) {
       } catch (e) {
         // One unreadable chat must not hold back the others. A lost session or a rate limit stops the run.
         if (['SignIn','HTTP403','HTTP429'].includes(e.message)) throw e;
-        await send({kind:'skip',id,reason:reason(e)});
+        await send({kind:'skip',id,reason:reason(e),stack:e.stack});
         continue;
       }
       await send({kind:'chat',chat});
     }
     await send({kind:'finish'});
   } catch (e) {
-    await send({kind:'error',reason:reason(e)}).catch(()=>{});
+    await send({kind:'error',reason:reason(e),stack:e.stack}).catch(()=>{});
   } finally {port.disconnect();}
 }
 

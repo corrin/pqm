@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import sys
 from tempfile import NamedTemporaryFile
@@ -29,6 +30,15 @@ def log_failure(source, exc):
     print(datetime.now(UTC).isoformat(),source,type(exc).__name__,*([f"HTTP {status}"] if status else []),trail,
           file=sys.stderr,flush=True)
     return type(exc).__name__
+
+
+def log_chrome_failure(source, message):
+    """Log the error type and script lines from an extension's stack trace, without the error's own text."""
+    stack = message.get("stack") or ""
+    kind = re.match(r"\w+",stack)
+    trail = " < ".join(f"{name}:{line}" for name,line in re.findall(r"(\w+\.js):(\d+)",stack))
+    print(datetime.now(UTC).isoformat(),source,message["reason"],kind[0] if kind else "",trail,
+          file=sys.stderr,flush=True)
 
 
 def chrome_log():

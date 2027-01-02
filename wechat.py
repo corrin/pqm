@@ -26,7 +26,8 @@ def inspect():
         return {"state":"WeChatClosed"}
     app = AXUIElementCreateApplication(apps[0].processIdentifier())
     AXUIElementSetMessagingTimeout(app,1.0)
-    todo = deque([(app,None,0)])
+    # WeChat's menus contain the application again, so a search from the application never ends.
+    todo = deque((window,None,0) for window in attr(app,"AXWindows") or ())
     counts = Counter()
     fields = set()
     ids = set()
@@ -37,7 +38,7 @@ def inspect():
         node, group, depth = todo.popleft()
         visited += 1
         role = attr(node,"AXRole")
-        if role in ("AXMenuBar","AXMenu","AXMenuItem") or depth>30:
+        if depth>30:
             continue
         tag = attr(node,"AXIdentifier")
         if tag == "login_step_image_":
@@ -70,8 +71,8 @@ def inspect():
                 distinct_message_control_ids=len(ids))
 
 
-def find(root, match):
-    todo = deque([root])
+def find(roots, match):
+    todo = deque(roots)
     for _ in range(1800):
         if not todo:
             return None
@@ -90,7 +91,7 @@ def resume():
     app = AXUIElementCreateApplication(apps[0].processIdentifier())
     AXUIElementSetAttributeValue(app,"AXFrontmost",True)
     for attempt in range(1,4):
-        button = find(app, lambda n: attr(n,"AXRole")=="AXButton" and attr(n,"AXTitle")=="Open WeChat")
+        button = find(attr(app,"AXWindows") or (), lambda n: attr(n,"AXRole")=="AXButton" and attr(n,"AXTitle")=="Open WeChat")
         if button is None:
             return
         for window in attr(app,"AXWindows") or ():
@@ -114,7 +115,7 @@ def close_extras():
     for running in NSRunningApplication.runningApplicationsWithBundleIdentifier_(BUNDLE):
         app = AXUIElementCreateApplication(running.processIdentifier())
         windows = attr(app,"AXWindows") or ()
-        extras = [w for w in windows if find(w,lambda n: attr(n,"AXIdentifier") in LISTS) is None]
+        extras = [w for w in windows if find([w],lambda n: attr(n,"AXIdentifier") in LISTS) is None]
         if len(extras) < len(windows):
             for window in extras:
                 AXUIElementPerformAction(attr(window,"AXCloseButton"),"AXPress")
