@@ -82,6 +82,7 @@ with bounds as (
   when 'ChatUnavailable' then 'Messenger chat unavailable'
   when 'NoLiveFeed' then 'live reader inactive'
   when 'ChatsUnreadable' then 'some chats could not be read'
+  when 'SignInRequired' then 'sign-in required'
   when 'SignIn' then 'sign-in required'
   when 'WrongAccount' then 'account mismatch'
   else case when t.error is not null then

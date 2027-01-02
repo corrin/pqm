@@ -26,8 +26,4 @@ The 28 December sample included two visited chats, one missing from the sidebar.
 
 ## Repeatable checks
 
-Run `python -m unittest test_chatgpt_probe`. On the monitoring Mac, `python chatgpt_probe.py 2026-12-29` samples up to three synced conversations and one additional Project link through Accessibility. It compares visible text in memory and reports counts only. The date selects browser visits, never message dates.
-
-Run `python chatgpt_export_probe.py PRIVATE_ARCHIVE 2026-12-29` on a private ZIP or conversation JSON file. This counts candidate user messages on the selected branch by Auckland date and checks for a following visible reply. Counts can include automation. This probe does not certify completeness, associate an account or publish evidence. No real account ZIP was available during the spike.
-
 Before ingestion, compare native chat and message IDs, timestamps and reply links with known sends across a phone, desktop, Project, archive and reopened thread. Verify edited branches, cross-midnight replies, retries and a missing page. Retain the last good review on incomplete reads. Confirm per-turn evidence in reconstruction and planner events without duplicating prior reviews.

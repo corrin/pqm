@@ -4,7 +4,7 @@ PQM turns open Todoist tasks into a week of Google Calendar blocks. Before booki
 
 For example, retiring an obsolete service can resolve an upgrade task. The morning reviewer checks the outcome against the original request and later evidence. If it judges the whole task more than 80% likely to be resolved, it records why and closes the task. The scheduler then works with the remaining tasks.
 
-PQM gathers evidence across your phone, kitchen computer and other devices. The Office MacBook runs collection unattended. It reads new activity from your live accounts through the day and does not rely on account exports. Claude is the exception until its [hourly reader](COLLECTOR_TODO.md) replaces a daily export. The Mac's own browser activity and desktop samples are automation.
+PQM gathers evidence across your phone, kitchen computer and other devices. The Office MacBook runs collection unattended. It reads new activity from your live accounts through the day and does not rely on account exports. The Mac's own browser activity and desktop samples are automation.
 
 See [running PQM Collector](collector_setup.md) for Linux and macOS setup and the [collector reliability checklist](COLLECTOR_TODO.md) for open faults and live acceptance tests.
 

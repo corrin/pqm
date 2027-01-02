@@ -5,8 +5,8 @@ Use Pacific/Auckland for all schedules. Only one routine owns each reminder.
 | When (Pacific/Auckland) | What | Where |
 |---|---|---|
 | 04:45 | Collect yesterday's Gmail message headers and snippets | "Collect PQM Gmail events" in ChatGPT, `mail_collection.md` |
-| 05:05 | Collect yesterday's user turns | "PQM daily Claude review" and "PQM daily ChatGPT review", each in its own cloud |
-| 05:12 | Collect Claude turns by configured account export or ordinary chat | @@collector_device@@, PQM Collector |
+| 05:05 | Collect yesterday's user turns | "PQM daily ChatGPT review", in ChatGPT |
+| Hourly | Collect ChatGPT and Claude turns | @@collector_device@@, PQM's Chrome extensions |
 | 05:45 | Find jobs AI chats left unfinished, finish or track them | "pqm follow-up", `followup.md`. Up to three appear in the day's first Claude Code session |
 | 06:00 | Gather yesterday's evidence, rebuild the day, plan | "pqm morning run", `morning.md` |
 | 07:30 | Collection result and ideas for today | Claude Duet "PQM morning" |
@@ -15,7 +15,7 @@ Use Pacific/Auckland for all schedules. Only one routine owns each reminder.
 
 Keep Cowork's "pqm chat morning" and "pqm watch" paused while Duet handles these slots. Leave Duet's generic morning brief and check-ins off. Keep the 06:00 planner and evening check-in enabled.
 
-Check delivery in `public.chat_review_attempts` and coverage in `public.chat_reviews` before using a review. The Claude cloud task has reported unavailable history. Check `collector.health` source `claude-web` for the Mac job. See `chat_review.md`.
+Check delivery in `public.chat_review_attempts` and coverage in `public.chat_reviews` before using a review. Check `collector.health` sources `chatgpt-web` and `claude-web` for the hourly reads. See `chat_review.md`.
 
 The instructions below apply to the evening check-in, morning suggestion and daytime checks.
 

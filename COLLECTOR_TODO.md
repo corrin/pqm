@@ -20,7 +20,7 @@ For every source, compare a known phone event and a known desktop event where su
 
 Checks on 30 December 2026 cover the 29 December Auckland day. Counts refer to records in the planner input unless otherwise stated. A matching day does not establish unattended access.
 
-- [ ] **Claude Web** — Replace the daily export with an hourly reader in the Chrome extension, as ChatGPT has. Read each new message once by its own ID, including Projects, Duet and older threads revisited that day. Compare a phone-only send with Neon. Run one day beside the export, then delete the export code, its Gmail search and its settings.
+- [ ] **Claude Web** — The [hourly reader](collector_setup.md#claude-account-sync) works. Confirm that a phone-only send arrives within the hour, that a Project chat and a Duet chat arrive, and that it recovers after a reboot.
 - [ ] **ChatGPT** Verify a known phone-only send. Reconcile the 48 remaining untimed legacy entries. Check automation, archived chats and edited branches against independent account evidence. Run verify_chatgpt.sql to compare timed turns with planner and reconstruction events.
 - [ ] **Strava** Chrome on the Mac is signed out of Strava. Sign in once, then confirm the login survives a reboot and a scheduled delivery. Two manual runs of the extension in normal Chrome matched both workouts since the cutoff. Each appeared once in the planner input.
 - [ ] **WeChat** — [Mac spike](wechat_spike.md). Verify delivery of a known phone message, stable IDs, timestamps, direction and recovery across downtime before enabling ingestion.
@@ -35,7 +35,7 @@ Run the ordinary collection path now for each row. Mark each cell with a dated p
 
 | Input | Normal | Desktop locked | Collector restarted | Reboot then login |
 |---|---|---|---|---|
-| Claude Web | 29 Dec had 3 automated prompts. On 30 Dec, 3 personal turns matched 3 replies and 2 Chrome visits. | — | 30 Dec Composer check passed. History still partial. | — |
+| Claude Web | 2 Jan. The account listed 262 chats. 371 turns from the 29 changed since 15 December were read, none unreadable and none duplicated. | — | 2 Jan. Extension reload read the account again. | — |
 | ChatGPT | 30 Dec. 416 timed turns across 68 chats reached both downstream paths. 197 lacked a same-day Chrome visit. A second run reprocessed 67 turns from 12 chats with no duplicates. | 31 Dec 06:23. Native status and Neon agree on 67 turns from 12 selected chats, none pending locally. | — | — |
 | Strava | 452 listed, 2 since cutoff. Both dates and durations matched. None on 29 Dec. | 31 Dec 05:05. Neon recorded 2 samples from strava-chrome. | — | — |
 | WeChat | Imported direct and group texts matched Chat History with per-message minutes. Two passes matched four incoming labels. Stable sender and message IDs unresolved. | Locked delivery unverified. | 31 Dec saved account resumed on unlocked desktop. | Verify new phone messages after import. |

@@ -12,8 +12,6 @@ Reconstruction reads public.reconstruction_input(day) in Neon. This includes pri
 
 Creating an empty `~/.pqm-activity/keep-display-awake-on-ac` file lets the supervisor hold a display sleep assertion while plugged in. Remove the file to restore normal idle display sleep. The assertion ends on battery or supervisor exit. A locked session still requires an unlock.
 
-Run `python pqm_collector.py --draft-check` to test Claude in normal Chrome. It opens a short draft and checks for one matching editor and an enabled Send button without submitting or creating a daily send marker.
-
 Use Python 3.13 with pytypedstream, python-dotenv, PyObjC for ApplicationServices and Cocoa, certifi and httpx. Install signal-cli with Homebrew. Compile pqm-display as described in CONTRACT.md. Run `python install_mac_collector.py` as the logged-in user to register the Strava native host and start the LaunchAgent.
 
 Messages and calls require Full Disk Access. Contacts provides address resolution and Accessibility supports WeChat and Chrome. Check runs.log for counts and failures. The collector does not query Keychain. Signal needs its database key in `~/.pqm-activity/.env`. See [Signal setup](collector_setup.md#signal).
