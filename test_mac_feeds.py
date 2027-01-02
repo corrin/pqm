@@ -52,7 +52,13 @@ class Feeds(unittest.TestCase):
                     self.assertEqual(wechat.check(),result)
                 inspect.return_value = dict(state="Inspected",lists=[],
                                             counts={"login_screen":1},truncated=False)
-                self.assertEqual(wechat.check(),"SignInRequired")
+                closed = inspect.return_value
+                opened = dict(state="Inspected",lists=["session_list"],counts={},truncated=False)
+                with patch.object(wechat,"resume") as resume:
+                    for after,result in ((closed,"SignInRequired"),(opened,"WeChatConversationListOnly")):
+                        inspect.side_effect = [closed,after]
+                        self.assertEqual(wechat.check(),result)
+                self.assertEqual(resume.call_count,2)
 
     def setUp(self):
         td = tempfile.TemporaryDirectory()
