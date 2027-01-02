@@ -71,6 +71,7 @@ with bounds as (
   when 'WeChatHistoryUnverified' then 'message view visible, history unverified'
   when 'NoMessageRows' then 'history unreadable, message count unknown'
   when 'WeChatClosed' then 'app closed'
+  when 'WeChatWindowHidden' then 'window hidden, the Mac screen may be locked'
   when 'AccessibilityRequired' then 'Accessibility permission required'
   when 'DiscordExportMissing' then 'export missing'
   when 'WhatsAppDatabaseMissing' then 'desktop database missing'

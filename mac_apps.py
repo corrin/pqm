@@ -20,6 +20,17 @@ def on_screen():
     return os.stat("/dev/console").st_uid == os.getuid()
 
 
+def screen_locked():
+    import Quartz
+    return bool((Quartz.CGSessionCopyCurrentDictionary() or {}).get("CGSSessionScreenIsLocked"))
+
+
+def wake():
+    """Restarting PQM removes its virtual display, which macOS treats as display sleep and locks the screen.
+    Waking the display clears the lock when no password is required. Locked apps hide their windows."""
+    subprocess.run(["/usr/bin/caffeinate","-u","-t","2"], check=True, timeout=10)
+
+
 def keychain_open():
     """Whether the login Keychain is unlocked. Reads its status only and never prompts."""
     security = ctypes.CDLL("/System/Library/Frameworks/Security.framework/Security")

@@ -112,6 +112,7 @@ def supervise(enabled,children):
     retry = {}
     apps_due = 0
     unlocked = None
+    locked = False
     while True:
         asked = run_now.is_set()
         if asked:
@@ -124,6 +125,15 @@ def supervise(enabled,children):
             awake = keep_display_awake(children.pop("awake",None))
             if awake:
                 children["awake"] = awake
+                try:
+                    state = mac_apps.on_screen() and mac_apps.screen_locked()
+                    if state != locked:
+                        locked = state
+                        print(datetime.now(UTC).isoformat(),"screen","locked, waking it" if state else "unlocked",flush=True)
+                    if state:
+                        mac_apps.wake()
+                except Exception as exc:
+                    log_failure("screen",exc)
             if time.monotonic() >= apps_due:
                 apps_due = time.monotonic()+300
                 try:

@@ -26,8 +26,12 @@ def inspect():
         return {"state":"WeChatClosed"}
     app = AXUIElementCreateApplication(apps[0].processIdentifier())
     AXUIElementSetMessagingTimeout(app,1.0)
+    windows = [w for w in attr(app,"AXWindows") or () if attr(w,"AXRole")=="AXWindow"]
+    if not windows:
+        # A locked screen hides the windows, and WeChat then lists itself as its only window.
+        return {"state":"WeChatWindowHidden"}
     # WeChat's menus contain the application again, so a search from the application never ends.
-    todo = deque((window,None,0) for window in attr(app,"AXWindows") or ())
+    todo = deque((window,None,0) for window in windows)
     counts = Counter()
     fields = set()
     ids = set()

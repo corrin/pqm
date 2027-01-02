@@ -20,7 +20,7 @@ class Feeds(unittest.TestCase):
         from unittest.mock import MagicMock
         with patch.dict(sys.modules,AppKit=MagicMock(),ApplicationServices=MagicMock()):
             import wechat
-            root = {"AXWindows":[{"AXChildren":[
+            root = {"AXWindows":[{"AXRole":"AXWindow","AXChildren":[
                 {"AXIdentifier":"session_list","AXChildren":[{"AXIdentifier":"virtual_cell"}]},
                 {"AXIdentifier":"chat_message_list","AXChildren":[]}]}]}
             root["AXChildren"] = [root]
@@ -35,6 +35,8 @@ class Feeds(unittest.TestCase):
                 self.assertEqual(info["counts"].get("chat_message_list_children"),0)
                 self.assertNotIn("bubble",info["counts"])
                 self.assertFalse(info["truncated"])
+                root["AXWindows"] = [root]
+                self.assertEqual(wechat.inspect(),{"state":"WeChatWindowHidden"})
 
     def test_wechat_probe_never_certifies_an_empty_inbox(self):
         import sys
