@@ -20,12 +20,12 @@ For every source, compare a known phone event and a known desktop event where su
 
 Checks on 30 December 2026 cover the 29 December Auckland day. Counts refer to records in the planner input unless otherwise stated. A matching day does not establish unattended access.
 
-- [ ] **Claude Web** — The extension sets the dates and presses Export, then finds no "Send code" button. Check what the page shows after Export. Then run `pqm_collector.py --claude-review` for one day with the Mac locked. Verify the 05:12 account export against Projects, Duet and older threads revisited that day. Compare individual user turns against known conversations. Keep inaccessible conversations red.
+- [ ] **Claude Web** — On 2 January the extension requested, downloaded and stored 1 January (14 turns, 3 chats) with nobody at the Mac. Run one day with the Mac locked. Verify the 05:12 account export against Projects, Duet and older threads revisited that day. Compare individual user turns against known conversations. Keep inaccessible conversations red.
 - [ ] **ChatGPT** Verify a known phone-only send. Reconcile the 48 remaining untimed legacy entries. Check automation, archived chats and edited branches against independent account evidence. Run verify_chatgpt.sql to compare timed turns with planner and reconstruction events.
 - [ ] **Strava** Chrome on the Mac is signed out of Strava. Sign in once, then confirm the login survives a reboot and a scheduled delivery. Two manual runs of the extension in normal Chrome matched both workouts since the cutoff. Each appeared once in the planner input.
 - [ ] **WeChat** — [Mac spike](wechat_spike.md). Verify delivery of a known phone message, stable IDs, timestamps, direction and recovery across downtime before enabling ingestion.
 - [ ] **Discord export** — No archive was available. Verify what the existing importer covers and establish whether supported daily delivery is possible. A manually supplied archive of sent messages cannot establish continuous coverage. Keep the gap red.
-- [ ] **Signal** The [reader](collector_setup.md#signal) receives through signal-cli, linked on 1 January. Verify one known received and one known sent message in Neon, a replay without duplicates, and a run after a reboot.
+- [ ] **Signal** The [reader](collector_setup.md#signal) receives through signal-cli, linked on 1 January. Received and sent messages reached Neon on 2 January and a second run added none. Verify a run after a reboot.
 
 Use normal Chrome. Close the windows created for collection. Record permission failures in the scheduled user session separately from interactive tests.
 
