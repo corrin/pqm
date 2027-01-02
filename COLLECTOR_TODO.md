@@ -28,7 +28,7 @@ The goal is that new activity from every source arrives by itself, hourly or fas
 ### Build what is missing
 
 - [ ] 5. **Gmail.** The main mailbox is read hourly. On 2 January its message IDs matched the stored ones for five days, and it recovered 110 messages that the daily ChatGPT task had missed on 25 and 27 December. The second mailbox still uses that task, which PQM cannot run on demand. The collector supports a second account. Corrin needs to sign in to it once, then remove the daily receipt from `integration_health.sql` and stop the daily task.
-- [ ] 6. **WeChat messages.** New messages reach the Mac and the collector can find changed chats, message text and senders. Build the reader from the [design](wechat_spike.md#reader-design-2-january-2027). First prove how an outgoing message looks, using one sent from the phone. Then compare with the phone and test recovery after downtime.
+- [ ] 6. **WeChat messages.** The [reader](wechat_spike.md#reader-design-2-january-2027) runs every half hour. Compare a day with the phone and test recovery after downtime.
 - [ ] 7. **Discord.** Nothing live collects it. Build an hourly reader through the signed-in Chrome and prove it with a phone message. Automated reading risks an account ban, which the account owner must accept first. The importer reads a one-off data package. Keep the gap red until the reader works.
 - [ ] 8. **Signal.** The [reader](collector_setup.md#signal) connects at intervals. Keep it connected, save messages on the Mac as they arrive and upload them at the shared times.
 

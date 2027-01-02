@@ -151,7 +151,7 @@ private directory. Time windows use Pacific/Auckland.
 | Job | What it runs |
 |---|---|
 | collector | Chrome, configured recorder entities, queued foreground samples, Strava archive and optional coding hook checks |
-| imports | Discord archive. macOS also reads linked WhatsApp and checks WeChat. |
+| imports | Discord archive. macOS also reads linked WhatsApp and WeChat. |
 | foreground | Active application sampling on macOS or an X11 desktop with xprop and a window manager publishing process IDs. Leave disabled on Wayland and headless hosts. |
 | activity | macOS Messages, calls, Signal and contacts |
 | display | Mac virtual display helper |
@@ -307,8 +307,7 @@ means the scan found no stored records within its scope. For example, the
 WhatsApp check covers the linked desktop database. A hook check only
 confirms that the hook is available. Contacts have no daily event count.
 
-WeChat checks accessibility controls. Seeing the conversation list alone
-cannot confirm message delivery. An inactive reader should report
+WeChat covers the messages that reached the Mac app. An inactive reader should report
 `NoLiveFeed` when retired. To retire a single Chrome directory, record its
 machine UUID and source in `collector.retired_profiles`. Preserve the scans.
 
