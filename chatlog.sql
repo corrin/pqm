@@ -42,6 +42,12 @@ begin
     join ai_chats.sessions s on s.tool = left(r->>'tool', 40) and s.session = left(r->>'session', 100)
         and s.computer = left(p_computer, 100) and s.folder = left(coalesce(r->>'folder', ''), 500)
     where (r->>'at')::timestamptz between '2020-01-01' and now() + interval '1 day'
+      -- A transcript repeats what the hook already sent, at a slightly different time.
+      and not (r->>'origin' = 'log' and exists (
+        select from ai_chats.messages m join ai_chats.sessions o on o.id = m.session_id
+        where o.tool = s.tool and o.session = s.session and m.at <> (r->>'at')::timestamptz
+          and m.chars = (r->>'chars')::integer
+          and m.at between (r->>'at')::timestamptz - interval '30 seconds' and (r->>'at')::timestamptz + interval '30 seconds'))
     on conflict(session_id,at) do update set body=excluded.body, withheld=excluded.withheld
     where (excluded.body is not null or excluded.withheld is not null)
       and (messages.body,messages.withheld) is distinct from (excluded.body,excluded.withheld);

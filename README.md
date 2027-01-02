@@ -59,7 +59,7 @@ PQM assumes Pacific/Auckland for scheduling, database days and reports. Review t
 
 ## Chat logging
 `chatlog.py` puts a hook in Codex and Claude Code that records when you send a message, in the `ai_chats` schema
-of the same Neon project (`chatlog.sql`). It covers every machine it's installed on. pqm's reading of it is the view `ai_time_spent` in `schema.sql`; anything else can have its own. `ai_time.py` reads the old logs, for the first install.
+of the same Neon project (`chatlog.sql`). It covers every machine it's installed on. pqm's reading of it is the view `ai_time_spent` in `schema.sql`; anything else can have its own. `ai_time.py` reads the old logs, for the first install and for messages a hook missed.
 
 **Privacy**. Hooks can upload the full prompt, session, folder, timestamp, origin and tool to your database. Credential filtering can miss sensitive text. Review `source_text.py` before enabling them. Set `PQM_REPOSITORY_URL` to your clone URL.
 
@@ -71,7 +71,7 @@ Once per machine and user (WSL counts as its own machine; needs Python 3.9 or la
 It asks for the key: `select key from ai_chats.install_key;` in Neon's SQL editor. Then start codex, type `/hooks`
 and trust it. `python3 ~/.chatlog/chatlog.py status` shows whether it's working.
 
-The hooks batch records for one minute.
+The hooks batch records for one minute. Once an hour the sender also reads the last two days of Codex and Claude Code logs and adds any message a hook missed. Run it now with `python chatlog.py catch-up`. `errors.log` in `~/.chatlog-data` says when it recovered something.
 
 ### Optional final replies
 

@@ -69,7 +69,7 @@ def claude_code(p: Path):
             if any(isinstance(x, dict) and x.get("type") == "tool_result" for x in c):
                 continue
             c = " ".join(x.get("text", "") for x in c if isinstance(x, dict))
-        if not isinstance(c, str) or re.match(r"\s*<(task-notification|system-reminder|local-command|command-)|This session is being continued", c):
+        if not isinstance(c, str) or re.match(r"\s*<(task-notification|system-reminder|local-command|command-|bash-)|This session is being continued|\[Request interrupted by user", c):
             continue
         yield when(o["timestamp"]), o.get("sessionId") or p.stem, o.get("cwd") or "", c
 

@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -38,6 +39,12 @@ class FakeNeon(BaseHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+
+def chatlog_rows(env, rows):
+    code = "import json, sys, chatlog; print(chatlog.send(json.load(sys.stdin)))"
+    return int(subprocess.run([sys.executable, "-c", code], input=json.dumps(rows), text=True, capture_output=True,
+                              env=env, cwd=ME.parent, check=True).stdout)
 
 
 class ChatlogTest(unittest.TestCase):
@@ -195,6 +202,30 @@ chatlog.main()
         for i in range(4):
             self.say(f"m{i}")
         self.assertEqual((self.data / "launches").read_text().splitlines(), ["send-later"])
+
+    def test_catch_up_sends_what_the_hook_missed(self):
+        self.run_("install"); FakeNeon.calls.clear()
+        config = json.loads((self.data / "config.json").read_text())
+        config["installed"] = "2026-12-20T00:00:00+00:00"
+        (self.data / "config.json").write_text(json.dumps(config))
+        now = datetime.now(timezone.utc)
+        def typed(minutes, text):
+            return dict(type="user", sessionId="s1", cwd="/w", message=dict(content=text),
+                        timestamp=(now - timedelta(minutes=minutes)).isoformat())
+        log = self.home / ".claude/projects/p/s1.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text("\n".join(json.dumps(r) for r in [typed(4320, "old"), typed(60, "missed"), typed(1, "waiting"),
+                                                         typed(59, "[Request interrupted by user]")]))
+        self.assertIn("1 missed", self.run_("catch-up").stdout)
+        self.assertEqual([(r["body"], r["origin"]) for _, rows, _ in FakeNeon.calls for r in rows], [("missed", "log")])
+        self.assertIn("1 messages the hooks missed", (self.data / "errors.log").read_text())
+        if os.environ.get("CHATLOG_TEST_DB"):
+            self.assertIn("0 missed", self.run_("catch-up").stdout)
+            seconds = lambda n: (now - timedelta(minutes=30, seconds=n)).isoformat()
+            send = lambda at, origin, chars: chatlog_rows(self.env, [dict(tool="codex", session="s2", folder="/w", at=at,
+                                                                         origin=origin, chars=chars, body="x")])
+            self.assertEqual([send(seconds(0), "cli", 5), send(seconds(8), "log", 5), send(seconds(8), "log", 6),
+                              send(seconds(50), "log", 5), send(seconds(4), "cli", 5)], [1, 0, 1, 1, 1])
 
     def test_offline_lines_are_kept(self):
         self.run_("install"); self.say(); FakeNeon.down = True
