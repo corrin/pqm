@@ -1,4 +1,4 @@
-"""Inspect WeChat AX structural metadata without reading chat text or clicking controls."""
+"""Keep WeChat signed in and inspect its AX structure without reading chat text."""
 import json
 import time
 from collections import Counter, deque
@@ -7,6 +7,7 @@ from pathlib import Path
 from AppKit import NSRunningApplication
 from ApplicationServices import (AXIsProcessTrustedWithOptions, AXUIElementCopyAttributeNames,
     AXUIElementCopyAttributeValue, AXUIElementCreateApplication, AXUIElementSetMessagingTimeout,
+    AXValueGetValue, kAXValueCGPointType, kAXValueCGSizeType,
     kAXTrustedCheckOptionPrompt)
 
 from pqm_runtime import ROOT
@@ -69,16 +70,58 @@ def inspect():
                 distinct_message_control_ids=len(ids))
 
 
+def find(root, match):
+    todo = deque([root])
+    for _ in range(1800):
+        if not todo:
+            return None
+        node = todo.popleft()
+        if match(node):
+            return node
+        todo.extend(attr(node,"AXChildren") or ())
+
+
+def resume():
+    """Click Open WeChat, which continues the saved account. WeChat ignores an Accessibility press here."""
+    import Quartz
+    apps = NSRunningApplication.runningApplicationsWithBundleIdentifier_(BUNDLE)
+    if not apps:
+        return
+    app = AXUIElementCreateApplication(apps[0].processIdentifier())
+    button = find(app, lambda n: attr(n,"AXRole")=="AXButton" and
+                  "Open WeChat" in (attr(n,"AXTitle"),attr(n,"AXDescription")))
+    if button is None:
+        print("wechat no Open WeChat button", flush=True)
+        return
+    apps[0].activateWithOptions_(1<<1)
+    time.sleep(2)
+    _, at = AXValueGetValue(attr(button,"AXPosition"),kAXValueCGPointType,None)
+    _, size = AXValueGetValue(attr(button,"AXSize"),kAXValueCGSizeType,None)
+    middle = (at.x+size.width/2, at.y+size.height/2)
+    for kind in (Quartz.kCGEventMouseMoved,Quartz.kCGEventLeftMouseDown,Quartz.kCGEventLeftMouseUp):
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap,Quartz.CGEventCreateMouseEvent(None,kind,middle,Quartz.kCGMouseButtonLeft))
+        time.sleep(.2)
+    print("wechat clicked Open WeChat", flush=True)
+    time.sleep(20)
+
+
 def publish(data):
     tmp = ROOT/"wechat.tmp"
     tmp.write_text(json.dumps(dict(data,checked=time.time())))
     tmp.replace(ROOT/"wechat.json")
+
+def signed_out(info):
+    return info["state"] == "Inspected" and not info["lists"] and bool(info["counts"].get("login_screen"))
+
 
 def check(prompt=False):
     if not AXIsProcessTrustedWithOptions({kAXTrustedCheckOptionPrompt:prompt}):
         publish({"state":"AccessibilityRequired"})
         return "AccessibilityRequired"
     info = inspect()
+    if signed_out(info):
+        resume()
+        info = inspect()
     publish(info)
     if info["state"] != "Inspected":
         return info["state"]
@@ -86,7 +129,7 @@ def check(prompt=False):
         return "WeChatMessageIDsUnavailable"
     if info["truncated"]:
         return "WeChatInspectionIncomplete"
-    if not info["lists"] and info["counts"].get("login_screen"):
+    if signed_out(info):
         return "SignInRequired"
     if "chat_message_list" in info["lists"]:
         return "WeChatHistoryUnverified"
