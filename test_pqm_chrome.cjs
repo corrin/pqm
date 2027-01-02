@@ -169,7 +169,7 @@ test('message capture refuses redirected pages and requires labelled text',()=>{
   global.document={querySelectorAll:()=>[{getAttribute:()=> 'Message sent Friday 7:12 by You: Test',
     closest:()=>null,checkVisibility:()=>true}]};
   assert.equal(renderedThread('/t/234').state,'WrongPage');
-  assert.deepEqual(renderedThread('/e2ee/t/123').messages,[{author:'You',clock:'07:12',text:'Test'}]);
+  assert.deepEqual(renderedThread('/e2ee/t/123').messages,[{author:'You',day:'Friday',clock:'07:12',text:'Test'}]);
 });
 
 test('failure and timeout leave other tabs alone',async ()=>{

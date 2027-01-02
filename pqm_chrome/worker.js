@@ -56,23 +56,24 @@ async function collect(api,tabId,signal,audit=false) {
   const plan=await api.runtime.sendNativeMessage(host,{kind:'plan',snapshot,audit});
   if (plan.failed) return plan;
   const captures={};
-  let leftRead=0;
-  for (const [index,job] of plan.jobs.entries()) {
+  let leftRead=0, atHome=true;
+  const goHome=async ()=>{
     signal.throwIfAborted();
-    if (index) {
-      await api.tabs.update(tabId,{url:home});
-      await ready(api,tabId);
-      await pause(3000);
-    }
-    const selected=await run(openChat,job.peer);
-    if (selected.state!=='Opened') {
-      captures[job.chat]=selected;
-      continue;
-    }
+    if (atHome) return;
+    await api.tabs.update(tabId,{url:home});
+    await ready(api,tabId);
+    await pause(3000);
+    atHome=true;
+  };
+  async function read(target,need) {
+    await goHome();
+    const selected=await run(openChat,target);
+    atHome=false;
+    if (selected.state!=='Opened') return selected;
     try {
       await pause(3500);
       const thread=await run(renderedThread,selected.path);
-      for (let i=0;i<4 && thread.state==='Captured' && thread.messages.length<job.need;i++) {
+      for (let i=0;i<4 && thread.state==='Captured' && thread.messages.length<need;i++) {
         const status=await run(earlierMessages);
         if (status.state==='ConversationChanged') break;
         await pause(750);
@@ -83,18 +84,23 @@ async function collect(api,tabId,signal,audit=false) {
         if (pos<=0 || page.messages.filter(msg=>JSON.stringify(msg)===key).length!==1) break;
         thread.messages.unshift(...page.messages.slice(0,pos));
       }
-      captures[job.chat]=thread;
+      return thread;
     } finally {
       if (selected.unread) {
-        await api.tabs.update(tabId,{url:home});
-        await ready(api,tabId);
-        await pause(3000);
+        await goHome();
         if ((await run(markUnread,selected.path)).state!=='MarkedUnread') leftRead++;
       }
     }
   }
+  for (const job of plan.jobs) captures[job.chat]=await read(job.peer,job.need);
+  const found=[];
+  if (plan.unknown) {
+    await goHome();
+    for (const chat of (await run(inboxChats)).filter(c=>!plan.peers.some(p=>c.lines.includes(p))).slice(0,12))
+      found.push({...chat,...await read(chat.path,plan.unknown)});
+  }
   signal.throwIfAborted();
-  return api.runtime.sendNativeMessage(host,{kind:'finish',snapshot,captures,audit,leftRead});
+  return api.runtime.sendNativeMessage(host,{kind:'finish',snapshot,captures,found,audit,leftRead});
 }
 
 async function sync(api) {

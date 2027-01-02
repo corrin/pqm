@@ -115,15 +115,26 @@ def align(state, job, visible):
     return events
 
 
+def unplaced(state, snapshot):
+    """Threads holding pending messages and none from an enrolled chat."""
+    groups = [sorted(g,key=lambda x:x[1]) for g in snapshot['groups']]
+    return [g for g in groups if any(mid in state['pending'] for mid,_ in g)
+            and not any(mid in state['known'] for mid,_ in g)]
+
+
 def process(state, request, now, client):
     work, recent, matched = plan(state,request['snapshot'],now)
+    unknown = unplaced(state,request['snapshot'])
     if request['kind']=='plan':
-        return dict(jobs=[dict(chat=j['chat'],peer=j['peer'],need=len(j['entries'])-first_anchor(j))
+        return dict(unknown=max(map(len,unknown),default=0),peers=[c['peer'] for c in state['chats'].values()],
+                    jobs=[dict(chat=j['chat'],peer=j['peer'],need=len(j['entries'])-first_anchor(j))
                           for j in work])
     require(request['kind']=='finish','Protocol')
     captures = request['captures']
     rows = []
     reasons = set()
+    if request.get('found'):
+        save_private(ROOT/'messenger-unknown.json',dict(groups=unknown,found=request['found']))
     for job in work:
         capture = captures.get(job['chat'],{})
         if capture.get('state')!='Captured':
