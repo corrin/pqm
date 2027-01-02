@@ -12,9 +12,11 @@ The Office MacBook is a dedicated collection server. Nobody uses it for personal
 
 ## Collect forward, not from extracts
 
-Collect new activity as it happens, from the live account or a linked device. An extract is anything requested and downloaded later: an account export, a data package, an archive or an emailed link. Extracts are not a collection method. Do not build, extend, schedule or request one, and do not propose one as a fallback. Do not backfill old days. After an outage, a collector catches up from where it stopped through the same live source.
+This repo syncs new activity into PQM as it happens, for years. Every source runs at least daily. Hourly is better, and a live stream is best where the source offers one. Each reader remembers where it stopped, catches up from there after an outage and stores each record once by its native ID.
 
-Claude still depends on a daily account export. Replace it with an hourly reader like ChatGPT's, then delete the export code. Until then, fix the export only if it stops delivering.
+An extract is an account export, a data package or an archive that is requested and downloaded. Loading one once to fill in history is fine. Never use extracts for ongoing collection.
+
+Claude still depends on a daily account export. Replace it with an hourly reader of changed conversations, built like ChatGPT's, then delete the export code.
 
 ## Design for a Mac nobody touches
 
