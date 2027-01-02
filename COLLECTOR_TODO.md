@@ -14,18 +14,40 @@ For every source, compare a known phone event and a known desktop event where su
 * In the initial comparison, Windows Default had 2,327 HTTP(S) visits missing from the Mac's synced history. All reached Neon via the workstation. Chrome Sync alone leaves gaps. No browser records were available for 18 December. Device use that day is unknown.
 * Claude Recents showed two ordinary chats and three scheduled entries today. One chat contained the automated review. All three personal prompt texts in the other matched the stored turns after scrolling to load the earliest turn and normalising punctuation and spacing. Three distinct message IDs reached planner events and all three had replies in reconstruction. Phone-only, Project and Duet coverage remain unverified.
 
-## Fix these first
+## Work in order
 
-- [ ] **Google Contacts and Calendar** — Google returned all 22 contact cards from the initial imports. The collector targets the personal account explicitly. Confirm a fresh automatic write on an unattended run. Check remaining iCloud cards and the apps' defaults before retiring iCloud Contacts. Keep uncertain matches separate.
+The goal is that new activity from every source arrives by itself, hourly or faster, on a Mac nobody touches. A source is done when a known phone message or activity arrives exactly once, it catches up after a restart and a network cut, and it stays green for a week. Never drop a source to turn the list green. This is the only list of open collector work. Tick an item when its check passes.
+
+### Keep what works running
+
+- [ ] 1. **Neon allowance.** The free plan stops the database at 100 CU-hours a month, and each write keeps it awake for five minutes. On 2 January the month's rate would have used it up around 21 January. Share upload times between jobs and retry less often. Branch `share-wakes` holds the change, not deployed. Measure compute for a full day afterwards.
+- [ ] 2. **WeChat About window.** It can open over the chats. The collector must close it. Also on `share-wakes`.
+- [ ] 3. **Strava.** Chrome on the Mac is signed out. The account owner signs in once. Then confirm an hourly delivery and that the login survives a restart. `share-wakes` changes the schedule from daily to hourly.
+- [ ] 4. **Claude Web.** The [hourly reader](collector_setup.md#claude-account-sync) works after a deployment and a restart. Confirm an hourly run starts by itself. Confirm a phone-only send, a Project chat, a Duet chat and a changed old chat arrive.
+
+### Build what is missing
+
+- [ ] 5. **Gmail.** Both mailboxes are collected once a day. Move them to hourly. The second may need its own sign-in.
+- [ ] 6. **WeChat messages.** The collector resumes the saved account but reads no messages. Build the reader from the [Mac spike](wechat_spike.md) and compare it with the phone. Stable message IDs and senders are unresolved. Check timestamps, direction and recovery after downtime before enabling ingestion.
+- [ ] 7. **Discord.** Nothing live collects it. Build an hourly reader through the signed-in Chrome and prove it with a phone message. Automated reading risks an account ban, which the account owner must accept first. The importer reads a one-off data package. Keep the gap red until the reader works.
+- [ ] 8. **Signal.** The [reader](collector_setup.md#signal) connects at intervals. Keep it connected, save messages on the Mac as they arrive and upload them at the shared times.
+
+### Prove it unattended
+
+- [ ] 9. **WhatsApp.** Checks succeed but have found no messages. Prove it with a phone message.
+- [ ] 10. **Restart.** On 2 January the Mac signed in and opened the Keychain by itself. Repeat with nobody touching it. If every source returns, create `~/.pqm-activity/restart-nightly` to enable the midnight restart.
+- [ ] 11. **Network cut.** Disconnect for an hour. Every source must catch up with no gaps or repeats.
+- [ ] 12. **One week.** Every source stays green. Then finish the setup guide.
+- [ ] 13. **Claude Code and Codex.** Confirm capture in Windows and WSL on the main PC, then add the other computers.
+
+### Smaller open checks
+
+- [ ] **Google Contacts and Calendar.** Google returned all 22 contact cards from the initial imports. Confirm a fresh automatic write on an unattended run. Check remaining iCloud cards and the apps' defaults before retiring iCloud Contacts. Keep uncertain matches separate.
+- [ ] **ChatGPT.** Verify a known phone-only send. Reconcile the 48 remaining untimed legacy entries. Check automation, archived chats and edited branches against independent account evidence. Run verify_chatgpt.sql to compare timed turns with planner and reconstruction events.
+
+Moving the database off Neon to a self-hosted one is a separate task.
 
 Checks on 30 December 2026 cover the 29 December Auckland day. Counts refer to records in the planner input unless otherwise stated. A matching day does not establish unattended access.
-
-- [ ] **Claude Web** — The [hourly reader](collector_setup.md#claude-account-sync) works. Confirm that a phone-only send arrives within the hour, that a Project chat and a Duet chat arrive, and that it recovers after a reboot.
-- [ ] **ChatGPT** Verify a known phone-only send. Reconcile the 48 remaining untimed legacy entries. Check automation, archived chats and edited branches against independent account evidence. Run verify_chatgpt.sql to compare timed turns with planner and reconstruction events.
-- [ ] **Strava** Chrome on the Mac is signed out of Strava. Sign in once, then confirm the login survives a reboot and a scheduled delivery. Two manual runs of the extension in normal Chrome matched both workouts since the cutoff. Each appeared once in the planner input.
-- [ ] **WeChat** — [Mac spike](wechat_spike.md). PQM resumes the saved account by itself. Verify delivery of a known phone message, stable IDs, timestamps, direction and recovery across downtime before enabling ingestion.
-- [ ] **Discord** — Nothing live collects it. The importer reads a data package, which is an extract. Build a live reader or leave Discord out, then delete the importer. Keep the gap red until then.
-- [ ] **Signal** The [reader](collector_setup.md#signal) receives through signal-cli, linked on 1 January. Received and sent messages reached Neon on 2 January and a second run added none. Verify a run after a reboot.
 
 Use normal Chrome. Close the windows created for collection. Record permission failures in the scheduled user session separately from interactive tests.
 
