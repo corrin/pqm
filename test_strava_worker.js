@@ -14,7 +14,8 @@ const chrome = {
     }
   },
   action: {onClicked:event("click"),setBadgeText(){},setTitle(){}},
-  alarms: {onAlarm:event("alarm"),create(){}}
+  alarms: {onAlarm:event("alarm"),create(){}},
+  storage: {session:{kept:{},async get(){ return this.kept; },async set(values){ Object.assign(this.kept,values); }}}
 };
 const item = {id:4, sport_type:"Ride", start_time:"2026-12-15T00:00:00+0000",elapsed_time_raw:35};
 async function fetch(url, options) {
@@ -51,5 +52,9 @@ vm.runInContext(fs.readFileSync("strava_chrome/worker.js","utf8"),context);
   context.fetch = async()=>({status:401});
   await handlers.click();
   assert.equal(messages.at(-1).reason,"SignIn");
+  assert.match(messages.at(-1).stack,/^EndedWhileChromeOpen\nError/);
+  chrome.storage.session.kept = {};
+  await handlers.click();
+  assert.match(messages.at(-1).stack,/^SignedOutSinceChromeStart\nError/);
   console.log("Account check, paging, cutoff, field selection, restored login and signed-out response passed");
 })().catch(err=>{console.error(err);process.exitCode=1;});

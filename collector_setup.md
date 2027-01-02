@@ -66,6 +66,8 @@ On Windows `collector.log` and `foreground.log` are in `~/.chatlog-data`. Claude
 
 The Mac signs in by itself after a restart, which also opens the login Keychain if its password matches the Mac's. `mac_unattended.sh` turns off the screen lock, installs a midnight restart and stops the Keychain locking itself. Run `prepare` and, after the restart it does, `finish`. Both work over SSH. The restart stays inactive until `~/.pqm-activity/restart-nightly` exists. PQM wakes the screen whenever it finds it locked, which clears the lock because no password is required. Anyone at the Mac can use its accounts once this is done.
 
+In Chrome on the Mac, set Settings, On startup to **Continue where you left off**. With any other choice Chrome deletes session cookies when it restarts, and Strava is signed out.
+
 PQM logs each change of the Keychain state in `service.log`. While it is locked, PQM leaves Chrome closed and the morning status says so.
 
 ## ChatGPT account sync
